@@ -46,8 +46,34 @@ public class ChallengeApiClient {
   public ChallengeApiClient(
       @Value("${app.upstream.base-url}") String baseUrl,
       @Value("${app.upstream.api-key}") String apiKey) {
-    this.baseUrl = baseUrl;
+    this.baseUrl = publicApiUrl(baseUrl);
     this.apiKey = apiKey;
+    if (!this.baseUrl.equals(baseUrl)) {
+      log.info("CHALLENGE_API_BASE_URL normalised to {}", this.baseUrl);
+    }
+  }
+
+  /**
+   * The parent's publicChallengeApi URL, whatever form the setting took.
+   *
+   * <p>Several calls (the domain picker, the challenge list, login) post to the
+   * configured URL itself, while the rest swap its last segment for a sibling
+   * function name. A setting naming another function, or ending in a slash,
+   * left the sibling calls working and these silently empty — the admin domain
+   * picker showed no challenges while the public site listed them.
+   */
+  public static String publicApiUrl(String configured) {
+    String url = configured == null ? "" : configured.trim();
+    while (url.endsWith("/")) {
+      url = url.substring(0, url.length() - 1);
+    }
+    if (url.isEmpty() || url.endsWith("/publicChallengeApi")) {
+      return url;
+    }
+    if (url.endsWith("/functions")) {
+      return url + "/publicChallengeApi";
+    }
+    return url.replaceAll("/[^/]*$", "/publicChallengeApi");
   }
 
   /**

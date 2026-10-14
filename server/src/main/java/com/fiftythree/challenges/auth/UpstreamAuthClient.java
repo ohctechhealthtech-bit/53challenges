@@ -31,7 +31,7 @@ public class UpstreamAuthClient {
   public UpstreamAuthClient(
       @Value("${app.upstream.base-url}") String baseUrl,
       @Value("${app.upstream.api-key}") String apiKey) {
-    this.baseUrl = baseUrl;
+    this.baseUrl = com.fiftythree.challenges.upstream.ChallengeApiClient.publicApiUrl(baseUrl);
     this.apiKey = apiKey;
   }
 

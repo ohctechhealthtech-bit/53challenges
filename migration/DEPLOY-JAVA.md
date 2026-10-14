@@ -76,7 +76,7 @@ Environment=DB_NAME=<db_name>
 Environment=DB_USER=<db_user>
 Environment=DB_PASSWORD=<db_password>
 Environment=JWT_SECRET=<at least 32 random bytes>
-Environment=CHALLENGE_API_BASE_URL=https://base44.app/api/apps/69341410f89d26a8fc73a4d1/functions/publicChallengeApi
+Environment=CHALLENGE_API_BASE_URL=https://53classes.com/api/functions/publicChallengeApi
 Environment=CHALLENGE_API_KEY=<the same key already in .env>
 
 [Install]
