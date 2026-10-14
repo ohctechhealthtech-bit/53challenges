@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,14 +49,17 @@ public class PleskShellOps {
       .build();
 
   private final PleskClient plesk;
+  private final PrivateFileStore files;
   private final String apiProxyTarget;
   private final String apiFallbackTarget;
 
   public PleskShellOps(
       PleskClient plesk,
+      PrivateFileStore files,
       @Value("${app.plesk.api-proxy-target:http://127.0.0.1:8081}") String apiProxyTarget,
       @Value("${app.plesk.api-fallback-target:https://base44.app}") String apiFallbackTarget) {
     this.plesk = plesk;
+    this.files = files;
     this.apiProxyTarget = apiProxyTarget == null || apiProxyTarget.isBlank()
         ? "http://127.0.0.1:8081"
         : apiProxyTarget.trim();
@@ -196,29 +200,31 @@ public class PleskShellOps {
     if (!plesk.isConfigured()) {
       return ShellResult.failed(plesk.missingConfiguration());
     }
-    Optional<PleskClient.Domain> parent = plesk.lookupDomain(plesk.baseDomain());
-    if (parent.isEmpty() || parent.get().id().isEmpty()) {
-      return ShellResult.failed("Awaiting server-side nginx sync");
+    if (!files.isConfigured()) {
+      return ShellResult.failed("Private file storage is not configured. Set PRIVATE_FILES_DIR.");
     }
-
-    String directives = proxyDirectives();
-
-    String confPath = "/var/www/vhosts/system/" + fullDomain + "/conf/vhost_nginx.conf";
-    // Base64 so the directives survive shell quoting intact — they contain
-    // braces, dollars and newlines, all of which bash would otherwise eat.
-    String encoded = Base64.getEncoder()
-        .encodeToString(directives.getBytes(StandardCharsets.UTF_8));
-
-    String command = "echo '" + encoded + "' | base64 -d > " + confPath + " 2>&1"
-        + " && /usr/local/psa/admin/bin/httpdmng --reconfigure-domain " + fullDomain + " 2>&1"
-        + " && echo WRITTEN";
-
-    return withShell(() -> {
-      ShellResult written = exec(parent.get().id(), command, "WRITTEN", "vhost-nginx");
-      return written.success()
-          ? written
-          : ShellResult.failed("Awaiting server-side nginx sync");
-    });
+    // Through the CLI gateway, which runs as Plesk and regenerates the vhost
+    // itself. This used to write vhost_nginx.conf through a per-domain "exec"
+    // REST call that Plesk does not have, so it never succeeded.
+    String path = null;
+    try {
+      path = files.write("nginx-" + fullDomain.replace('.', '-'), proxyDirectives());
+      List<String> params = List.of("--update-web-server-settings", fullDomain,
+          "-additional-nginx-settings-file", path);
+      PleskClient.CliResult result = plesk.cli("site", params);
+      if (!result.ok()) {
+        PleskClient.CliResult viaDomain = plesk.cli("domain", params);
+        if (!viaDomain.ok()) {
+          return ShellResult.failed("Plesk could not apply the nginx directives: "
+              + firstNonBlank(result.error(), viaDomain.error()));
+        }
+      }
+      return new ShellResult(true, "vhost-nginx", null, "");
+    } catch (PrivateFileStore.StorageException e) {
+      return ShellResult.failed(e.getMessage());
+    } finally {
+      deleteQuietly(path);
+    }
   }
 
   // ---------------------------------------------------------- git deploy
@@ -285,51 +291,138 @@ public class PleskShellOps {
 
     String cert = certificate == null ? "" : certificate;
     String key = privateKey == null ? "" : privateKey;
-    if (key.isBlank() && !cert.isBlank()) {
+    if (!PRIVATE_KEY_BLOCK.matcher(key).find()) {
       Matcher embedded = PRIVATE_KEY_BLOCK.matcher(cert);
-      if (embedded.find()) {
-        key = embedded.group();
-        cert = cert.replace(key, "").trim();
-      }
+      key = embedded.find() ? embedded.group() : "";
     }
-    if (cert.isBlank() || key.isBlank()) {
+    List<String> blocks = new ArrayList<>();
+    Matcher certBlocks = CERTIFICATE_BLOCK.matcher(cert);
+    while (certBlocks.find()) {
+      blocks.add(certBlocks.group());
+    }
+    if (blocks.isEmpty() || key.isBlank()) {
       return ShellResult.failed(
           "SSL certificate or private key not found. Please provide both the "
               + "certificate (.pem/.crt) and the private key (.key), or a single "
               + "PEM file containing both.");
     }
-
-    String id = domainId;
-    if (id == null || id.isBlank()) {
-      id = plesk.lookupDomain(plesk.baseDomain())
-          .map(PleskClient.Domain::id)
-          .orElse("");
-    }
-    if (id.isBlank()) {
-      return ShellResult.failed("Could not find the parent domain for SSL installation");
+    if (!files.isConfigured()) {
+      return ShellResult.failed("Private file storage is not configured. Set PRIVATE_FILES_DIR.");
     }
 
+    // Plesk's certificate tool wants the leaf, the key and the chain as files
+    // on this server. They go to private storage (owner-only) for the length
+    // of the call and are removed whatever happens. This used to run a shell
+    // through a per-domain "exec" REST call that Plesk does not have, so no
+    // certificate was ever installed.
     String name = "ssl-" + fullDomain.replace('.', '-');
-    String certPath = "/tmp/" + name + ".crt";
-    String keyPath = "/tmp/" + name + ".key";
-    String certB64 = Base64.getEncoder()
-        .encodeToString(cert.getBytes(StandardCharsets.UTF_8));
-    String keyB64 = Base64.getEncoder()
-        .encodeToString(key.getBytes(StandardCharsets.UTF_8));
+    String certPath = null;
+    String keyPath = null;
+    String chainPath = null;
+    try {
+      certPath = files.write("plesk-cert", blocks.get(0) + System.lineSeparator());
+      keyPath = files.write("plesk-key", key.trim() + System.lineSeparator());
+      if (blocks.size() > 1) {
+        chainPath = files.write("plesk-chain",
+            String.join(System.lineSeparator(), blocks.subList(1, blocks.size()))
+                + System.lineSeparator());
+      }
 
-    String command = "echo '" + certB64 + "' | base64 -d > " + certPath + " && "
-        + "echo '" + keyB64 + "' | base64 -d > " + keyPath + " && "
-        + "chmod 600 " + certPath + " " + keyPath + " && "
-        + "/usr/local/psa/bin/certificate --create " + shellQuote(name)
-        + " -domain " + shellQuote(fullDomain)
-        + " -cert-file " + certPath + " -key-file " + keyPath + " && echo INSTALLED; "
-        // Removed in the same command whatever happened above, so a failed
-        // install does not leave the key sitting in /tmp.
-        + "rm -f " + certPath + " " + keyPath;
+      String stored = storeCertificate(name, fullDomain, certPath, keyPath, chainPath);
+      if (stored != null) {
+        // A subdomain may have no repository of its own; the parent's serves.
+        String base = plesk.baseDomain();
+        if (base == null || base.equals(fullDomain)
+            || storeCertificate(name, base, certPath, keyPath, chainPath) != null) {
+          return ShellResult.failed("Plesk could not store the certificate: " + stored);
+        }
+      }
 
-    String finalId = id;
-    return withShell(() -> exec(finalId, command, "INSTALLED", "certificate"));
+      String assigned = assignCertificate(fullDomain, name);
+      if (assigned != null) {
+        return ShellResult.failed("Certificate stored in Plesk as " + name
+            + " but could not be assigned to " + fullDomain + ": " + assigned);
+      }
+      return new ShellResult(true, "certificate", null, name);
+    } catch (PrivateFileStore.StorageException e) {
+      return ShellResult.failed(e.getMessage());
+    } finally {
+      deleteQuietly(certPath);
+      deleteQuietly(keyPath);
+      deleteQuietly(chainPath);
+    }
   }
+
+  /** Adds or replaces a certificate in one domain's repository; null on success. */
+  private String storeCertificate(
+      String name, String repository, String certPath, String keyPath, String chainPath) {
+    List<String> paths = new ArrayList<>(List.of(
+        "-domain", repository, "-cert-file", certPath, "-key-file", keyPath));
+    if (chainPath != null) {
+      paths.add("-cacert-file");
+      paths.add(chainPath);
+    }
+    List<String> create = new ArrayList<>(List.of("--create", name));
+    create.addAll(paths);
+    PleskClient.CliResult created = plesk.cli("certificate", create);
+    if (created.ok()) {
+      return null;
+    }
+    String error = created.error() == null ? "" : created.error();
+    if (!error.toLowerCase().contains("exist")) {
+      return error;
+    }
+    // A retry, or a renewal: replace what is there under the same name.
+    List<String> update = new ArrayList<>(List.of("--update", name));
+    update.addAll(paths);
+    PleskClient.CliResult updated = plesk.cli("certificate", update);
+    return updated.ok() ? null : updated.error();
+  }
+
+  /** Turns SSL on for a site and points it at a certificate; null on success. */
+  private String assignCertificate(String fullDomain, String name) {
+    // Older Plesk needs SSL support switched on first; newer ones ignore it,
+    // and some reject the option outright, so its outcome is not checked.
+    plesk.cli("site", List.of("--update", fullDomain, "-ssl", "true"));
+    PleskClient.CliResult site = plesk.cli("site",
+        List.of("--update", fullDomain, "-certificate-name", name));
+    if (site.ok()) {
+      return null;
+    }
+    String base = plesk.baseDomain();
+    if (base != null && fullDomain.endsWith("." + base)) {
+      String slug = fullDomain.substring(0, fullDomain.length() - base.length() - 1);
+      PleskClient.CliResult sub = plesk.cli("subdomain",
+          List.of("--update", slug, "-domain", base, "-certificate-name", name));
+      if (sub.ok()) {
+        return null;
+      }
+    }
+    return site.error();
+  }
+
+  private static void deleteQuietly(String path) {
+    if (path == null) {
+      return;
+    }
+    try {
+      java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(path));
+    } catch (Exception e) {
+      log.error("Could not remove temporary file {}: {}", path, e.toString());
+    }
+  }
+
+  private static String firstNonBlank(String... values) {
+    for (String v : values) {
+      if (v != null && !v.isBlank()) {
+        return v;
+      }
+    }
+    return "unknown error";
+  }
+
+  private static final Pattern CERTIFICATE_BLOCK = Pattern.compile(
+      "-----BEGIN CERTIFICATE-----[\\s\\S]*?-----END CERTIFICATE-----");
 
   private static final Pattern PRIVATE_KEY_BLOCK = Pattern.compile(
       "-----BEGIN (?:RSA )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA )?PRIVATE KEY-----");

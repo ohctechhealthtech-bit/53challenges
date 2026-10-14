@@ -58,10 +58,10 @@ export default function DomainTable({ domains, loading, onChanged }) {
       if (data?.success === false) {
         throw new Error(data?.error || 'Re-apply failed');
       }
-      if (data?.nginx_status === 'configured') {
-        toast.success(`API proxy verified for ${d.full_domain}`);
+      if (data?.error) {
+        toast.error(`${d.full_domain}: ${data.error}`);
       } else {
-        toast.message(`API proxy pending for ${d.full_domain} — awaiting server-side nginx sync`);
+        toast.success(`SSL and API proxy applied for ${d.full_domain}`);
       }
       onChanged?.();
     } catch (e) {
@@ -188,7 +188,7 @@ export default function DomainTable({ domains, loading, onChanged }) {
                     <Badge className={STATUS_STYLES[d.status] || STATUS_STYLES.pending}>
                       {d.status}
                     </Badge>
-                    {d.status === 'failed' && d.error_message && (
+                    {(d.status === 'failed' || d.ssl_status === 'failed') && d.error_message && (
                       <p className="text-xs text-destructive mt-1 flex items-start gap-1" title={d.error_message}>
                         <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
                         <span className="truncate max-w-[200px]">{d.error_message}</span>
@@ -249,7 +249,7 @@ export default function DomainTable({ domains, loading, onChanged }) {
                           onClick={() => handleReapplyNginx(d)}
                           disabled={reapplyingId === d.id}
                           className="text-blue-400 hover:text-blue-300 hover:bg-blue-500/10"
-                          title="Re-apply nginx /api/ directives"
+                          title="Re-apply SSL certificate and nginx /api/ directives"
                         >
                           {reapplyingId === d.id ? (
                             <Loader2 className="w-4 h-4 animate-spin" />

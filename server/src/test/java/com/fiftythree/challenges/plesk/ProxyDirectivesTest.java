@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class ProxyDirectivesTest {
 
   private PleskShellOps ops(String target, String fallback) {
-    return new PleskShellOps(mock(PleskClient.class), target, fallback);
+    return new PleskShellOps(mock(PleskClient.class), mock(PrivateFileStore.class), target, fallback);
   }
 
   private static int countLocations(String directives, String prefix) {
