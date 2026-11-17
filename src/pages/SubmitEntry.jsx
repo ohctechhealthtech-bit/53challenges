@@ -13,7 +13,6 @@ import { challengeApi } from '@/lib/challengeApi';
 import { getSessionToken } from '@/lib/customSession';
 import { functionErrorMessage, isSessionExpired } from '@/lib/functionErrors';
 import { useAuth } from '@/lib/AuthContext';
-import { clearAgeOk } from '@/lib/ageGate';
 import { categoryMeta, STATES, isComplianceBlocked, isOpenForEntries } from '@/lib/challenges-data';
 import { sendLifecycle } from '@/lib/marketing';
 import {
@@ -385,15 +384,6 @@ export default function SubmitEntry() {
     if (!data) return false;
     // The token is no longer accepted, so the green "verified" is a lie.
     if (data.needs_verification) setEntryToken('');
-    if (data.needs_age_check) {
-      // The browser's age gate is a localStorage flag and can be skipped, so
-      // the server insists on its own evidence. Clearing it makes
-      // needsAgeGate true and App redirects to /age-gate, which records the
-      // attestation properly — better than an error with nowhere to go.
-      clearAgeOk(user?.email);
-      navigate('/age-gate');
-      return true;
-    }
     return false;
   };
   const handleSubmit = async () => {

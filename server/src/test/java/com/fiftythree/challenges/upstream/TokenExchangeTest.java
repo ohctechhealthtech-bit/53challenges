@@ -4,9 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fiftythree.challenges.auth.LocalAccountService;
+import com.fiftythree.challenges.auth.PlatformAuthClient;
+import com.fiftythree.challenges.auth.UpstreamAuthClient;
 import com.fiftythree.challenges.compliance.ComplianceAuditService;
 import com.fiftythree.challenges.lifecycle.LifecycleGateService;
 import com.fiftythree.challenges.security.CustomSessionVerifier;
@@ -33,6 +38,8 @@ class TokenExchangeTest {
   private final ChallengeApiClient upstream = mock(ChallengeApiClient.class);
   private final CustomSessionVerifier sessions = new CustomSessionVerifier(API_KEY);
   private final JwtService jwt = new JwtService(JWT_SECRET, 3600);
+  private final PlatformAuthClient platform = mock(PlatformAuthClient.class);
+  private final LocalAccountService localAccounts = mock(LocalAccountService.class);
 
   private final ChallengeApiController controller = new ChallengeApiController(
       upstream,
@@ -41,7 +48,8 @@ class TokenExchangeTest {
       sessions,
       jwt,
       new ObjectMapper(),
-      "");
+      platform,
+      localAccounts);
 
   private ResponseEntity<?> exchange(Map<String, Object> request) {
     return controller.handle(request);
@@ -112,5 +120,113 @@ class TokenExchangeTest {
         exchange(Map.of("action", "exchange_token", "session_token", "   "));
 
     assertEquals(401, response.getStatusCode().value());
+  }
+
+  // ── Accounts that are not upstream ──
+
+  @Test
+  void aPasswordUpstreamRefusesIsCheckedAgainstOurOwnAccounts() {
+    ObjectMapper m = new ObjectMapper();
+    when(upstream.postTo(any(), any())).thenReturn(new ChallengeApiClient.UpstreamResponse(401,
+        m.createObjectNode().put("success", false).put("error", "Invalid email or password")));
+    when(localAccounts.login("new@example.com", "secret-pass")).thenReturn(java.util.Optional.of(
+        new UpstreamAuthClient.AuthenticatedUser("new@example.com", "New", "acc-1")));
+
+    ResponseEntity<?> response = exchange(Map.of(
+        "action", "login", "email", "New@Example.com", "password", "secret-pass"));
+
+    assertEquals(200, response.getStatusCode().value());
+    assertEquals("new@example.com",
+        sessions.verify((String) body(response).get("session_token")).email());
+    verifyNoInteractions(platform);
+  }
+
+  @Test
+  void aVerifiedSignUpReturnsTheSameSessionALoginDoes() {
+    when(localAccounts.verify("a@b.com", "123456", "secret-pass")).thenReturn(
+        new LocalAccountService.Outcome(200, null,
+            new UpstreamAuthClient.AuthenticatedUser("a@b.com", "A", "acc-2")));
+
+    ResponseEntity<?> response = exchange(Map.of("action", "verify_registration",
+        "email", "a@b.com", "code", "123456", "password", "secret-pass"));
+
+    assertEquals(200, response.getStatusCode().value());
+    assertEquals(true, body(response).get("success"));
+    assertNotNull(sessions.verify((String) body(response).get("session_token")));
+    assertNotNull(jwt.verify((String) body(response).get("access_token")));
+    verifyNoInteractions(upstream);
+  }
+
+  @Test
+  void aFailedSignUpStepReportsItsOwnStatusAndMessage() {
+    when(localAccounts.register("a@b.com", "short", "")).thenReturn(
+        new LocalAccountService.Outcome(400, "Password must be at least 8 characters.", null));
+
+    ResponseEntity<?> response = exchange(Map.of(
+        "action", "register", "email", "a@b.com", "password", "short"));
+
+    assertEquals(400, response.getStatusCode().value());
+    assertEquals("Password must be at least 8 characters.", body(response).get("error"));
+    assertNull(body(response).get("session_token"));
+  }
+
+  @Test
+  void googleSignInIsRefusedHereAndNeverForwarded() {
+    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "access_token", "t"));
+
+    assertEquals(410, response.getStatusCode().value());
+    verifyNoInteractions(upstream);
+  }
+
+  @Test
+  void aPasswordNeitherUpstreamNorOursAcceptsIsCheckedWithThePlatform() {
+    ObjectMapper m = new ObjectMapper();
+    when(upstream.postTo(any(), any())).thenReturn(new ChallengeApiClient.UpstreamResponse(401,
+        m.createObjectNode().put("success", false).put("error", "Invalid email or password")));
+    when(platform.login("new@example.com", "secret-pass"))
+        .thenReturn(new UpstreamAuthClient.AuthenticatedUser("new@example.com", "New", "p-1"));
+
+    ResponseEntity<?> response = exchange(Map.of(
+        "action", "login", "email", "New@Example.com", "password", "secret-pass"));
+
+    assertEquals(200, response.getStatusCode().value());
+    assertNotNull(sessions.verify((String) body(response).get("session_token")));
+  }
+
+  @Test
+  void aPasswordNeitherAcceptsIsStillRefused() {
+    ObjectMapper m = new ObjectMapper();
+    when(upstream.postTo(any(), any())).thenReturn(new ChallengeApiClient.UpstreamResponse(401,
+        m.createObjectNode().put("success", false).put("error", "Invalid email or password")));
+    when(platform.login(any(), any())).thenReturn(null);
+
+    ResponseEntity<?> response = exchange(Map.of(
+        "action", "login", "email", "a@b.com", "password", "wrong"));
+
+    assertEquals(401, response.getStatusCode().value());
+    assertNull(((com.fasterxml.jackson.databind.JsonNode) response.getBody()).get("session_token"));
+  }
+
+  @Test
+  void aResetLinkWeIssuedIsHandledHereNotUpstream() {
+    when(localAccounts.checkReset("la_abc")).thenReturn(new LocalAccountService.Outcome(200, null, null));
+
+    ResponseEntity<?> response = exchange(Map.of("action", "verify_reset", "token", "la_abc"));
+
+    assertEquals(200, response.getStatusCode().value());
+    assertEquals(true, body(response).get("valid"));
+    verifyNoInteractions(upstream);
+  }
+
+  @Test
+  void forgotPasswordForAnAddressWeDoNotHoldStillGoesUpstream() {
+    ObjectMapper m = new ObjectMapper();
+    when(upstream.postTo(any(), any())).thenReturn(
+        new ChallengeApiClient.UpstreamResponse(200, m.createObjectNode().put("success", true)));
+
+    exchange(Map.of("action", "forgot_password", "email", "parent-site-user@example.com"));
+
+    org.mockito.Mockito.verify(upstream).postTo(any(), any());
+    org.mockito.Mockito.verify(localAccounts, org.mockito.Mockito.never()).requestReset(any());
   }
 }

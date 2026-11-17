@@ -63,6 +63,7 @@ public class SubmitChallengeEntryController {
   private final LifecycleGateService gates;
   private final GuardianService guardians;
   private final com.fiftythree.challenges.misc.AgeAttestationQueryRepository attestations;
+  private final com.fiftythree.challenges.misc.AgeAttestationService ages;
   private final ComplianceAuditService audit;
   private final EntryFeeService fees;
   private final ChallengeApiClient upstream;
@@ -78,6 +79,7 @@ public class SubmitChallengeEntryController {
       LifecycleGateService gates,
       GuardianService guardians,
       com.fiftythree.challenges.misc.AgeAttestationQueryRepository attestations,
+      com.fiftythree.challenges.misc.AgeAttestationService ages,
       ComplianceAuditService audit,
       EntryFeeService fees,
       ChallengeApiClient upstream,
@@ -91,6 +93,7 @@ public class SubmitChallengeEntryController {
     this.gates = gates;
     this.guardians = guardians;
     this.attestations = attestations;
+    this.ages = ages;
     this.audit = audit;
     this.fees = fees;
     this.upstream = upstream;
@@ -294,8 +297,21 @@ public class SubmitChallengeEntryController {
     java.util.Optional<com.fiftythree.challenges.entity.AgeAttestationEntity> onRecord =
         attestations.findLatestByEmail(email).stream().findFirst();
     if (onRecord.isEmpty()) {
+      // No separate age page any more: the entry form asks for the date of
+      // birth, so the first entry records it — under the same under-16 rule
+      // "Create account" applies. Later entries use the record, not the form.
+      com.fiftythree.challenges.misc.AgeAttestationService.Result recorded =
+          ages.record(email, str(entry.get("date_of_birth")));
+      if (!recorded.invalid() && recorded.blocked()) {
+        return ResponseEntity.status(403).body(Map.of(
+            "error", com.fiftythree.challenges.misc.AgeAttestationService.UNDERAGE_MESSAGE,
+            "blocked", true));
+      }
+      onRecord = attestations.findLatestByEmail(email).stream().findFirst();
+    }
+    if (onRecord.isEmpty()) {
       return ResponseEntity.badRequest().body(Map.of(
-          "error", "Please confirm your date of birth before submitting an entry.",
+          "error", "Please enter a valid date of birth.",
           "needs_age_check", true));
     }
 

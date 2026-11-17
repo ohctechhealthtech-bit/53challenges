@@ -3,6 +3,9 @@ package com.fiftythree.challenges.upstream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fiftythree.challenges.auth.LocalAccountService;
+import com.fiftythree.challenges.auth.PlatformAuthClient;
+import com.fiftythree.challenges.auth.UpstreamAuthClient;
 import com.fiftythree.challenges.compliance.ComplianceAuditService;
 import com.fiftythree.challenges.lifecycle.LifecycleGateService;
 import com.fiftythree.challenges.security.CustomSessionVerifier;
@@ -10,10 +13,6 @@ import com.fiftythree.challenges.security.JwtService;
 import com.fiftythree.challenges.support.RateLimiter;
 import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.support.ApiErrors;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,7 +22,6 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -75,6 +73,13 @@ public class ChallengeApiController {
   /** Never visible to an anonymous caller. */
   private static final Set<String> BLOCKED_STATUSES = Set.of("draft", "archived", "deleted");
 
+  /** "Create account", handled here: codes go out through our own mail server. */
+  private static final Set<String> SIGNUP_ACTIONS =
+      Set.of("register", "verify_registration", "resend_registration");
+
+  /** Google sign-in was removed; these must not fall through to the upstream. */
+  private static final Set<String> REMOVED_ACTIONS = Set.of("google_login", "google_config");
+
   /** Our action names mapped onto the parent's forgotPassword contract. */
   private static final Map<String, String> RESET_ACTIONS = Map.of(
       "forgot_password", "request",
@@ -84,20 +89,19 @@ public class ChallengeApiController {
   /** How many upstream entry counts to fetch at once for the totals view. */
   private static final int TOTALS_BATCH = 6;
 
-  private final HttpClient http =
-      HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
   private final ChallengeApiClient upstream;
   private final LifecycleGateService gates;
   private final ComplianceAuditService audit;
   private final CustomSessionVerifier sessions;
   private final JwtService jwt;
+  private final PlatformAuthClient platform;
+  private final LocalAccountService localAccounts;
 
   /** Sign-in attempts per address. See AuthController for the reasoning. */
   private final RateLimiter loginAttempts =
       new RateLimiter(10, java.time.Duration.ofMinutes(15));
   private final ObjectMapper mapper;
-  private final String googleClientId;
 
   public ChallengeApiController(
       ChallengeApiClient upstream,
@@ -106,14 +110,16 @@ public class ChallengeApiController {
       CustomSessionVerifier sessions,
       JwtService jwt,
       ObjectMapper mapper,
-      @Value("${app.google.client-id:}") String googleClientId) {
+      PlatformAuthClient platform,
+      LocalAccountService localAccounts) {
+    this.platform = platform;
+    this.localAccounts = localAccounts;
     this.upstream = upstream;
     this.gates = gates;
     this.audit = audit;
     this.sessions = sessions;
     this.jwt = jwt;
     this.mapper = mapper;
-    this.googleClientId = googleClientId;
   }
 
   @PostMapping("/api/apps/{appId}/functions/challengeApi")
@@ -133,6 +139,15 @@ public class ChallengeApiController {
       }
       if ("exchange_token".equals(action)) {
         return exchangeToken(request);
+      }
+      if (SIGNUP_ACTIONS.contains(action)) {
+        return signup(action, request);
+      }
+      if (REMOVED_ACTIONS.contains(action)) {
+        // Answered here so they are never forwarded upstream, where the
+        // parent's own Google sign-in would still accept them.
+        return ResponseEntity.status(410).body(Map.of(
+            "success", false, "error", "Google sign-in is no longer available. Please use your email and password."));
       }
       if (RESET_ACTIONS.containsKey(action)) {
         return passwordReset(action, request);
@@ -262,10 +277,6 @@ public class ChallengeApiController {
       }
     }
 
-    if ("google_login".equals(action) && !str(request.get("access_token")).isEmpty()) {
-      return googleLogin(str(request.get("access_token")));
-    }
-
     if ("login".equals(action)) {
       // The site's real sign-in path — the one a password-guessing attempt
       // would use, since /api/auth/login is not what the frontend calls.
@@ -280,70 +291,34 @@ public class ChallengeApiController {
     Map<String, Object> payload = new LinkedHashMap<>(request);
     UpstreamResponse res = upstream.postTo(upstream.sibling("publicChallengeApi"), payload);
 
-    if ("login".equals(action) && res.status() / 100 == 2) {
-      loginAttempts.clear(str(request.get("email")).toLowerCase().trim());
-      return ResponseEntity.ok(attachSessionToken(res.body()));
-    }
-    if ("google_config".equals(action) && !googleClientId.isBlank()
-        && res.body() instanceof ObjectNode config) {
-      config.put("clientId", googleClientId);
-      return ResponseEntity.status(res.status()).body(config);
+    if ("login".equals(action)) {
+      String email = str(request.get("email")).toLowerCase().trim();
+      JsonNode body = res.body();
+      boolean upstreamOk = res.status() / 100 == 2 && body.path("success").asBoolean(false);
+      boolean needsVerification = body.path("requiresVerification").asBoolean(false)
+          || body.path("requires_verification").asBoolean(false);
+      if (upstreamOk) {
+        loginAttempts.clear(email);
+        return ResponseEntity.ok(attachSessionToken(body));
+      }
+      if (!needsVerification) {
+        // Accounts made through "Create account" are not upstream, so the
+        // upstream refusing them says nothing. They are ours (local_account),
+        // or — for sign-ups from before that existed — the Base44 platform's.
+        String password = str(request.get("password"));
+        UpstreamAuthClient.AuthenticatedUser user =
+            localAccounts.login(email, password).orElse(null);
+        if (user == null) {
+          user = platform.login(email, password);
+        }
+        if (user != null) {
+          loginAttempts.clear(email);
+          return ResponseEntity.ok(sessionFor(user));
+        }
+      }
+      return ResponseEntity.status(res.status()).body(body);
     }
     return ResponseEntity.status(res.status()).body(res.body());
-  }
-
-  /**
-   * Signs in with Google, validating the token against Google directly.
-   *
-   * <p>Deliberately not forwarded to the upstream google_login, which checks
-   * the token against a different, hardcoded client id and therefore rejects
-   * tokens issued for this app.
-   */
-  private ResponseEntity<?> googleLogin(String accessToken) {
-    try {
-      HttpRequest req = HttpRequest.newBuilder(
-              URI.create("https://www.googleapis.com/oauth2/v3/userinfo"))
-          .timeout(Duration.ofSeconds(20))
-          .header("Authorization", "Bearer " + accessToken)
-          .GET()
-          .build();
-      HttpResponse<String> response = http.send(req, HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() / 100 != 2) {
-        return ResponseEntity.status(401)
-            .body(Map.of("success", false, "error", "Invalid Google login token"));
-      }
-
-      JsonNode profile = mapper.readTree(response.body());
-      String email = profile.path("email").asText("");
-      if (email.isEmpty()) {
-        return ResponseEntity.badRequest()
-            .body(Map.of("success", false, "error", "Google account has no email"));
-      }
-
-      String name = firstNonBlank(
-          profile.path("name").asText(""),
-          profile.path("given_name").asText(""),
-          email.substring(0, email.indexOf('@')));
-      String uid = profile.path("sub").asText("");
-
-      Map<String, Object> user = new LinkedHashMap<>();
-      user.put("id", uid);
-      user.put("email", email);
-      user.put("full_name", name);
-      user.put("role", "user");
-
-      return ResponseEntity.ok(Map.of(
-          "success", true,
-          "user", user,
-          // Server-signed proof of identity: backend functions verify this
-          // rather than trusting an email in a request body.
-          "session_token", sessions.sign(email, name, uid),
-          "access_token", jwt.issue(email, name, uid)));
-    } catch (Exception e) {
-      log.error("Google login failed", e);
-      return ResponseEntity.status(500)
-          .body(Map.of("success", false, "error", "Google login failed: " + e.getMessage()));
-    }
   }
 
 
@@ -368,6 +343,45 @@ public class ChallengeApiController {
         "success", true,
         "access_token", jwt.issue(session.email(), session.name(), session.uid())));
   }
+  /**
+   * "Create account": register emails a code through our own mail server,
+   * verify_registration confirms it and signs the person in (same reply as a
+   * login), resend_registration emails a new code.
+   */
+  private ResponseEntity<?> signup(String action, Map<String, Object> request) {
+    String email = str(request.get("email"));
+    LocalAccountService.Outcome outcome = switch (action) {
+      case "register" -> localAccounts.register(
+          email, str(request.get("password")), str(request.get("full_name")));
+      case "verify_registration" -> localAccounts.verify(
+          email, str(request.get("code")), str(request.get("password")));
+      default -> localAccounts.resend(email);
+    };
+    if (!outcome.succeeded()) {
+      return ResponseEntity.status(outcome.status())
+          .body(Map.of("success", false, "error", outcome.error()));
+    }
+    if (outcome.user() != null) {
+      return ResponseEntity.ok(sessionFor(outcome.user()));
+    }
+    return ResponseEntity.ok(Map.of("success", true));
+  }
+
+  /** The login reply for an account verified somewhere other than upstream. */
+  private Map<String, Object> sessionFor(UpstreamAuthClient.AuthenticatedUser user) {
+    Map<String, Object> profile = new LinkedHashMap<>();
+    profile.put("id", user.uid());
+    profile.put("email", user.email());
+    profile.put("full_name", user.name());
+    profile.put("role", "user");
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("success", true);
+    out.put("user", profile);
+    out.put("session_token", sessions.sign(user.email(), user.name(), user.uid()));
+    out.put("access_token", jwt.issue(user.email(), user.name(), user.uid()));
+    return out;
+  }
+
   /** Attaches both credentials — session token and JWT — to a successful login. */
   private JsonNode attachSessionToken(JsonNode body) {
     if (!(body instanceof ObjectNode parsed)) {
@@ -458,6 +472,24 @@ public class ChallengeApiController {
    * and forwarding the key would widen where it travels for no benefit.
    */
   private ResponseEntity<?> passwordReset(String action, Map<String, Object> request) {
+    // Accounts made through "Create account" are ours, and so are the reset
+    // links we send for them (marked by their prefix). Everything else is the
+    // main 53 site's, and goes there exactly as before.
+    String token = str(request.get("token"));
+    if ("forgot_password".equals(action) && localAccounts.ownsAccount(str(request.get("email")))) {
+      return localReset(localAccounts.requestReset(str(request.get("email"))), Map.of("success", true));
+    }
+    if ("verify_reset".equals(action) && LocalAccountService.isLocalResetToken(token)) {
+      LocalAccountService.Outcome outcome = localAccounts.checkReset(token);
+      // The reset page reads `valid`, and expects a 200 either way.
+      return ResponseEntity.ok(outcome.succeeded()
+          ? Map.of("valid", true)
+          : Map.of("valid", false, "error", outcome.error()));
+    }
+    if ("reset_password".equals(action) && LocalAccountService.isLocalResetToken(token)) {
+      return localReset(localAccounts.completeReset(token, firstNonBlank(
+          str(request.get("new_password")), str(request.get("newPassword")))), Map.of("success", true));
+    }
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("action", RESET_ACTIONS.get(action));
     if ("forgot_password".equals(action)) {
@@ -473,6 +505,12 @@ public class ChallengeApiController {
     }
     UpstreamResponse res = upstream.postTo(upstream.sibling("forgotPassword"), payload);
     return ResponseEntity.status(res.status()).body(res.body());
+  }
+
+  private static ResponseEntity<?> localReset(LocalAccountService.Outcome outcome, Map<String, Object> ok) {
+    return outcome.succeeded()
+        ? ResponseEntity.ok(ok)
+        : ResponseEntity.status(outcome.status()).body(Map.of("success", false, "error", outcome.error()));
   }
 
   // ─────────────────────────────── plumbing ────────────────────────────────

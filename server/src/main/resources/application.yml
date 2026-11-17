@@ -154,14 +154,9 @@ app:
     secret: ${JWT_SECRET}
     # 14 days, matching the TTL the Base44 custom session used.
     ttl-seconds: ${JWT_TTL_SECONDS:1209600}
-  # Optional: when set, this app supplies its own Google OAuth client id
-  # instead of the one the upstream Challenge API returns, so Google sign-in
-  # is issued against credentials this app controls. Empty means defer to
-  # upstream, which is the current behaviour.
-  google:
-    client-id: ${GOOGLE_CLIENT_ID:}
   upstream:
-    # Passwords live in the upstream Challenge API; login is delegated to it.
+    # Most passwords live in the upstream Challenge API; login asks it first.
+    # Accounts made through "Create account" are in local_account instead.
     base-url: ${CHALLENGE_API_BASE_URL}
     api-key: ${CHALLENGE_API_KEY}
   base44:

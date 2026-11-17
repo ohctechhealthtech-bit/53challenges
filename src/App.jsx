@@ -11,7 +11,6 @@ import HostIdeaWizard from './pages/HostIdeaWizard';
 import HostTemplateSelect from './pages/HostTemplateSelect';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
-import { needsAgeGate } from '@/lib/ageGate';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import ScrollToTop from './components/ScrollToTop';
 import Layout from './components/Layout';
@@ -29,7 +28,6 @@ import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import VerifyEmail from './pages/VerifyEmail';
-import AgeGate from './pages/AgeGate';
 import Profile from './pages/Profile';
 import MyEntries from './pages/MyEntries';
 import MyApplications from './pages/MyApplications';
@@ -103,7 +101,7 @@ const AuthenticatedApp = () => {
       // route (otherwise we'd loop). On an auth route, fall through and render
       // the routes so the login / forgot / reset page shows.
       const p = window.location.pathname;
-      const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password', '/auth', '/age-gate'];
+      const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password', '/auth'];
       if (!authRoutes.includes(p)) {
         navigateToLogin();
         return null;
@@ -111,13 +109,8 @@ const AuthenticatedApp = () => {
     }
   }
 
-  // Signed-in users without a confirmed date of birth cannot use the app.
-  // Admins skip. Under-16s are refused on the age-gate page itself.
-  const path = typeof window !== 'undefined' ? window.location.pathname : '';
-  const ageSkip = ['/login', '/register', '/forgot-password', '/reset-password', '/auth', '/verify-email', '/age-gate', '/privacy-policy', '/terms-of-use', '/safety-and-wellbeing'];
-  if (isAuthenticated && needsAgeGate(user) && !ageSkip.includes(path)) {
-    return <Navigate to="/age-gate" replace />;
-  }
+  // No separate age page: the date of birth is asked on Create account and on
+  // the entry form, and the server records it from whichever comes first.
 
   // Challenge subdomain routing: on e.g. dance.53challenges.com, "/" shows that
   // challenge instead of the homepage. Only the "/" route changes — returning
@@ -135,7 +128,6 @@ const AuthenticatedApp = () => {
       {/* Reset emails link to /auth?mode=reset&token=... */}
       <Route path="/auth" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
-      <Route path="/age-gate" element={<AgeGate />} />
       <Route element={<Layout />}>
         <Route path="/" element={subdomainSlug ? <SubdomainChallenge slug={subdomainSlug} /> : <Home />} />
         <Route path="/challenges" element={<Challenges />} />

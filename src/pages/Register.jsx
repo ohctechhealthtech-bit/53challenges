@@ -7,12 +7,15 @@ import { Label } from "@/components/ui/label";
 import { UserPlus, Mail, Lock, Loader2, CalendarDays } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import AuthLayout from "@/components/AuthLayout";
-import GoogleIcon from "@/components/GoogleIcon";
 import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo } from "@/lib/authReturnTo";
-import { canSelfRegister, markAgeOk } from "@/lib/ageGate";
+import { canSelfRegister } from "@/lib/ageGate";
+import { challengeApi } from "@/lib/challengeApi";
+import { setSessionToken, setAccessToken } from "@/lib/customSession";
+import { useAuth } from "@/lib/AuthContext";
 
 export default function Register() {
+  const { setChallengeApiSession } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -43,10 +46,20 @@ export default function Register() {
       setError("Passwords do not match");
       return;
     }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
     if (!assertAge()) return;
     setLoading(true);
     try {
-      await base44.auth.register({ email, password });
+      // Our own server records the sign-up and emails the code (through SES).
+      const res = await challengeApi.register({ email, password });
+      if (!res?.success) {
+        setError(res?.error || "Registration failed");
+        return;
+      }
+      setOtpCode("");
       setShowOtp(true);
     } catch (err) {
       setError(err.message || "Registration failed");
@@ -59,15 +72,25 @@ export default function Register() {
     setError("");
     setLoading(true);
     try {
-      const result = await base44.auth.verifyOtp({ email, otpCode });
-      if (result?.access_token) {
-        base44.auth.setToken(result.access_token);
+      // The password goes with the code: the server only confirms the
+      // password the code was requested with (see LocalAccountService.verify).
+      const session = await challengeApi.verifyRegistration({ email, code: otpCode, password });
+      if (!session?.success || !session?.user || !session?.session_token) {
+        setError(session?.error || "Invalid verification code");
+        return;
       }
+      // The same session Login stores; without it the person lands signed out.
+      setSessionToken(session.session_token);
+      setAccessToken(session.access_token);
+      setChallengeApiSession(session.user);
       try {
-        await base44.functions.invoke("recordAgeGate", { date_of_birth: dob });
+        await base44.functions.invoke("recordAgeGate", {
+          date_of_birth: dob,
+          session_token: session.session_token,
+        });
       } catch {}
-      markAgeOk(email);
-      window.location.href = safeReturnTo();
+      // Hard redirect so AuthProvider re-reads the new session from storage.
+      window.location.href = safeReturnTo() !== "/" ? safeReturnTo() : "/my-dashboard";
     } catch (err) {
       setError(err.message || "Invalid verification code");
     } finally {
@@ -78,7 +101,11 @@ export default function Register() {
   const handleResend = async () => {
     setError("");
     try {
-      await base44.auth.resendOtp(email);
+      const res = await challengeApi.resendRegistration(email);
+      if (!res?.success) {
+        setError(res?.error || "Failed to resend code");
+        return;
+      }
       toast({
         title: "Code sent",
         description: "Check your email for the new code.",
@@ -86,15 +113,6 @@ export default function Register() {
     } catch (err) {
       setError(err.message || "Failed to resend code");
     }
-  };
-
-  const handleGoogle = () => {
-    setError("");
-    if (!assertAge()) return;
-    try {
-      sessionStorage.setItem("53_pending_dob", dob);
-    } catch {}
-    base44.auth.loginWithProvider("google", safeReturnTo());
   };
 
   if (showOtp) {
@@ -168,23 +186,6 @@ export default function Register() {
         </>
       }
     >
-      <Button
-        variant="outline"
-        className="w-full h-12 text-sm font-medium mb-6"
-        onClick={handleGoogle}
-      >
-        <GoogleIcon className="w-5 h-5 mr-2" />
-        Continue with Google
-      </Button>
-
-      <div className="relative mb-6">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-border" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-card px-3 text-muted-foreground">or</span>
-        </div>
-      </div>
 
       {error && (
         <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">

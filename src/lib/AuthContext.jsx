@@ -228,7 +228,7 @@ export const AuthProvider = ({ children }) => {
     // returnTo so they land back where they started). No-op when already on
     // an auth route to avoid a redirect loop.
     const p = window.location.pathname;
-    const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password', '/age-gate'];
+    const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password'];
     if (authRoutes.includes(p)) return;
     window.location.href = `/login?returnTo=${encodeURIComponent(window.location.href)}`;
   };

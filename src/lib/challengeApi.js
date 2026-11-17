@@ -299,6 +299,17 @@ export const challengeApi = {
   async login({ email, password }) {
     return call({ action: 'login', email, password });
   },
+  // "Create account": the server emails a code (through SES), then confirms
+  // it. verifyRegistration answers exactly like login on success.
+  async register({ email, password }) {
+    return call({ action: 'register', email, password });
+  },
+  async verifyRegistration({ email, code, password }) {
+    return call({ action: 'verify_registration', email, code, password });
+  },
+  async resendRegistration(email) {
+    return call({ action: 'resend_registration', email });
+  },
   async forgotPassword(email) {
     return call({ action: 'forgot_password', email });
   },
@@ -307,12 +318,6 @@ export const challengeApi = {
   },
   async resetPassword({ token, new_password }) {
     return call({ action: 'reset_password', token, new_password });
-  },
-  async googleConfig() {
-    return call({ action: 'google_config' });
-  },
-  async googleLogin({ access_token }) {
-    return call({ action: 'google_login', access_token });
   },
   async submitJudgeApplication(payload) {
     return call({ action: 'submit_judge_application', ...payload });

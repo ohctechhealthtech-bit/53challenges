@@ -1,16 +1,13 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Mail, Lock, Loader2, ArrowRight, Sparkles } from "lucide-react";
-import GoogleIcon from "@/components/GoogleIcon";
 import Logo from "@/components/Logo";
 import { safeReturnTo } from "@/lib/authReturnTo";
 import { challengeApi } from "@/lib/challengeApi";
 import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { useAuth } from "@/lib/AuthContext";
-import { ensureGis, requestGoogleAccessToken } from "@/lib/googleSignIn";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -19,29 +16,10 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  // Google SSO: pre-load the client ID + GIS script on mount so the popup
-  // fires synchronously within the click handler (browsers block popups that
-  // open after an async network round-trip).
-  const [googleClientId, setGoogleClientId] = useState(null);
   // Post-login destination (same-origin paths only). Preserved from the
   // boilerplate so deep links can resume after login.
   const returnTo = safeReturnTo();
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const cfg = await challengeApi.googleConfig();
-        if (cancelled || !cfg?.clientId) return;
-        setGoogleClientId(cfg.clientId);
-        // Pre-load the GIS script so initTokenClient is ready by click time.
-        ensureGis().catch(() => {});
-      } catch {
-        // Google SSO will be disabled — the button shows an error on click.
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
 
   const finishLogin = (res) => {
     if (res?.requiresVerification || res?.requires_verification) {
@@ -72,27 +50,6 @@ export default function Login() {
       finishLogin(res);
     } catch (err) {
       setError(err.message || "Invalid email or password");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGoogle = async () => {
-    setError("");
-    if (!googleClientId) {
-      setError("Google sign-in is not configured. Please try again or use email login.");
-      return;
-    }
-    setLoading(true);
-    try {
-      // GIS script already pre-loaded on mount; this popup fires synchronously
-      // within the user gesture so browsers won't block it.
-      await ensureGis();
-      const accessToken = await requestGoogleAccessToken(googleClientId);
-      const res = await challengeApi.googleLogin({ access_token: accessToken });
-      finishLogin(res);
-    } catch (err) {
-      setError(err.message || "Google sign-in failed");
     } finally {
       setLoading(false);
     }
@@ -144,20 +101,7 @@ export default function Login() {
           </div>
 
           <h2 className="font-heading text-3xl font-extrabold">Welcome back</h2>
-          <p className="mt-2 text-muted-foreground">Log in to your account to continue.</p>
-
-          <Button variant="outline" className="w-full h-12 mt-7 mb-5 font-medium" onClick={handleGoogle} disabled={loading}>
-            <GoogleIcon className="w-5 h-5 mr-2" /> Continue with Google
-          </Button>
-
-          <div className="relative mb-5">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-3 text-muted-foreground">or</span>
-            </div>
-          </div>
+          <p className="mt-2 mb-7 text-muted-foreground">Log in to your account to continue.</p>
 
           {error && (
             <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>
