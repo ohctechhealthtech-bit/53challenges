@@ -23,6 +23,7 @@ import ServicesTab from '@/components/host/workspace/ServicesTab';
 import CampaignTab from '@/components/host/workspace/CampaignTab';
 import TeamTab from '@/components/host/workspace/TeamTab';
 import MessagesTab from '@/components/host/workspace/MessagesTab';
+import HostSignoffPanel from '@/components/host/dashboard/HostSignoffPanel';
 
 export default function HostDashboard() {
   const { user, isAuthenticated, isLoadingAuth } = useAuth();
@@ -96,6 +97,9 @@ export default function HostDashboard() {
             Start your challenge application below — we'll set your workspace up along the way.
           </p>
         </div>
+        {/* A host whose request was converted on the main site may have no
+            workspace here yet; their challenge still waits for them. */}
+        <HostSignoffPanel />
         <HostAChallengeTab />
         <MyHostRequestsPanel />
       </main>
@@ -124,6 +128,7 @@ export default function HostDashboard() {
             application is paid for.
           </p>
         </div>
+        <HostSignoffPanel />
         {!isAdmin && (
           <div className="mb-6">
             <ContentApprovalQueue scope="host" />
@@ -166,6 +171,8 @@ export default function HostDashboard() {
           <ContentApprovalQueue scope="host" />
         </div>
       )}
+
+      <HostSignoffPanel />
 
       <WorkspaceTabs tabs={TABS} active={activeTab} onChange={setTab} />
 

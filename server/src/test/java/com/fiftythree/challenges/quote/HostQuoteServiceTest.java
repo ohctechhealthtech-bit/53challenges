@@ -57,7 +57,7 @@ class HostQuoteServiceTest {
         .filter(r -> r.getRequestId().equals(i.getArgument(0)))
         .max(Comparator.comparing(HostQuoteEntity::getCreatedDate).thenComparing(r -> rows.indexOf(r))));
     when(lookup.find(eq(REQUEST), anyString())).thenReturn(Optional.of(
-        new HostRequestLookup.Applicant("local", "host@example.com", "Lotte", "Six-Word Stories")));
+        new HostRequestLookup.Applicant("local", "host@example.com", "Lotte", "Six-Word Stories", "")));
     when(stripe.isConfigured()).thenReturn(true);
     when(stripe.createCheckoutSession(anyLong(), anyString(), anyString(), anyString(), any(),
         anyString(), anyString(), anyLong(), any())).thenAnswer(i -> {
@@ -124,7 +124,7 @@ class HostQuoteServiceTest {
   @Test
   void aRequestWithNoUsableEmailSendsNothing() {
     when(lookup.find(eq("noemail"), anyString())).thenReturn(Optional.of(
-        new HostRequestLookup.Applicant("parent", "", "", "Untitled")));
+        new HostRequestLookup.Applicant("parent", "", "", "Untitled", "")));
 
     assertEquals(400, service.send("noemail", 100, "", "admin@53.com").status());
     verify(stripe, never()).createCheckoutSession(anyLong(), anyString(), anyString(), anyString(),

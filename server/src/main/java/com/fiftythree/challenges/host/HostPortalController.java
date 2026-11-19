@@ -117,6 +117,8 @@ public class HostPortalController {
   private final ChallengeApiClient upstream;
   private final HostTaxInvoiceService taxInvoice;
 
+  private final com.fiftythree.challenges.signoff.HostSignoffService signoffs;
+
   public HostPortalController(
       HostPricing pricing,
       HostOrganisationService organisations,
@@ -135,7 +137,9 @@ public class HostPortalController {
       ObjectMapper mapper,
       HostPackagesService hostPackages,
       ChallengeApiClient upstream,
-      HostTaxInvoiceService taxInvoice) {
+      HostTaxInvoiceService taxInvoice,
+      com.fiftythree.challenges.signoff.HostSignoffService signoffs) {
+    this.signoffs = signoffs;
     this.pricing = pricing;
     this.organisations = organisations;
     this.push = push;
@@ -1207,6 +1211,13 @@ public class HostPortalController {
     proposal.setReviewStatus("approved");
     proposal.setUpdatedDate(now);
     proposals.save(proposal);
+
+    // The host who applied signs it off and makes it live from their
+    // dashboard; until then it takes no entries or votes.
+    Map<String, Object> answers = readMap(proposal.getAnswers());
+    signoffs.register(challenge.getId(), proposal.getId(), "local",
+        firstNonBlank(str(answers.get("host_email")), str(answers.get("contact_email"))),
+        title, null);
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("ok", true);

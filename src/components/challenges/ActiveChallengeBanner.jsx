@@ -186,7 +186,7 @@ export default function ActiveChallengeBanner() {
           transition={{ duration: 0.6, ease: 'easeOut' }}
           className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold backdrop-blur"
         >
-          <span className={`h-2 w-2 animate-pulse rounded-full ${phase === 'upcoming' ? 'bg-amber-400' : phase === 'closed' ? 'bg-slate-400' : 'bg-emerald-400'}`} /> {phase === 'upcoming' ? 'Coming soon' : phase === 'closed' ? 'Completed' : challenge.compliance_blocked ? 'Paused for review' : 'Active now'} · {cat.icon} {cat.name}
+          <span className={`h-2 w-2 animate-pulse rounded-full ${phase === 'upcoming' ? 'bg-amber-400' : phase === 'closed' ? 'bg-slate-400' : 'bg-emerald-400'}`} /> {phase === 'upcoming' ? 'Coming soon' : phase === 'closed' ? 'Completed' : challenge.compliance_blocked ? 'Opening soon' : 'Active now'} · {cat.icon} {cat.name}
         </motion.span>
         <motion.h1
           initial={{ opacity: 0, y: 30 }}

@@ -51,6 +51,7 @@ public class ComplianceGateController {
   private final ComplianceAuditService audit;
   private final CallerResolver caller;
   private final PromoterAppointmentQueryRepository promoters;
+  private final com.fiftythree.challenges.signoff.HostSignoffService signoffs;
 
   public ComplianceGateController(
       ComplianceGateQueryRepository gates,
@@ -59,8 +60,10 @@ public class ComplianceGateController {
       ComplianceGateService rules,
       ComplianceAuditService audit,
       CallerResolver caller,
-      PromoterAppointmentQueryRepository promoters) {
+      PromoterAppointmentQueryRepository promoters,
+      com.fiftythree.challenges.signoff.HostSignoffService signoffs) {
     this.promoters = promoters;
+    this.signoffs = signoffs;
     this.gates = gates;
     this.logs = logs;
     this.gateChecks = gateChecks;
@@ -124,48 +127,35 @@ public class ComplianceGateController {
   }
 
   /**
-   * Launch-blocked state for a set of challenges, for annotating the UI.
+   * Whether each challenge is held, for annotating the UI.
    *
-   * <p>Every id starts blocked. A challenge with no gate on record is treated
-   * as blocked, not permitted — missing is not the same as cleared, and a
-   * catalogue that showed unassessed challenges as open would invite exactly
-   * the entries the gate exists to prevent.
+   * <p>A challenge is held only while it is waiting for its host's sign-off
+   * (see HostSignoffService). Challenges an admin created, and everything
+   * created before host sign-off existed, are not held. This used to report
+   * every challenge without a cleared compliance gate as blocked — which was
+   * all of them — so nothing could be entered.
+   *
+   * <p>The field names stay as they were, because every page reads
+   * {@code launch_blocked}.
    */
   private ResponseEntity<?> statuses(Map<String, Object> request) {
     List<?> raw = request.get("challenge_ids") instanceof List<?> l ? l : List.of();
     LinkedHashSet<String> ids = new LinkedHashSet<>();
     for (Object o : raw) {
       String id = str(o);
-      if (!id.isEmpty()) {
+      if (!id.isEmpty() && ids.size() < 500) {
         ids.add(id);
       }
     }
-
+    java.util.Set<String> awaiting = signoffs.awaitingAmong(ids);
     Map<String, Object> out = new LinkedHashMap<>();
     for (String id : ids) {
+      boolean held = awaiting.contains(id);
       out.put(id, Map.of(
-          "launch_blocked", true,
-          "legal_review_status", "not_started",
+          "launch_blocked", held,
+          "awaiting_host_signoff", held,
+          "legal_review_status", held ? "awaiting_host_signoff" : "not_required",
           "grandfathered_live", false));
-    }
-
-    if (!ids.isEmpty()) {
-      // One batched query rather than a lookup per id: a per-id loop hit the
-      // entity API's rate limit on catalogue loads.
-      LinkedHashSet<String> resolved = new LinkedHashSet<>();
-      for (ComplianceGateEntity g : gates.findByChallengeIds(ids)) {
-        String id = nz(g.getChallengeId());
-        // Rows arrive newest-first, so the first gate seen for an id is the
-        // current one and any later row for it is superseded.
-        if (!out.containsKey(id) || resolved.contains(id)) {
-          continue;
-        }
-        resolved.add(id);
-        out.put(id, Map.of(
-            "launch_blocked", Boolean.TRUE.equals(g.getLaunchBlocked()),
-            "legal_review_status", firstNonBlank(g.getLegalReviewStatus(), "not_started"),
-            "grandfathered_live", Boolean.TRUE.equals(g.getGrandfatheredLive())));
-      }
     }
     return ResponseEntity.ok(Map.of("statuses", out));
   }

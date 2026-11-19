@@ -28,7 +28,7 @@ public class HostRequestLookup {
   private static final Logger log = LoggerFactory.getLogger(HostRequestLookup.class);
 
   /** The applicant a quote goes to. */
-  public record Applicant(String source, String email, String name, String title) {}
+  public record Applicant(String source, String email, String name, String title, String convertedChallengeId) {}
 
   private final ChallengeDraftRepository drafts;
   private final ChallengeApiClient upstream;
@@ -56,7 +56,7 @@ public class HostRequestLookup {
     JsonNode a = readTree(d.getAnswers());
     String email = first(text(a, "contact_email"), text(a, "org_contact_email"), text(a, "host_email"));
     String name = first(text(a, "contact_name"), text(a, "name"));
-    return new Applicant("local", email.toLowerCase().trim(), name, nz(d.getChallengeTitle()));
+    return new Applicant("local", email.toLowerCase().trim(), name, nz(d.getChallengeTitle()), nz(d.getChallengeId()));
   }
 
   private Optional<Applicant> fromMainSite(String requestId, String actingEmail) {
@@ -76,7 +76,8 @@ public class HostRequestLookup {
       return Optional.of(new Applicant("parent",
           text(request, "contact_email").toLowerCase().trim(),
           text(request, "contact_name"),
-          first(text(request, "working_title"), text(request, "company_name"))));
+          first(text(request, "working_title"), text(request, "company_name")),
+          first(text(request, "converted_challenge_id"), text(request, "challenge_id"))));
     } catch (Exception e) {
       log.warn("Could not read host request {} from the main site: {}", requestId, e.toString());
       return Optional.empty();

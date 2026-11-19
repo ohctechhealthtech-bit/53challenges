@@ -1,6 +1,6 @@
 import { Link, NavLink } from 'react-router-dom';
 import { useState, useEffect } from 'react';
-import { Menu, X, LogIn, LogOut, User, FileText, Heart, ClipboardList, LayoutDashboard, BookOpen, Compass, Vote, Trophy, Building2, Gavel, ShieldAlert, ScrollText, Network, Megaphone, BarChart3, Handshake, Rocket, ShieldCheck, Flame, Share2, Globe } from 'lucide-react';
+import { Menu, X, LogIn, LogOut, User, FileText, Heart, ClipboardList, LayoutDashboard, BookOpen, Compass, Vote, Trophy, Building2, Gavel, ShieldAlert, ScrollText, Network, Megaphone, BarChart3, Handshake, Rocket, Flame, Share2, Globe } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DURATION, EASE, STAGGER } from '@/lib/motion';
@@ -24,7 +24,6 @@ const CHALLENGE_ENGINE = [
   { to: '/challenge-engine', label: 'Challenge Engine', icon: Rocket },
   { to: '/template-library', label: 'Template Library', icon: ScrollText },
   { to: '/corporate-intake-admin', label: 'Organisation Proposals', icon: Building2 },
-  { to: '/compliance-gate', label: 'Moderation & Compliance', icon: ShieldCheck },
   { to: '/compliance-rules', label: 'Compliance Rules', icon: ScrollText },
   { to: '/judging', label: 'Judging', icon: Gavel },
   { to: '/vote-fraud', label: 'Voting Integrity', icon: ShieldAlert },

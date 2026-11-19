@@ -11,6 +11,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import com.fiftythree.challenges.payments.StripeClient;
 import com.fiftythree.challenges.quote.HostQuoteService;
+import com.fiftythree.challenges.quote.HostRequestLookup;
+import com.fiftythree.challenges.signoff.HostSignoffService;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Optional;
 
 /**
  * Admin-only endpoints: {@code adminChallenge}, proxied to the parent app, and
@@ -29,12 +33,17 @@ public class AdminProxyController {
   private final ChallengeApiClient upstream;
   private final CallerResolver caller;
   private final HostQuoteService quotes;
+  private final HostRequestLookup requests;
+  private final HostSignoffService signoffs;
 
   public AdminProxyController(
-      ChallengeApiClient upstream, CallerResolver caller, HostQuoteService quotes) {
+      ChallengeApiClient upstream, CallerResolver caller, HostQuoteService quotes,
+      HostRequestLookup requests, HostSignoffService signoffs) {
     this.upstream = upstream;
     this.caller = caller;
     this.quotes = quotes;
+    this.requests = requests;
+    this.signoffs = signoffs;
   }
 
   @PostMapping("/api/apps/{appId}/functions/adminChallenge")
@@ -76,7 +85,45 @@ public class AdminProxyController {
     int status = res.body().path("ok").isBoolean() && !res.body().path("ok").asBoolean()
         ? (res.status() >= 400 ? res.status() : 400)
         : 200;
+    if (status == 200 && "hostRequests.convert".equals(action)) {
+      holdForHost(str(params.get("id")), res.body(), actor);
+    }
     return ResponseEntity.status(status).body(res.body());
+  }
+
+  /**
+   * A challenge made from a host's request waits for that host to sign it
+   * off (see HostSignoffService). Never fails the conversion: the challenge
+   * already exists on the main site, and the admin needs to see that.
+   */
+  private void holdForHost(String requestId, JsonNode body, String actor) {
+    try {
+      JsonNode data = body.path("data");
+      String challengeId = firstText(
+          data.path("challenge").path("id"), data.path("challenge_id"),
+          data.path("request").path("converted_challenge_id"), data.path("request").path("challenge_id"),
+          data.path("converted_challenge_id"), data.path("id"));
+      Optional<HostRequestLookup.Applicant> applicant = requests.find(requestId, actor);
+      if (challengeId.isEmpty()) {
+        // The reply did not name the new challenge; the request itself does.
+        challengeId = applicant.map(HostRequestLookup.Applicant::convertedChallengeId).orElse("");
+      }
+      String id = challengeId;
+      applicant.ifPresentOrElse(
+          a -> signoffs.register(id, requestId, a.source(), a.email(), a.title(), actor),
+          () -> log.warn("Converted request {} not found; challenge {} not held for host sign-off", requestId, id));
+    } catch (Exception e) {
+      log.error("Could not hold converted challenge for host sign-off (request {})", requestId, e);
+    }
+  }
+
+  private static String firstText(JsonNode... nodes) {
+    for (JsonNode n : nodes) {
+      if (n != null && n.isValueNode() && !n.asText("").isBlank()) {
+        return n.asText().trim();
+      }
+    }
+    return "";
   }
 
   /**

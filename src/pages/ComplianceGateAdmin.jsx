@@ -69,7 +69,7 @@ export default function ComplianceGateAdmin() {
             <ShieldCheck className="h-6 w-6 text-primary" /> Interim Legal Gate
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manual compliance containment while legal advice is obtained. Blocking is enforced server-side on every entry, vote and publish this app proxies upstream.
+            Historical records only. These no longer decide when a challenge opens: admin-created challenges open on their dates, and host-requested ones open when the host signs them off from their dashboard.
           </p>
         </div>
       </div>

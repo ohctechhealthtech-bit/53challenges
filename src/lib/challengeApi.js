@@ -35,7 +35,6 @@ function isJunkLegacy(c) {
 }
 
 function normNative(c) {
-  const kidsDiv = (c.divisions || []).some((d) => ['children', 'teens'].includes(String(d || '').toLowerCase()));
   return {
     ...c,
     category: (c.category || '').replace(/_/g, '-'),
@@ -44,8 +43,10 @@ function normNative(c) {
     submission_count: c.submission_count || 0,
     is_featured: false,
     is_native: true,
-    // Enter/Vote stay hidden until gates open — and never for kids/teens until guardians exist.
-    compliance_blocked: kidsDiv || !['entry_open', 'voting_open'].includes(c.lifecycle_status),
+    // Enter/Vote follow the challenge's stage. Under-18 entrants go through
+    // guardian consent when they enter; a Children/Teens division no longer
+    // keeps the whole challenge closed.
+    compliance_blocked: !['entry_open', 'voting_open'].includes(c.lifecycle_status),
   };
 }
 
