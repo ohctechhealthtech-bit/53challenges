@@ -9,10 +9,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import com.fiftythree.challenges.payments.StripeClient;
+import com.fiftythree.challenges.quote.HostQuoteService;
 
 /**
- * Admin-only proxies to the parent app: {@code adminChallenge} and
- * {@code hostRequestQuote}.
+ * Admin-only endpoints: {@code adminChallenge}, proxied to the parent app, and
+ * {@code hostRequestQuote}, answered here.
  *
  * <p>Both exist for one reason — the API key must never reach a browser. The
  * admin check happens here, before anything is forwarded, so an unauthenticated
@@ -21,12 +23,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class AdminProxyController {
 
+  private static final org.slf4j.Logger log =
+      org.slf4j.LoggerFactory.getLogger(AdminProxyController.class);
+
   private final ChallengeApiClient upstream;
   private final CallerResolver caller;
+  private final HostQuoteService quotes;
 
-  public AdminProxyController(ChallengeApiClient upstream, CallerResolver caller) {
+  public AdminProxyController(
+      ChallengeApiClient upstream, CallerResolver caller, HostQuoteService quotes) {
     this.upstream = upstream;
     this.caller = caller;
+    this.quotes = quotes;
   }
 
   @PostMapping("/api/apps/{appId}/functions/adminChallenge")
@@ -71,6 +79,11 @@ public class AdminProxyController {
     return ResponseEntity.status(status).body(res.body());
   }
 
+  /**
+   * Quotes are made here, not forwarded: the main site's hostRequestQuote only
+   * accepts a session the main site issued, so it refused every admin once
+   * sign-in moved to this app. See {@link HostQuoteService}.
+   */
   @PostMapping("/api/apps/{appId}/functions/hostRequestQuote")
   public ResponseEntity<?> hostRequestQuote(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -78,24 +91,27 @@ public class AdminProxyController {
     if (denied != null) {
       return denied;
     }
-
     String action = str(request.get("action"));
-    if (action.isEmpty()) {
-      return error(400, "missing_action", "Missing action");
+    String requestId = str(request.get("request_id"));
+    if (requestId.isBlank()) {
+      return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "request_id is required"));
     }
-
-    // The parent handles Stripe payment links and applicant emails itself, so
-    // the session token is forwarded — it identifies the admin who issued the
-    // quote on the parent's side too.
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", action);
-    payload.put("session_token", str(request.get("session_token")));
-    payload.put("request_id", request.get("request_id"));
-    payload.put("amount", request.get("amount"));
-    payload.put("notes", request.get("notes"));
-
-    UpstreamResponse res = upstream.postTo(upstream.sibling("hostRequestQuote"), payload);
-    return ResponseEntity.status(res.status()).body(res.body());
+    try {
+      HostQuoteService.Reply reply = switch (action) {
+        case "send_quote" -> quotes.send(requestId, request.get("amount"), str(request.get("notes")),
+            str(caller.email(str(request.get("session_token")))));
+        case "check_status", "status" -> quotes.status(requestId);
+        default -> HostQuoteService.Reply.error(400, "Unknown action");
+      };
+      return ResponseEntity.status(reply.status()).body(reply.body());
+    } catch (StripeClient.StripeException e) {
+      return ResponseEntity.status(e.status() >= 400 ? e.status() : 502)
+          .body(Map.of("ok", false, "error", e.getMessage()));
+    } catch (Exception e) {
+      log.error("hostRequestQuote '{}' failed for {}", action, requestId, e);
+      return ResponseEntity.status(500)
+          .body(Map.of("ok", false, "error", "Could not process the quote. Please try again."));
+    }
   }
 
   /** Null when the caller is an admin, otherwise the 403 to return. */

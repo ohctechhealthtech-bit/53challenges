@@ -38,7 +38,7 @@ export default function WizardShell({
         )}
       </div>
 
-      <h2 className="font-heading text-2xl font-extrabold sm:text-3xl">{question}</h2>
+      <h2 id="wizard-question" className="font-heading text-2xl font-extrabold sm:text-3xl">{question}</h2>
       {hint && <p className="mt-2 text-sm text-muted-foreground">{hint}</p>}
 
       {errorPanel && <div className="mt-5">{errorPanel}</div>}

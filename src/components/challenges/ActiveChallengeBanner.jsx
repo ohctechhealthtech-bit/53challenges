@@ -186,7 +186,7 @@ export default function ActiveChallengeBanner() {
           transition={{ duration: 0.6, ease: 'easeOut' }}
           className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold backdrop-blur"
         >
-          <span className={`h-2 w-2 animate-pulse rounded-full ${phase === 'upcoming' ? 'bg-amber-400' : phase === 'closed' ? 'bg-slate-400' : 'bg-emerald-400'}`} /> {phase === 'upcoming' ? 'Coming soon' : phase === 'closed' ? 'Completed' : 'Active now'} · {cat.icon} {cat.name}
+          <span className={`h-2 w-2 animate-pulse rounded-full ${phase === 'upcoming' ? 'bg-amber-400' : phase === 'closed' ? 'bg-slate-400' : 'bg-emerald-400'}`} /> {phase === 'upcoming' ? 'Coming soon' : phase === 'closed' ? 'Completed' : challenge.compliance_blocked ? 'Paused for review' : 'Active now'} · {cat.icon} {cat.name}
         </motion.span>
         <motion.h1
           initial={{ opacity: 0, y: 30 }}
@@ -233,13 +233,21 @@ export default function ActiveChallengeBanner() {
             transition={{ duration: 0.6, ease: 'easeOut', delay: 0.3 }}
             className="mt-8 flex flex-wrap gap-3"
           >
-            {(phase === 'submit' || phase === 'upcoming') && (
-              <ChallengeLink challengeId={challenge.id} className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-background shadow-lg transition hover:-translate-y-0.5">
-                <Trophy className="h-4 w-4" /> {phase === 'upcoming' ? 'Get ready' : 'Apply now'}
+            {/* Each button goes where its label says. Both used to open the
+                challenge page itself, so on that page they appeared to do nothing.
+                A paused challenge (compliance) has no entry form to send anyone to. */}
+            {phase === 'submit' && !challenge.compliance_blocked && (
+              <ChallengeLink challengeId={challenge.id} path="/submit" className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-background shadow-lg transition hover:-translate-y-0.5">
+                <Trophy className="h-4 w-4" /> Apply now
               </ChallengeLink>
             )}
-            <ChallengeLink challengeId={challenge.id} className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20">
-              View finalists <ArrowRight className="h-4 w-4" />
+            {(phase === 'upcoming' || (phase === 'submit' && challenge.compliance_blocked)) && (
+              <ChallengeLink challengeId={challenge.id} className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-background shadow-lg transition hover:-translate-y-0.5">
+                <Trophy className="h-4 w-4" /> View challenge
+              </ChallengeLink>
+            )}
+            <ChallengeLink challengeId={challenge.id} path="/vote" className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20">
+              {phase === 'vote' ? 'Vote now' : 'View entries'} <ArrowRight className="h-4 w-4" />
             </ChallengeLink>
           </motion.div>
         )}

@@ -8,7 +8,18 @@ import { templateThumb } from '@/components/host/idea/templateThumb';
 
 const pretty = (v) => String(v || '').replace(/[_-]/g, ' ');
 
-export default function TemplateShortlist({ templates, loading, error, selectedId, onSelect, onCustom }) {
+// Who can enter, in words. Unrecognised values are left off rather than
+// printed raw ("either entries", "other entries").
+const ENTRY_LABEL = {
+  individual: 'Individual entries',
+  team: 'Team entries',
+  group: 'Group entries',
+  either: 'Individual or team entries',
+};
+
+export default function TemplateShortlist({
+  templates, loading, error, selectedId, onSelect, onCustom, categoryMatched = true, categoryLabel = '',
+}) {
   if (loading) {
     return (
       <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
@@ -18,8 +29,14 @@ export default function TemplateShortlist({ templates, loading, error, selectedI
   return (
     <div className="space-y-4">
       {error && <p className="text-sm text-muted-foreground">{error}</p>}
+      {!error && !categoryMatched && templates.length > 0 && (
+        <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          We don't have a ready-made {categoryLabel ? <strong className="text-foreground">{categoryLabel}</strong> : 'matching'} challenge yet.
+          You can describe your own below, or start from one of these.
+        </p>
+      )}
 
-      {templates.map((t, i) => {
+      {templates.map((t) => {
         const selected = selectedId === t.id;
         return (
           <button
@@ -40,7 +57,7 @@ export default function TemplateShortlist({ templates, loading, error, selectedI
                   className="h-full w-full"
                   fittingType="fill"
                 />
-                {i === 0 && (
+                {t.is_best_match && (
                   <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-xs font-bold text-[#1677C8] shadow-sm">
                     <Star className="h-3.5 w-3.5" /> Best match
                   </span>
@@ -54,9 +71,9 @@ export default function TemplateShortlist({ templates, loading, error, selectedI
                 </div>
                 {t.summary && <p className="mt-1 text-sm text-slate-600">{t.summary}</p>}
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                  {t.entry_type && (
-                    <span className="inline-flex items-center gap-1 capitalize">
-                      <Users className="h-3.5 w-3.5" /> {pretty(t.entry_type)} entries
+                  {ENTRY_LABEL[String(t.entry_type || '').toLowerCase()] && (
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5" /> {ENTRY_LABEL[String(t.entry_type).toLowerCase()]}
                     </span>
                   )}
                   {t.recommended_duration_weeks && (

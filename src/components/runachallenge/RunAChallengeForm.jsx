@@ -1,11 +1,22 @@
 import { useState, useRef, useEffect } from 'react';
 import { Loader2, Send } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
-import { challengeApi } from '@/lib/challengeApi';
 import { addAudienceMember } from '@/lib/marketing';
 import { Section, Field, TextInput, TextArea, Select, MultiSelect, Checkbox } from '@/components/runachallenge/FormControls';
 import { orderedTaxonomy } from '@/lib/taxonomy';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
+
+/** Submits through sponsorApplication; refusals come back as {error} rather than a throw. */
+async function submitSponsorEnquiry(payload) {
+  try {
+    const res = await base44.functions.invoke('sponsorApplication', { action: 'submit', ...payload });
+    return res.data;
+  } catch (err) {
+    const data = err?.response?.data ?? err?.data;
+    if (data?.error) return { success: false, ...data };
+    throw err;
+  }
+}
 
 const ORG_TYPES = ['Sponsor/Brand', 'Government', 'Not-for-profit', 'School/University', 'Community Group', 'Corporate', 'Media/Publisher', 'Other'];
 const GEO_SCOPES = ['Local', 'State', 'National', 'Global'];
@@ -152,7 +163,11 @@ export default function RunAChallengeForm({ onSuccess }) {
 
       // 1. Submit to the external Challenge API — preserve existing flow,
       //    including duplicate + error handling.
-      const result = await challengeApi.submitSponsorApplication({
+      // Through sponsorApplication, not straight to the Challenge API: it
+      // checks the verification token here and passes it on, which the main
+      // site requires. Sent directly, the token was dropped and every enquiry
+      // was refused as unverified.
+      const result = await submitSponsorEnquiry({
         organisation_name: f.organisation_name,
         contact_name: f.contact_name,
         contact_email: f.contact_email,
@@ -165,8 +180,12 @@ export default function RunAChallengeForm({ onSuccess }) {
         audience_size: f.audience_size,
         estimated_budget: f.estimated_budget,
         launch_timing: f.launch_timing,
+        website: f.company_website,
+        verification_token: emailToken,
       });
-      if (!result.success) {
+      if (!result?.success) {
+        // The token is spent or refused; ask for a fresh code.
+        if (/verif/i.test(result?.error || '')) setEmailToken('');
         if (result.duplicate) {
           setError(result.error || 'An application from this email is already under review.');
         } else {
@@ -273,7 +292,7 @@ export default function RunAChallengeForm({ onSuccess }) {
           <div className="sm:col-span-2">
             <EmailVerifyGate
               email={f.contact_email.trim()}
-              purpose="host_application"
+              purpose="sponsor_application"
               label="your enquiry"
               verified={!!emailToken}
               onVerified={setEmailToken}

@@ -56,7 +56,7 @@ export default function ApplyScreenBody({
       return <DatesStep answers={answers} set={set} />;
 
     case 'addons':
-      return <AddonPicker value={answers.addons?.length ? answers.addons : defaults.addons} onChange={(v) => set('addons', v)} recommended={defaults.addons} />;
+      return <AddonPicker value={answers.addons || []} onChange={(v) => set('addons', v)} recommended={defaults.addons} />;
 
     case 'email_verify':
       return (

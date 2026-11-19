@@ -17,17 +17,17 @@ function Row({ label, value }) {
   if (value == null || value === '' || (Array.isArray(value) && !value.length)) return null;
   const display = Array.isArray(value) ? value.map(humanize).join(', ') : String(value);
   return (
-    <div className="flex flex-col gap-0.5 py-1.5 border-b border-stone-100 last:border-0 sm:flex-row sm:gap-3 sm:py-1.5">
-      <dt className="w-44 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-stone-400">{label}</dt>
-      <dd className="text-sm text-stone-700 sm:flex-1">{display}</dd>
+    <div className="flex flex-col gap-0.5 py-1.5 border-b border-border last:border-0 sm:flex-row sm:gap-3 sm:py-1.5">
+      <dt className="w-44 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="text-sm text-foreground sm:flex-1">{display}</dd>
     </div>
   );
 }
 
 function Group({ title, children }) {
   return (
-    <section className="rounded-xl border border-stone-200 bg-stone-50/60 p-3">
-      <p className="mb-1 text-xs font-bold uppercase tracking-wider text-stone-500">{title}</p>
+    <section className="rounded-xl border border-border bg-muted/50 p-3">
+      <p className="mb-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">{title}</p>
       <dl>{children}</dl>
     </section>
   );
@@ -101,16 +101,16 @@ export default function ProposalDetailsPanel({ proposal: p, org }) {
       </Group>
 
       {p.cover_image ? (
-        <div className="rounded-xl border border-stone-200 p-3">
-          <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-stone-500">Cover image</p>
-          <img src={p.cover_image} alt="Challenge cover" className="max-h-40 rounded-lg border border-stone-200 object-cover" />
+        <div className="rounded-xl border border-border p-3">
+          <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">Cover image</p>
+          <img src={p.cover_image} alt="Challenge cover" className="max-h-40 rounded-lg border border-border object-cover" />
         </div>
       ) : null}
 
       {p.quotation_text ? (
-        <div className="rounded-xl border border-stone-200 bg-white p-3">
-          <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-stone-500">Quotation / agreement</p>
-          <p className="whitespace-pre-wrap text-sm text-stone-700">{p.quotation_text}</p>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-muted-foreground">Quotation / agreement</p>
+          <p className="whitespace-pre-wrap text-sm text-foreground">{p.quotation_text}</p>
         </div>
       ) : null}
     </div>

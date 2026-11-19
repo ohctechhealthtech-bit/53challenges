@@ -20,6 +20,7 @@ export default function PhotoTile({
       type="button"
       role={multi ? 'checkbox' : 'radio'}
       aria-checked={active}
+      aria-label={description ? `${label}. ${description}` : label}
       onClick={onClick}
       className={`group relative flex ${aspect} w-full flex-col justify-end overflow-hidden rounded-3xl text-left transition-all hover:-translate-y-0.5 ${
         active ? `border-2 ${accentBorder} shadow-md` : 'border border-border shadow-sm'
@@ -27,7 +28,8 @@ export default function PhotoTile({
     >
       <img
         src={image}
-        alt={label}
+        alt=""
+        aria-hidden="true"
         loading="lazy"
         className={`absolute inset-0 h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105 ${
           active ? 'scale-[1.02]' : ''

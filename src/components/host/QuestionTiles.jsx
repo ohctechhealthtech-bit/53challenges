@@ -20,7 +20,7 @@ export default function QuestionTiles({ options, value, onChange, multi = false,
   };
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" role={multi ? 'group' : 'radiogroup'}>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" role={multi ? 'group' : 'radiogroup'} aria-labelledby="wizard-question">
       {options.map((opt) => {
         const Icon = opt.icon;
         const active = isSelected(opt.value);

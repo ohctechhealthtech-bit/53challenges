@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   get      -> {gate}                                             (admin)
  *   audit    -> {logs}                                             (admin)
  *   update   -> {gate}   enforced and audit-logged                 (admin)
+ *   create   -> {gate}   one challenge, always starts blocked      (admin)
  * </pre>
  *
  * <p>{@code sync} is not ported: it created gate records in bulk from the
@@ -102,6 +103,7 @@ public class ComplianceGateController {
       return switch (action) {
         case "list" -> ResponseEntity.ok(Map.of("gates", gates.findAll()));
         case "get" -> get(request);
+        case "create" -> create(request, email);
         case "audit" -> auditLog(request);
         case "update" -> update(request, email);
         default -> ResponseEntity.badRequest().body(Map.of("error", "Unknown action"));
@@ -167,6 +169,47 @@ public class ComplianceGateController {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("gate", gates.findLatestFor(challengeId).stream().findFirst().orElse(null));
     return ResponseEntity.ok(out);
+  }
+
+  /**
+   * Opens a compliance record for one challenge that has none, so it can be
+   * reviewed and cleared. Without a record there was nothing to clear: the
+   * bulk {@code sync} that used to create them is not ported (see above).
+   *
+   * <p>Always created blocked and unreviewed. Clearing still goes through
+   * {@code update} and its rules; this cannot let a challenge past the gate.
+   * Returns the existing record unchanged when there already is one.
+   */
+  private ResponseEntity<?> create(Map<String, Object> request, String email) {
+    String challengeId = str(request.get("challenge_id")).trim();
+    if (challengeId.isEmpty() || challengeId.length() > 64) {
+      return ResponseEntity.badRequest().body(Map.of("error", "challenge_id required"));
+    }
+    ComplianceGateEntity existing = gates.findLatestFor(challengeId).stream().findFirst().orElse(null);
+    if (existing != null) {
+      return ResponseEntity.ok(Map.of("gate", existing, "created", false));
+    }
+    Instant now = Instant.now();
+    ComplianceGateEntity gate = new ComplianceGateEntity();
+    gate.setId(java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+    gate.setChallengeId(challengeId);
+    String title = str(request.get("challenge_title")).trim();
+    gate.setChallengeTitle(title.length() > 255 ? title.substring(0, 255) : title);
+    gate.setLegalReviewStatus("not_started");
+    gate.setPromoterConfirmed(false);
+    gate.setTermsApproved(false);
+    gate.setMinorParticipationReviewed(false);
+    gate.setVotingReviewed(false);
+    gate.setPermitPositionRecorded(false);
+    gate.setPrizeFundingConfirmed(false);
+    gate.setLaunchBlocked(true);
+    gate.setGrandfatheredLive(false);
+    gate.setCreatedDate(now);
+    gate.setUpdatedDate(now);
+    gate.setIsSample(false);
+    ComplianceGateEntity saved = gates.save(gate);
+    audit.gateLog(saved.getId(), challengeId, "gate_created", "", "Created blocked, for review.", email);
+    return ResponseEntity.ok(Map.of("gate", saved, "created", true));
   }
 
   private ResponseEntity<?> auditLog(Map<String, Object> request) {

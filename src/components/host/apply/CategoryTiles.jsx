@@ -17,7 +17,7 @@ const CATEGORY_BORDERS = {
 
 export default function CategoryTiles({ value, onChange }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-labelledby="wizard-question">
       {CATEGORY_OPTIONS.map((c) => (
         <PhotoTile
           key={c.value}

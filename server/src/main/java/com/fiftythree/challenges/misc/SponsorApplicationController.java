@@ -88,6 +88,10 @@ public class SponsorApplicationController {
       params.put("audience_size", str(request.get("audience_size")));
       params.put("estimated_budget", str(request.get("estimated_budget")));
       params.put("launch_timing", str(request.get("launch_timing")));
+      // The main site checks the email itself, against the same one-use
+      // token (its emailOtp issued it). Leaving it out made every enquiry
+      // fail with "Email verification required" after a successful verify.
+      params.put("verification_token", str(request.get("verification_token")));
 
       JsonNode result = upstream.postTo(upstream.sibling("publicChallengeApi"), params).body();
 

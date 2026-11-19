@@ -35,6 +35,7 @@ public class StripeClient {
   private static final Logger log = LoggerFactory.getLogger(StripeClient.class);
 
   private static final String INTENTS = "https://api.stripe.com/v1/payment_intents";
+  private static final String SESSIONS = "https://api.stripe.com/v1/checkout/sessions";
 
   private final HttpClient http = HttpClient.newBuilder()
       .connectTimeout(Duration.ofSeconds(10))
@@ -130,6 +131,72 @@ public class StripeClient {
     return post(INTENTS + "/" + paymentIntentId,
         Map.of("metadata[" + key + "]", value),
         "Could not update payment");
+  }
+
+  /**
+   * Creates a hosted Checkout page — a payment link that can be emailed.
+   *
+   * @param expiresAtEpochSeconds Stripe allows 30 minutes to 24 hours from now.
+   */
+  public JsonNode createCheckoutSession(
+      long amountCents,
+      String currency,
+      String customerEmail,
+      String productName,
+      String productDescription,
+      String successUrl,
+      String cancelUrl,
+      long expiresAtEpochSeconds,
+      Map<String, String> metadata) {
+    Map<String, String> form = new LinkedHashMap<>();
+    form.put("mode", "payment");
+    form.put("line_items[0][quantity]", "1");
+    form.put("line_items[0][price_data][currency]", currency);
+    form.put("line_items[0][price_data][unit_amount]", String.valueOf(amountCents));
+    form.put("line_items[0][price_data][product_data][name]", productName);
+    if (productDescription != null && !productDescription.isBlank()) {
+      form.put("line_items[0][price_data][product_data][description]", productDescription);
+    }
+    if (customerEmail != null && !customerEmail.isBlank()) {
+      form.put("customer_email", customerEmail);
+    }
+    form.put("success_url", successUrl);
+    form.put("cancel_url", cancelUrl);
+    form.put("expires_at", String.valueOf(expiresAtEpochSeconds));
+    for (Map.Entry<String, String> entry : metadata.entrySet()) {
+      String value = entry.getValue() == null ? "" : entry.getValue();
+      form.put("metadata[" + entry.getKey() + "]", value);
+      // Also on the payment itself, so it is identifiable in the Stripe
+      // dashboard's payments list and not only on the session.
+      form.put("payment_intent_data[metadata][" + entry.getKey() + "]", value);
+    }
+    return post(SESSIONS, form, "Could not create the payment link");
+  }
+
+  /** Reads a Checkout session back: its status and payment_status are the truth about payment. */
+  public JsonNode getCheckoutSession(String sessionId) {
+    return get(SESSIONS + "/" + sessionId, "Could not check the payment link");
+  }
+
+  /** Stops an open Checkout session from being paid. Fails if it was already completed. */
+  public JsonNode expireCheckoutSession(String sessionId) {
+    return post(SESSIONS + "/" + sessionId + "/expire", Map.of(), "Could not cancel the old payment link");
+  }
+
+  private JsonNode get(String url, String fallbackMessage) {
+    try {
+      HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+          .timeout(Duration.ofSeconds(30))
+          .header("Authorization", "Bearer " + secretKey)
+          .GET()
+          .build();
+      return read(http.send(request, HttpResponse.BodyHandlers.ofString()), fallbackMessage);
+    } catch (StripeException e) {
+      throw e;
+    } catch (Exception e) {
+      log.error("Stripe read of {} failed: {}", url, e.toString());
+      throw new StripeException(fallbackMessage, 502);
+    }
   }
 
   private JsonNode post(String url, Map<String, String> form, String fallbackMessage) {

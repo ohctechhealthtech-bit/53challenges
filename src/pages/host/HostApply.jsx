@@ -95,7 +95,7 @@ export default function HostApply() {
     category: valueOr('category'),
     winner_method: valueOr('winner_method'),
     divisions: answers.divisions.length ? answers.divisions : defaults.divisions,
-    addons: answers.addons.length ? answers.addons : defaults.addons,
+    addons: answers.addons,
     program_scope: valueOr('program_scope'),
     scale_band: answers.participant_range,
     answers: toStructuredAnswers({
@@ -167,7 +167,7 @@ export default function HostApply() {
     {
       question: 'Would you like us to take care of anything else?',
       hint: "Add any of these services now, or skip and decide later.",
-      body: <AddonPicker value={answers.addons.length ? answers.addons : defaults.addons} onChange={(v) => set('addons', v)} recommended={defaults.addons} />,
+      body: <AddonPicker value={answers.addons} onChange={(v) => set('addons', v)} recommended={defaults.addons} />,
       nextLabel: needsDeposit ? 'Continue' : 'Send my proposal',
     },
   ];

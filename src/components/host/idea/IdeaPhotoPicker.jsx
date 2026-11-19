@@ -17,7 +17,7 @@ export default function IdeaPhotoPicker({ options, images, value, onChange, mult
     multi ? onChange(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]) : onChange(v);
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role={multi ? 'group' : 'radiogroup'}>
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role={multi ? 'group' : 'radiogroup'} aria-labelledby="wizard-question">
       {options.map((o) => (
         <PhotoTile
           key={o.value}

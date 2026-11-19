@@ -7,10 +7,10 @@ export default function RequestsHub({ hostRequests = [], onChanged }) {
   const navigate = useNavigate();
 
   return (
-    <div className="bg-white rounded-lg shadow px-5 mb-8">
+    <div className="bg-card rounded-lg shadow px-5 mb-8">
       <Accordion type="single" collapsible defaultValue="host">
         <AccordionItem value="host">
-          <AccordionTrigger className="font-bold text-stone-900">
+          <AccordionTrigger className="font-bold text-foreground">
             Host a Challenge Requests ({hostRequests.length})
           </AccordionTrigger>
           <AccordionContent>
@@ -22,9 +22,9 @@ export default function RequestsHub({ hostRequests = [], onChanged }) {
         </AccordionItem>
 
         <AccordionItem value="sponsors" className="border-b-0">
-          <AccordionTrigger className="font-bold text-stone-900">Sponsorship Enquiries</AccordionTrigger>
+          <AccordionTrigger className="font-bold text-foreground">Sponsorship Enquiries</AccordionTrigger>
           <AccordionContent>
-            <p className="text-sm text-stone-500 mb-3">Sponsorship applications are managed in the Sponsors tab.</p>
+            <p className="text-sm text-muted-foreground mb-3">Sponsorship applications are managed in the Sponsors tab.</p>
             <Button variant="outline" size="sm" onClick={() => navigate('/dashboard?tab=sponsors')}>Go to Sponsors tab</Button>
           </AccordionContent>
         </AccordionItem>

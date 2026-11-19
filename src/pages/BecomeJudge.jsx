@@ -135,6 +135,9 @@ export default function BecomeJudge() {
             : (f.type || '').indexOf('image/') === 0 ? 'image' : 'document',
           description: 'Supporting material submitted with judge application',
         })),
+        // The main site checks the email itself and refuses the application
+        // without this one-use token ("Email verification required").
+        verification_token: emailToken,
       });
       if (!result.success) {
         if (result.duplicate) {

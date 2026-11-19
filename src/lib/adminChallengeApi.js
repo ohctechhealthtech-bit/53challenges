@@ -1,5 +1,6 @@
 import { base44 } from '@/api/base44Client';
 import { getSessionToken, clearSessionToken } from '@/lib/customSession';
+import { clearRequestCache } from '@/lib/requestCache';
 
 // Thin client for the adminChallenge backend proxy, which forwards to the
 // parent app's adminChallengeApi. Always returns the parent payload shape:
@@ -40,6 +41,12 @@ export async function adminChallengeData(action, params = {}) {
   if (!res || res.ok !== true) {
     const e = res?.error || {};
     throw new Error(`${e.code || 'error'}: ${e.message || 'Unknown error from the parent app'}`);
+  }
+  // A changed challenge must not keep showing its old dates and status from
+  // the cached public lists (home, Explore, the challenge page).
+  if (/^challenges\.(create|update|delete|archive|publish)/.test(action)) {
+    clearRequestCache('challenges:');
+    clearRequestCache('native:');
   }
   return res.data;
 }

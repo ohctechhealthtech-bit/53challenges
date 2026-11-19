@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { challengeApi } from '@/lib/challengeApi';
+import { useAuth } from '@/lib/AuthContext';
 import { base44 } from '@/api/base44Client';
 import { getPanelForCompetition } from '@/lib/votes';
 import { categoryMeta, challengePhase } from '@/lib/challenges-data';
@@ -31,6 +32,8 @@ const STATUS = {
 export default function ChallengeIntro({ challengeId }) {
   const { id: routeId } = useParams();
   const id = challengeId || routeId;
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin' || user?.is_admin === true;
   const [challenge, setChallenge] = useState(null);
   const [entries, setEntries] = useState([]);
   const [totalVotes, setTotalVotes] = useState(0);
@@ -154,6 +157,15 @@ export default function ChallengeIntro({ challengeId }) {
         entriesCount ? `${entriesCount} entries received so far` : null,
       ].filter(Boolean);
 
+  // Why entries are paused, for admins only — the public banner stays vague.
+  // Changing dates never clears it, which is what admins tried first.
+  const kidsDivision = (challenge.divisions || []).some((d) => ['children', 'teens'].includes(String(d || '').toLowerCase()));
+  const pausedReason = challenge.is_native
+    ? (kidsDivision
+      ? 'Children or Teens divisions keep entries closed until guardian consent is in place for this challenge.'
+      : `Entries open when the challenge reaches the "entry open" stage (now: ${String(challenge.lifecycle_status || 'not started').replace(/_/g, ' ')}).`)
+    : 'This challenge has not been cleared by the compliance check (legal review, promoter, terms, minors, voting, permits, prize funding). Changing its dates does not open entries.';
+
   const primaryCta = phase === 'closed'
     ? { to: `/challenges/${challenge.id}/vote`, label: status.primary }
     : challenge.compliance_blocked
@@ -183,7 +195,7 @@ export default function ChallengeIntro({ challengeId }) {
         cat={cat}
         entriesCount={entriesCount}
         totalVotes={totalVotes}
-        statusLabel={status.label}
+        statusLabel={challenge.compliance_blocked && phase !== 'closed' ? 'Paused for review' : status.label}
         deadline={deadline}
         prize={prize}
         audience={audience}
@@ -196,6 +208,22 @@ export default function ChallengeIntro({ challengeId }) {
         <div className="container-tight mt-6">
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5 text-sm font-semibold text-amber-300">
             Entries &amp; voting are paused for this challenge pending review.
+            {isAdmin && (
+              <div className="mt-3 border-t border-amber-500/30 pt-3 font-normal text-amber-200">
+                <p>
+                  <span className="font-semibold">Admin:</span>{' '}
+                  {pausedReason}
+                </p>
+                {!challenge.is_native && (
+                  <Link
+                    to={`/compliance-gate?challenge=${encodeURIComponent(challenge.id)}&title=${encodeURIComponent(challenge.title || '')}`}
+                    className="mt-2 inline-flex items-center gap-1 font-semibold text-amber-100 underline underline-offset-2 hover:text-white"
+                  >
+                    Review on the Compliance Gate →
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

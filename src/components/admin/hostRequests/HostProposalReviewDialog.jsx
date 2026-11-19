@@ -6,16 +6,16 @@ import GoLiveCard from './GoLiveCard';
 const APPROVED_STATUSES = ['approved', 'approved_and_signed', 'live'];
 
 const STATUS_CLS = {
-  approved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  approved_and_signed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  live: 'bg-blue-50 text-blue-700 border-blue-200',
-  submitted_for_review: 'bg-amber-50 text-amber-700 border-amber-200',
-  in_review: 'bg-amber-50 text-amber-700 border-amber-200',
-  builder_started: 'bg-sky-50 text-sky-700 border-sky-200',
-  intake_received: 'bg-slate-100 text-slate-600 border-slate-200',
-  changes_requested: 'bg-orange-50 text-orange-700 border-orange-200',
+  approved: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+  approved_and_signed: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+  live: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+  submitted_for_review: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+  in_review: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+  builder_started: 'bg-sky-500/10 text-sky-400 border-sky-500/30',
+  intake_received: 'bg-muted text-muted-foreground border-border',
+  changes_requested: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
   terms_pending: 'bg-purple-50 text-purple-700 border-purple-200',
-  rejected: 'bg-red-50 text-red-700 border-red-200',
+  rejected: 'bg-red-500/10 text-red-400 border-red-500/30',
 };
 
 export default function HostProposalReviewDialog({ proposal, org, invoices = [], open, onOpenChange, onRefresh }) {
@@ -29,14 +29,14 @@ export default function HostProposalReviewDialog({ proposal, org, invoices = [],
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto bg-slate-50 text-slate-900 border-slate-200 shadow-2xl">
-        <DialogHeader className="border-b border-slate-200 pb-4">
+      <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto bg-muted/50 text-foreground border-border shadow-2xl">
+        <DialogHeader className="border-b border-border pb-4">
           <div className="flex items-center justify-between gap-3 pr-8">
             <div className="min-w-0">
-              <DialogTitle className="text-xl font-bold text-slate-900">
+              <DialogTitle className="text-xl font-bold text-foreground">
                 Challenge Application — {proposal.challenge_title || proposal.title || proposal.theme || 'Untitled'}
               </DialogTitle>
-              <p className="text-sm text-slate-500 mt-1 flex items-center gap-1.5">
+              <p className="text-sm text-muted-foreground mt-1 flex items-center gap-1.5">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-500" />
                 {org?.name || proposal.answers?.beneficiary_name || proposal.answers?.organisation_name || 'Unknown org'}
               </p>

@@ -53,7 +53,9 @@ export default function DatesStep({ answers, set }) {
   const { start_date, end_date, voting_end_date } = answers;
   const orderInvalid = !!start_date && !!end_date && end_date <= start_date;
   const votingInvalid = !!end_date && !!voting_end_date && voting_end_date <= end_date;
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const startPast = !!start_date && start_date < today;
 
   const applySuggestion = () => {
     const s = suggestDates(answers);
@@ -126,6 +128,11 @@ export default function DatesStep({ answers, set }) {
           </span>
         </label>
       </div>
+      {startPast && (
+        <p className="mt-3 text-sm font-medium text-destructive" role="alert">
+          The start date has passed. Pick today or a later date, or tap Suggest dates.
+        </p>
+      )}
       {orderInvalid && (
         <p className="mt-3 text-sm font-medium text-destructive" role="alert">
           The end date must be after the start date.
