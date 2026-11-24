@@ -10,7 +10,7 @@ export const SETTINGS_KEY = 'animation_settings';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
-  intensity: 'balanced',
+  intensity: 'immersive',
   speed: 1, // 0.5 – 1.5
   opacity: 1, // 0.3 – 1
   mobile: true, // backgrounds on phones (entrances always respect reduced motion)
@@ -47,7 +47,7 @@ export function serializeSettings(s) {
   }
   const out = JSON.stringify({
     e: s.enabled ? 1 : 0,
-    i: INTENSITY_KEYS.includes(s.intensity) ? s.intensity : 'balanced',
+    i: INTENSITY_KEYS.includes(s.intensity) ? s.intensity : DEFAULT_SETTINGS.intensity,
     s: Math.round(clamp(s.speed, 0.5, 1.5, 1) * 100) / 100,
     o: Math.round(clamp(s.opacity, 0.3, 1, 1) * 100) / 100,
     m: s.mobile ? 1 : 0,

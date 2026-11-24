@@ -14,8 +14,19 @@ import { EASE } from '@/lib/motion';
 
 const VIEW = { once: true, amount: 0.2, margin: '0px 0px -8% 0px' };
 
+// Distances (x/y) and starting scale grow with the admin's intensity, so
+// Immersive moves noticeably more than Subtle.
+function amplify(from, level) {
+  const k = Math.max(0.5, Math.min(1.5, level || 1));
+  const out = { ...from };
+  if (typeof out.x === 'number') out.x *= k;
+  if (typeof out.y === 'number') out.y *= k;
+  if (typeof out.scale === 'number') out.scale = 1 - (1 - out.scale) * k;
+  return out;
+}
+
 function Animated({ as = 'div', from, to, delay = 0, duration = 0.6, className, children, ...rest }) {
-  const { reduced, speed } = useMotion();
+  const { reduced, speed, level } = useMotion();
   if (reduced) {
     const Tag = as;
     return <Tag className={className} {...rest}>{children}</Tag>;
@@ -24,7 +35,7 @@ function Animated({ as = 'div', from, to, delay = 0, duration = 0.6, className, 
   return (
     <M
       className={className}
-      initial={from}
+      initial={amplify(from, level)}
       whileInView={to}
       viewport={VIEW}
       transition={{ duration: duration / speed, delay: delay / speed, ease: EASE.out }}
@@ -81,7 +92,7 @@ export function Stagger({ as = 'div', className, children, gap = 0.08 }) {
 
 /** One item inside <Stagger>. */
 export function StaggerItem({ as = 'div', className, children }) {
-  const { reduced, speed } = useMotion();
+  const { reduced, speed, level } = useMotion();
   if (reduced) {
     const Tag = as;
     return <Tag className={className}>{children}</Tag>;
@@ -91,8 +102,8 @@ export function StaggerItem({ as = 'div', className, children }) {
     <M
       className={className}
       variants={{
-        hidden: { opacity: 0, y: 24 },
-        show: { opacity: 1, y: 0, transition: { duration: 0.55 / speed, ease: EASE.out } },
+        hidden: amplify({ opacity: 0, y: 24, scale: 0.97 }, level),
+        show: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.55 / speed, ease: EASE.out } },
       }}
     >
       {children}

@@ -5,11 +5,13 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, Calculator, Clock } from 'lucide-react';
 import { FadeUp } from '@/components/animations/entrance';
+import AnimatedSection from '@/components/animations/AnimatedSection';
 
 export default function HostClosingCTA() {
   return (
     <section className="container-tight py-16">
-      <FadeUp className="rounded-3xl border border-border bg-card/60 p-8 text-center sm:p-12">
+      <FadeUp className="overflow-hidden rounded-3xl border border-border bg-card/60 text-center">
+      <AnimatedSection as="div" page="host" effect="SoftAurora" className="p-8 sm:p-12">
         <h2 className="font-heading text-3xl font-extrabold sm:text-4xl">
           Ready when you are
         </h2>
@@ -29,6 +31,7 @@ export default function HostClosingCTA() {
         <p className="mt-6 inline-flex items-center gap-2 rounded-full border border-border bg-white/5 px-4 py-2 text-xs font-semibold text-muted-foreground">
           <Clock className="h-3.5 w-3.5" /> Prefer a ready-made format? Our curated challenge library is coming soon.
         </p>
+      </AnimatedSection>
       </FadeUp>
     </section>
   );

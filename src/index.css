@@ -482,3 +482,17 @@ html.c53-motion-off .c53-drift, html.c53-motion-off .c53-twinkle, html.c53-motio
 html.c53-motion-off .c53-marquee, html.c53-motion-off .shimmer-gold, html.c53-motion-off .spin-slow,
 html.c53-motion-off .heartbeat { animation: none !important; }
 html.c53-motion-off .btn-sweep::after { display: none; }
+
+/* Pointer spotlight on cards (vars set by AnimationProvider). It sits under
+   the card's content (z-index -1 inside the card's own stacking context), so
+   text is never tinted. :where() keeps specificity at zero so a card's own
+   positioning classes still win. */
+:where(.card-lift, .c53-hover-lift) { position: relative; isolation: isolate; }
+.card-lift::before, .c53-hover-lift::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(245,196,78,.18), transparent 65%);
+  opacity: 0; transition: opacity .3s ease;
+}
+.card-lift:hover::before, .c53-hover-lift:hover::before { opacity: 1; }
+@media (hover: none), (prefers-reduced-motion: reduce) { .card-lift::before, .c53-hover-lift::before { display: none; } }
+html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::before { display: none; }

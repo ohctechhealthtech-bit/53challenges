@@ -169,9 +169,11 @@ export default function Home() {
       </AnimatedSection>
 
       {/* ===================== LEADERBOARD + PARTNER (combined) ===================== */}
-      <FadeUp>
-        <StatePartnerSection />
-      </FadeUp>
+      <AnimatedSection page="home" effect="SoftAurora" tone="light">
+        <FadeUp>
+          <StatePartnerSection />
+        </FadeUp>
+      </AnimatedSection>
 
     </div>
   );

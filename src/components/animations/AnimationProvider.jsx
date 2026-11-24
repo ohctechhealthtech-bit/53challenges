@@ -15,6 +15,30 @@ export default function AnimationProvider({ children }) {
   useEffect(() => {
     document.documentElement.classList.toggle('c53-motion-off', prefs.reduced);
   }, [prefs.reduced]);
+
+  // Cards (.card-lift, .c53-hover-lift) glow where the pointer is. One
+  // passive listener for the whole site, at most one style write per frame,
+  // desktop pointers only.
+  useEffect(() => {
+    if (!prefs.pointerFx) return undefined;
+    let frame = 0;
+    let last;
+    const onMove = (e) => {
+      last = e;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const card = last.target?.closest?.('.card-lift, .c53-hover-lift');
+        if (!card) return;
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${last.clientX - r.left}px`);
+        card.style.setProperty('--my', `${last.clientY - r.top}px`);
+      });
+    };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    return () => { document.removeEventListener('pointermove', onMove); cancelAnimationFrame(frame); };
+  }, [prefs.pointerFx]);
+
   return (
     <Ctx.Provider value={prefs}>
       <MotionConfig reducedMotion={prefs.reduced ? 'always' : 'user'}>{children}</MotionConfig>

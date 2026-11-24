@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Gavel, Handshake, ArrowRight } from 'lucide-react';
 import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
+import AnimatedSection from '@/components/animations/AnimatedSection';
 
 const CARDS = [
   {
@@ -21,7 +22,8 @@ const CARDS = [
 
 export default function SJJoinCTA() {
   return (
-    <section className="container-tight py-16">
+    <AnimatedSection page="partner" effect="Threads">
+    <div className="container-tight py-16">
       <FadeUp as="h2" className="font-heading text-3xl font-extrabold sm:text-4xl">Be part of it</FadeUp>
       <Stagger className="mt-8 grid gap-4 md:grid-cols-2">
         {CARDS.map((c) => (
@@ -39,6 +41,7 @@ export default function SJJoinCTA() {
           </StaggerItem>
         ))}
       </Stagger>
-    </section>
+    </div>
+    </AnimatedSection>
   );
 }

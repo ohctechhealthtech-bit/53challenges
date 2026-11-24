@@ -48,7 +48,8 @@ export default function About() {
         </Stagger>
       </section>
 
-      <FadeUp as="section" className="mt-16 rounded-[2rem] bg-primary px-8 py-14 text-center text-primary-foreground sm:px-16">
+      <FadeUp as="section" className="mt-16 overflow-hidden rounded-[2rem] bg-primary text-center text-primary-foreground">
+      <AnimatedSection as="div" page="story" effect="WebThreads" className="px-8 py-14 sm:px-16">
         <h2 className="font-heading text-3xl font-extrabold sm:text-4xl text-balance">Your moment. Your talent. Your future.</h2>
         <p className="mx-auto mt-3 max-w-lg text-primary-foreground/80">Join thousands of creators and turn your passion into opportunity.</p>
         <Magnetic className="mt-7 inline-block">
@@ -56,6 +57,7 @@ export default function About() {
             Join the Challenge Today <ArrowRight className="h-4 w-4" />
           </Link>
         </Magnetic>
+      </AnimatedSection>
       </FadeUp>
     </div>
   );

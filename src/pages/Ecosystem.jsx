@@ -79,13 +79,13 @@ export default function Ecosystem() {
               </StaggerItem>
             ))}
           </Stagger>
-          <div className="mt-10 text-center">
+          <AnimatedSection as="div" page="journey" effect="SoftAurora" className="mt-10 rounded-3xl py-10 text-center">
             <Magnetic>
               <Link to="/challenges" className="btn-sweep arrow-nudge inline-flex items-center gap-2 rounded-xl grad-bg px-7 py-3.5 text-sm font-bold text-white transition hover:-translate-y-0.5">
                 Start the cycle — enter a challenge <ArrowRight className="h-4 w-4" />
               </Link>
             </Magnetic>
-          </div>
+          </AnimatedSection>
         </div>
       </section>
     </div>

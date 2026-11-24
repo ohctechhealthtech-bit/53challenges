@@ -23,8 +23,8 @@ const hexToRgb = (hex) => {
  */
 function propsFor(effect, colors, { speed, opacity, small, level }, light) {
   const [a, b] = colors;
-  const k = Math.max(0.3, Math.min(1.35, level)) * (light ? 0.7 : 1);
-  opacity *= light ? 0.6 : 1;
+  const k = Math.max(0.3, Math.min(1.35, level)) * (light ? 0.85 : 1);
+  opacity *= (light ? 0.8 : 1) * Math.min(1.15, 0.85 + level * 0.25);
   switch (effect) {
     case 'SoftAurora':
       return { color1: a, color2: b, speed: 0.45 * speed, brightness: 0.75 * k, scale: 1.6, opacity: 0.85 * opacity, enableMouseInteraction: !small, clickPulse: false, lightMode: light };
