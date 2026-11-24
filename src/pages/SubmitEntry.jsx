@@ -69,6 +69,9 @@ export default function SubmitEntry() {
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [divisions] = useState(getDivisions());
   const [pendingPayload, setPendingPayload] = useState(null);
+  // A payment already taken whose entry is not recorded yet. While set, the
+  // payment step offers a retry with this payment instead of a new one.
+  const [paidIntentId, setPaidIntentId] = useState('');
   const [guardianPending, setGuardianPending] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [guardianToken, setGuardianToken] = useState('');
@@ -107,20 +110,15 @@ export default function SubmitEntry() {
           setLoadError('This challenge is not currently open for entries.');
           return;
         }
-        // Interim compliance gate (Prompt 13) — block the wizard before any
-        // field entry or fee payment for a launch-blocked challenge.
+        // A host-requested challenge the host has not signed off yet — stop
+        // before any field entry or fee payment.
         if (isComplianceBlocked(ch)) {
-          setLoadError('This challenge is temporarily blocked pending legal/compliance review.');
+          setLoadError("This challenge isn't open for entries yet.");
           return;
         }
-        // Paid entry is deliberately disabled until the payment-safety stage.
-        // Refuse the wizard outright rather than collecting a fee we can't
-        // yet guarantee is refundable or eligibility-checked.
-        const fee = Number(ch?.entry_fee ?? 0) || 0;
-        if (fee > 0) {
-          setLoadError('Paid entry is not available yet. This challenge is not currently accepting entries.');
-          return;
-        }
+        // Paid challenges go through the payment step (step 5). The fee is
+        // charged by Stripe and checked server-side (challengeFunds) before
+        // the entry is recorded; this page no longer refuses them outright.
         setChallenge(ch);
       } catch (e) {
         setLoadError(e?.message || 'Could not load this challenge.');
@@ -468,18 +466,32 @@ export default function SubmitEntry() {
 
   const handlePaid = async (paymentIntentId) => {
     setSubmitting(true);
+    setPaidIntentId(paymentIntentId);
     try {
       const res = await base44.functions.invoke('challengeFunds', {
         action: 'record_entry_payment',
         payment_intent_id: paymentIntentId,
         entry: pendingPayload,
+        // The email verification from step 1. The main site refuses an entry
+        // without it, and this path used to leave it out — so a paid entry
+        // was always refused after the payment had gone through.
+        verification_token: entryToken,
       });
-      if (res.data?.error) throw new Error(res.data.error);
+      if (res.data?.error) throw Object.assign(new Error(res.data.error), { data: res.data });
       sendLifecycle('entry_confirmed', pendingPayload.creator_email, pendingPayload.creator_name, { title: pendingPayload.title, challenge: challenge.title || challenge.theme }).catch(() => {});
+      setPaidIntentId('');
       setSubmittedTitle(pendingPayload.title);
       setPhase('success');
-    } catch {
-      setErrors({ form: 'Your payment went through but the entry could not be recorded. Please contact support — do not pay again.' });
+    } catch (e) {
+      const data = e?.response?.data ?? e?.data;
+      if (data?.payment_reusable || data?.needs_verification) {
+        // Nothing was recorded and the payment was not used up: the entrant
+        // can retry with the same payment once the problem is fixed.
+        if (data?.needs_verification) setEntryToken('');
+        setErrors({ form: `Your payment is safe and you won't be charged again. ${data.error || 'The entry could not be recorded.'} Please try again below.` });
+      } else {
+        setErrors({ form: 'Your payment went through but the entry could not be recorded. Please contact support — do not pay again.' });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -821,7 +833,7 @@ export default function SubmitEntry() {
           )}
 
           {/* Step 5: Entry fee payment */}
-          {step === 5 && pendingPayload && (
+          {step === 5 && pendingPayload && !paidIntentId && (
             <EntryFeePaymentStep
               challengeId={challenge.id}
               divisionId={division?.slug}
@@ -829,6 +841,26 @@ export default function SubmitEntry() {
               fee={entryFee}
               onPaid={handlePaid}
             />
+          )}
+          {step === 5 && pendingPayload && paidIntentId && (
+            // Paid already; only the recording failed. Never ask to pay twice.
+            <div className="rounded-xl border border-border bg-card p-5 text-sm">
+              <p className="font-semibold">Your payment has been received.</p>
+              <p className="mt-1 text-muted-foreground">
+                {entryToken
+                  ? 'Submit your entry again — this uses the payment you already made.'
+                  : 'Verify your email again, then come back here to submit — you will not be charged again.'}
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {entryToken ? (
+                  <Button onClick={() => handlePaid(paidIntentId)} disabled={submitting}>
+                    {submitting ? 'Submitting…' : 'Try again'}
+                  </Button>
+                ) : (
+                  <Button onClick={() => { setErrors({}); setStep(1); }}>Verify email again</Button>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Actions */}

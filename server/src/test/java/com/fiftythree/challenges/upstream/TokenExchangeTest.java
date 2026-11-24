@@ -49,7 +49,8 @@ class TokenExchangeTest {
       jwt,
       new ObjectMapper(),
       platform,
-      localAccounts);
+      localAccounts,
+      mock(com.fiftythree.challenges.security.CallerResolver.class));
 
   private ResponseEntity<?> exchange(Map<String, Object> request) {
     return controller.handle(request);

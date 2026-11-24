@@ -9,6 +9,8 @@ import HallOfFameHero from '@/components/halloffame/HallOfFameHero';
 import ChampionCard from '@/components/halloffame/ChampionCard';
 import LiveLeaderboard from '@/components/halloffame/LiveLeaderboard';
 import TopParticipants from '@/components/halloffame/TopParticipants';
+import { FadeUp } from '@/components/animations/entrance';
+import { TiltCard } from '@/components/animations/interactive';
 
 // Hall of Fame shows only independently audited winners — CombinedResult rank 1
 // from locked, audit-signed-off competitions. No manual is_winner flags.
@@ -92,17 +94,22 @@ export default function HallOfFame() {
           <>
             <RevealOnScroll stagger className="grid gap-6 md:grid-cols-3">
               {featured.map((w, i) => (
-                <ChampionCard key={(w.entry_id || 'f') + i} champion={w} position={i + 1} featured />
+                // Plain wrapper takes RevealOnScroll's stagger transform; the tilt sits inside it.
+                <div key={(w.entry_id || 'f') + i} className="h-full">
+                  <TiltCard className="h-full">
+                    <ChampionCard champion={w} position={i + 1} featured />
+                  </TiltCard>
+                </div>
               ))}
             </RevealOnScroll>
 
             {rest.length > 0 && (
               <>
-                <div className="my-14 flex items-center gap-4">
+                <FadeUp className="my-14 flex items-center gap-4">
                   <span className="h-px flex-1 bg-gradient-to-r from-transparent to-amber-400/40" />
                   <p className="text-xs font-bold uppercase tracking-[0.3em] text-amber-300/80">The Roll of Honour</p>
                   <span className="h-px flex-1 bg-gradient-to-l from-transparent to-amber-400/40" />
-                </div>
+                </FadeUp>
                 <RevealOnScroll stagger className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   {rest.map((w, i) => (
                     <ChampionCard key={(w.entry_id || 'r') + i} champion={w} position={i + 4} />
@@ -116,7 +123,7 @@ export default function HallOfFame() {
             <div className="text-5xl">🏆</div>
             <p className="mt-4 font-heading text-xl font-bold">The first name is yet to be engraved</p>
             <p className="mx-auto mt-2 max-w-md text-muted-foreground">Audited champions are inducted here once competitions close and pass independent audit.</p>
-            <Link to="/challenges" className="mt-7 inline-flex items-center rounded-full border border-amber-400/40 bg-amber-500/10 px-6 py-3 text-sm font-bold text-amber-200 transition hover:bg-amber-500/20">
+            <Link to="/challenges" className="fill-left mt-7 inline-flex items-center rounded-full border border-amber-400/40 bg-amber-500/10 px-6 py-3 text-sm font-bold text-amber-200 transition hover:bg-amber-500/20">
               Browse live challenges
             </Link>
           </div>

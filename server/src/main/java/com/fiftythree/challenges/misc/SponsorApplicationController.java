@@ -37,10 +37,17 @@ public class SponsorApplicationController {
   private final ChallengeApiClient upstream;
   private final EmailVerificationService verification;
 
+  private final com.fiftythree.challenges.sponsor.SponsorPipeline pipeline;
+  private final com.fiftythree.challenges.security.CallerResolver caller;
+
   public SponsorApplicationController(
-      ChallengeApiClient upstream, EmailVerificationService verification) {
+      ChallengeApiClient upstream, EmailVerificationService verification,
+      com.fiftythree.challenges.sponsor.SponsorPipeline pipeline,
+      com.fiftythree.challenges.security.CallerResolver caller) {
     this.upstream = upstream;
     this.verification = verification;
+    this.pipeline = pipeline;
+    this.caller = caller;
   }
 
   @PostMapping("/api/apps/{appId}/functions/sponsorApplication")
@@ -105,6 +112,10 @@ public class SponsorApplicationController {
       }
 
       verification.consume(token);
+      // Account for a new applicant, confirmation email, alert to the admins.
+      pipeline.afterApplication(email, str(request.get("contact_name")),
+          str(request.get("organisation_name")), str(request.get("challenge_title")),
+          caller.email(str(request.get("session_token"))));
       return ResponseEntity.ok(Map.of(
           "success", true,
           "application_id", firstNonBlank(

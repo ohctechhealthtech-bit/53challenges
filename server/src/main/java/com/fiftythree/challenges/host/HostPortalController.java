@@ -909,12 +909,54 @@ public class HostPortalController {
     return ResponseEntity.ok(Map.of("challenges", out));
   }
 
+  /**
+   * One application in detail. The host dashboard's detail view also reads
+   * its invoices, payment state, review queue and, once created, the live
+   * challenge — returning only the proposal made that view throw on
+   * invoices.length and render a blank page.
+   */
   private ResponseEntity<?> getProposal(Map<String, Object> request, Identity identity) {
-    return ownProposal(request.get("id"), identity)
-        .<ResponseEntity<?>>map(p -> ResponseEntity.ok(
-            Map.of("proposal", proposalJson(p))))
-        .orElseGet(() -> ResponseEntity.status(404).body(
-            Map.of("error", "Proposal not found")));
+    Optional<ChallengeDraftEntity> found = ownProposal(request.get("id"), identity);
+    if (found.isEmpty()) {
+      return ResponseEntity.status(404).body(Map.of("error", "Proposal not found"));
+    }
+    ChallengeDraftEntity p = found.get();
+
+    List<Map<String, Object>> mine = new ArrayList<>();
+    for (HostInvoiceEntity inv : invoices.findByOwner(identity.email(), Limit.of(200))) {
+      if (p.getId().equals(nz(inv.getProposalId()))) {
+        mine.add(invoiceJson(inv));
+      }
+    }
+    String paymentStatus = mine.isEmpty() ? "none"
+        : mine.stream().anyMatch(i -> "paid".equals(i.get("status"))) ? "paid" : "pending";
+
+    Map<String, Object> answers = readMap(p.getAnswers());
+    String queue = answers.get("routing") instanceof Map<?, ?> r ? str(r.get("queue")) : null;
+
+    Map<String, Object> live = null;
+    String challengeId = nz(p.getChallengeId());
+    if (!challengeId.isEmpty()) {
+      live = new LinkedHashMap<>();
+      live.put("id", challengeId);
+      live.put("title", nz(p.getChallengeTitle()));
+      ChallengeEntity c = challenges.findById(challengeId).orElse(null);
+      if (c != null) {
+        live.put("status", nz(c.getLifecycleStatus()).isEmpty() ? nz(c.getStatus()) : c.getLifecycleStatus());
+        live.put("start_date", iso(c.getStartsAt()));
+        live.put("end_date", iso(c.getSubmissionEndsAt()));
+      } else {
+        live.put("status", "live");
+      }
+    }
+
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("proposal", proposalJson(p));
+    out.put("invoices", mine);
+    out.put("payment_status", paymentStatus);
+    out.put("route_queue", queue == null || queue.isEmpty() ? "standard" : queue);
+    out.put("live_challenge", live);
+    return ResponseEntity.ok(out);
   }
 
   private ResponseEntity<?> updateProposal(Map<String, Object> request, Identity identity) {

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { challengeApi } from '@/lib/challengeApi';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import DiscoverToolbar from '@/components/challenges/discover/DiscoverToolbar';
-import VoteCard from '@/components/challenges/discover/VoteCard';
+import ReelFeed from '@/components/challenges/reel/ReelFeed';
 import VoteCardSkeleton from '@/components/challenges/discover/VoteCardSkeleton';
 import EntryLightbox from '@/components/challenges/discover/EntryLightbox';
 import { challengePhase } from '@/lib/challenges-data';
@@ -18,7 +18,6 @@ import { Trophy as TrophyIcon, BadgeCheck, Users as UsersIcon, ScrollText } from
 
 export default function ChallengeFinalists() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const { isAuthenticated, user } = useAuth();
   const [challenge, setChallenge] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -123,14 +122,18 @@ export default function ChallengeFinalists() {
     })();
   }, [challenge?.id]);
 
-  const onVoted = (entryId, newCount) => {
-    setVotedIds((prev) => new Set(prev).add(entryId));
-    setVoteCounts((prev) => ({ ...prev, [entryId]: newCount }));
-    // After voting in this challenge, take the voter back to the challenge
-    // list so they can pick the next challenge to vote in.
-    setLightbox(null);
-    setTimeout(() => navigate('/challenges'), 1800);
+  // Voting (and taking a vote back) updates the page in place; the reel feed
+  // asks the voter whether to move on to another challenge, rather than this
+  // page sending them away on its own.
+  const onVoteChange = (entryId, isVoted, newCount) => {
+    setVotedIds((prev) => {
+      const next = new Set(prev);
+      if (isVoted) next.add(entryId); else next.delete(entryId);
+      return next;
+    });
+    if (newCount != null) setVoteCounts((prev) => ({ ...prev, [entryId]: newCount }));
   };
+  const onVoted = (entryId, newCount) => onVoteChange(entryId, true, newCount);
 
   const presentStates = useMemo(() => [...new Set(entries.map((e) => e.state).filter(Boolean))], [entries]);
 
@@ -351,26 +354,18 @@ export default function ChallengeFinalists() {
         loading={loading}
       />
 
-      <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6 pb-16 sm:px-8">
+      <div className="w-full px-0 py-4 pb-16 sm:px-8">
         {list.length ? (
-          list.map((e, i) => (
-            <VoteCard
-              key={e.id}
-              entry={e}
-              rank={i + 1}
-              index={i}
-              finished={finished}
-              isActive={!finished}
-              complianceBlocked={complianceBlocked}
-              challengeTheme={title}
-              search={search}
-              onOpen={openLightbox}
-              votedEntryIds={votedIds}
-              onVoted={onVoted}
-              initialCount={voteCounts[e.id] ?? e.community_votes ?? e.vote_count ?? 0}
-              commentCount={commentCounts[e.id] || 0}
-            />
-          ))
+          <ReelFeed
+            entries={list}
+            votedIds={votedIds}
+            voteCounts={voteCounts}
+            commentCounts={commentCounts}
+            finished={finished}
+            complianceBlocked={complianceBlocked}
+            onVoteChange={onVoteChange}
+            onOpen={openLightbox}
+          />
         ) : (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-orange-100 text-4xl">

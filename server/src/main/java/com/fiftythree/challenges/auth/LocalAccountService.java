@@ -208,6 +208,60 @@ public class LocalAccountService {
     return matches && account.isPresent() ? Optional.of(identity(account.get())) : Optional.empty();
   }
 
+  // ─────────────────────── accounts made for people ───────────────────────
+
+  private static final String TEMP_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+
+  /**
+   * Gives someone who applied (e.g. as a sponsor) a sign-in for this site.
+   *
+   * <p>Only for an address with no confirmed account here; returns the
+   * temporary password to email them, or empty when they already have one.
+   * The address counts as verified because the application form confirmed it
+   * with an emailed code before it could be submitted.
+   */
+  public Optional<String> provisionWithTemporaryPassword(String rawEmail, String fullName) {
+    String email = norm(rawEmail);
+    if (!EMAIL.matcher(email).matches()) {
+      return Optional.empty();
+    }
+    Optional<LocalAccountEntity> existing = accounts.findByEmail(email);
+    if (existing.isPresent() && existing.get().isEmailVerified()) {
+      return Optional.empty();
+    }
+    StringBuilder pw = new StringBuilder("53-");
+    for (int i = 0; i < 10; i++) {
+      pw.append(TEMP_ALPHABET.charAt(RANDOM.nextInt(TEMP_ALPHABET.length())));
+    }
+    String temporary = pw.toString();
+    Instant now = clock.instant();
+    LocalAccountEntity account = existing.orElseGet(() -> {
+      LocalAccountEntity fresh = new LocalAccountEntity();
+      fresh.setId(UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+      fresh.setEmail(email);
+      fresh.setCreatedDate(now);
+      return fresh;
+    });
+    account.setPasswordHash(BCRYPT.encode(temporary));
+    if (fullName != null && !fullName.isBlank() && (account.getFullName() == null || account.getFullName().isBlank())) {
+      account.setFullName(fullName.trim());
+    }
+    account.setEmailVerified(true);
+    account.setVerifiedAt(now);
+    account.setCodeHash(null);
+    account.setCodeExpiresAt(null);
+    account.setCodeAttempts(0);
+    account.setUpdatedDate(now);
+    accounts.save(account);
+    log.info("Account provisioned with a temporary password for {}", email);
+    return Optional.of(temporary);
+  }
+
+  /** Whether this address has a confirmed account on this site. */
+  public boolean hasConfirmedAccount(String rawEmail) {
+    return ownsAccount(rawEmail);
+  }
+
   // ─────────────────────────── forgot password ───────────────────────────
 
   /** Whether "forgot password" for this address is ours to answer. */

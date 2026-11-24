@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -62,6 +62,7 @@ export default function ChallengeFormDialog({
   const [full, setFull] = useState(challenge);
   const [archived, setArchived] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState('');
 
   // Editing pulls the full record so weights, divisions and the archived-season
@@ -101,6 +102,11 @@ export default function ChallengeFormDialog({
   const missing = !values.theme.trim() || !values.description.trim() || !values.start_date || !values.end_date;
 
   const save = async () => {
+    // A ref, not the `saving` state: the button is only re-rendered disabled
+    // after the click, so a fast second click (or Enter) could start a second
+    // create. Two "Six-Word Stories" challenges came from exactly that.
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setError('');
     try {
@@ -168,6 +174,29 @@ export default function ChallengeFormDialog({
           }),
         };
       }
+      // Marked Finished while voting is still open: the public pages treat it
+      // as closed at once, so the dates and the status disagree.
+      const votingEnds = values.voting_end_date ? new Date(dtToIso(values.voting_end_date)) : null;
+      if (values.status === 'completed' && votingEnds && votingEnds > new Date()) {
+        const close = window.confirm(
+          `This challenge is marked Finished, but voting is set to close on ${votingEnds.toLocaleString('en-AU')}.\n\n`
+          + 'OK: close voting now as well. Cancel: go back and change the status or dates.');
+        if (!close) return;
+        payload.voting_end_date = new Date().toISOString();
+      }
+
+      // Creating: refuse a silent second copy of the same challenge.
+      if (!editing && !onSubmit) {
+        try {
+          const existing = await adminChallengeApi.listChallenges({ sort: '-created_date' });
+          const title = (payload.title || '').trim().toLowerCase();
+          const day = String(payload.start_date || '').slice(0, 10);
+          const twin = (existing?.challenges || []).find((c) =>
+            (c.title || c.theme || '').trim().toLowerCase() === title && String(c.start_date || '').slice(0, 10) === day);
+          if (twin && !window.confirm(`"${twin.title || twin.theme}" with the same start date already exists. Create another one anyway?`)) return;
+        } catch { /* the check is a courtesy; never block the create on it */ }
+      }
+
       if (onSubmit) await onSubmit(payload);
       else if (editing) await adminChallengeApi.updateChallenge({ id: challenge.id, challenge: payload });
       else await adminChallengeApi.createChallenge({ challenge: payload });
@@ -176,6 +205,7 @@ export default function ChallengeFormDialog({
     } catch (e) {
       setError(e.message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -241,7 +271,10 @@ export default function ChallengeFormDialog({
                 {(reference?.statuses || ['draft']).map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
               </select>
             </Wrap>
-            <Text id="entry_fee" label="Entry fee (cents)" type="number" value={values.entry_fee} disabled={readOnly} onChange={set} />
+            {/* Dollars: the payment server charges entry_fee x 100 cents, so
+                "30" is A$30. This used to say "(cents)", which would have
+                charged entrants 100 times what the admin meant. */}
+            <Text id="entry_fee" label="Entry fee (A$, incl. GST — 0 for free)" type="number" value={values.entry_fee} disabled={readOnly} onChange={set} />
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

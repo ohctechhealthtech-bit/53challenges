@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { Link } from "react-router-dom";
 import {
   Trophy,
@@ -10,6 +10,9 @@ import FeaturedChallengesGrid from "@/components/home/FeaturedChallengesGrid";
 import ActiveChallengeBanner from "@/components/challenges/ActiveChallengeBanner";
 import StatePartnerSection from "@/components/home/StatePartnerSection";
 import ActivityGrid from "@/components/home/ActivityGrid";
+import AnimatedSection from "@/components/animations/AnimatedSection";
+import { FadeUp, SlideIn, Stagger, StaggerItem, Letters } from "@/components/animations/entrance";
+import { TiltCard } from "@/components/animations/interactive";
 
 
 /**
@@ -67,62 +70,9 @@ const PARTNER = [
 ];
 
 export default function Home() {
-  useEffect(() => {
-    const els = Array.from(document.querySelectorAll("[data-reveal], [data-stagger]"));
-    if (typeof IntersectionObserver === "undefined") {
-      els.forEach((el) => el.classList.add("is-visible"));
-      return;
-    }
-    const obs = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("is-visible");
-            obs.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12 }
-    );
-    els.forEach((el) => obs.observe(el));
-    return () => obs.disconnect();
-  }, []);
-
   return (
     <div className="font-sans text-slate-900" style={{ backgroundColor: NAVY }}>
       <style>{[
-        // Fade up
-        "@keyframes c53FadeUp { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }",
-        // Slide from left
-        "@keyframes c53SlideLeft { from { opacity: 0; transform: translateX(-50px); } to { opacity: 1; transform: translateX(0); } }",
-        // Slide from right
-        "@keyframes c53SlideRight { from { opacity: 0; transform: translateX(50px); } to { opacity: 1; transform: translateX(0); } }",
-        // Pop / scale in
-        "@keyframes c53PopIn { 0% { opacity: 0; transform: scale(0.8); } 60% { opacity: 1; transform: scale(1.04); } 100% { opacity: 1; transform: scale(1); } }",
-        // Fade only
-        "@keyframes c53Fade { from { opacity: 0; } to { opacity: 1; } }",
-        // Base hidden state
-        "[data-reveal] { opacity: 0; }",
-        "[data-reveal='up'] { opacity: 0; }",
-        "[data-reveal='left'] { opacity: 0; }",
-        "[data-reveal='right'] { opacity: 0; }",
-        "[data-reveal='pop'] { opacity: 0; }",
-        "[data-reveal='fade'] { opacity: 0; }",
-        // Visible animations
-        "[data-reveal].is-visible { animation: c53FadeUp 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; }",
-        "[data-reveal='up'].is-visible { animation: c53FadeUp 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; }",
-        "[data-reveal='left'].is-visible { animation: c53SlideLeft 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; }",
-        "[data-reveal='right'].is-visible { animation: c53SlideRight 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; }",
-        "[data-reveal='pop'].is-visible { animation: c53PopIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }",
-        "[data-reveal='fade'].is-visible { animation: c53Fade 1s ease forwards; }",
-        // Staggered children inside a stagger container
-        "[data-stagger] > * { opacity: 0; }",
-        "[data-stagger].is-visible > *:nth-child(1) { animation: c53FadeUp 0.6s cubic-bezier(0.22,1,0.36,1) 0ms forwards; }",
-        "[data-stagger].is-visible > *:nth-child(2) { animation: c53SlideLeft 0.6s cubic-bezier(0.22,1,0.36,1) 100ms forwards; }",
-        "[data-stagger].is-visible > *:nth-child(3) { animation: c53SlideRight 0.6s cubic-bezier(0.22,1,0.36,1) 200ms forwards; }",
-        "[data-stagger].is-visible > *:nth-child(4) { animation: c53PopIn 0.6s cubic-bezier(0.34,1.56,0.64,1) 300ms forwards; }",
-        "[data-stagger].is-visible > *:nth-child(5) { animation: c53FadeUp 0.6s cubic-bezier(0.22,1,0.36,1) 400ms forwards; }",
-        "[data-stagger].is-visible > *:nth-child(6) { animation: c53SlideLeft 0.6s cubic-bezier(0.22,1,0.36,1) 500ms forwards; }",
         // Special color glow effect on cards
         "@keyframes c53ColorGlow { 0% { box-shadow: 0 0 0 0 rgba(255,59,59,0); } 50% { box-shadow: 0 0 24px 4px rgba(255,59,59,0.25); } 100% { box-shadow: 0 12px 32px -8px rgba(255,59,59,0.3); } }",
         ".c53-glow-card { transition: transform 0.35s cubic-bezier(0.22,1,0.36,1), box-shadow 0.35s ease, border-color 0.35s ease; }",
@@ -143,7 +93,8 @@ export default function Home() {
         // Icon micro-interaction — subtle rotate on hover
         ".c53-icon-hover { transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1); }",
         ".c53-icon-hover:hover { transform: rotate(-8deg) scale(1.12); }",
-        "@media (prefers-reduced-motion: reduce) { [data-reveal], [data-stagger] > * { opacity: 1 !important; animation: none !important; } .c53-glow-card:hover, .c53-btn-primary:hover, .c53-btn-ghost:hover, .c53-zoom-img:hover img, .c53-icon-hover:hover { transform: none !important; animation: none !important; } .c53-shimmer-text { animation: none !important; } }",
+        "html.c53-motion-off .c53-glow-card:hover, html.c53-motion-off .c53-btn-primary:hover, html.c53-motion-off .c53-btn-ghost:hover, html.c53-motion-off .c53-zoom-img:hover img, html.c53-motion-off .c53-icon-hover:hover { transform: none !important; animation: none !important; } html.c53-motion-off .c53-shimmer-text { animation: none !important; }",
+        "@media (prefers-reduced-motion: reduce) { .c53-glow-card:hover, .c53-btn-primary:hover, .c53-btn-ghost:hover, .c53-zoom-img:hover img, .c53-icon-hover:hover { transform: none !important; animation: none !important; } .c53-shimmer-text { animation: none !important; } }",
       ].join("\n")}</style>
 
       {/* ===================== ACTIVE CHALLENGE BANNER ===================== */}
@@ -152,10 +103,12 @@ export default function Home() {
       {/* ===================== SERVICE CARDS ===================== */}
       <section className="border-t border-slate-200">
         <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-4">
-          <div data-stagger className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <Stagger className="grid grid-cols-1 gap-3 md:grid-cols-3">
             {PARTICIPATE.map((p) => {
               const Icon = p.icon;
               return (
+                <StaggerItem key={p.title}>
+                <TiltCard max={4}>
                 <Link
                   key={p.title}
                   to={p.to}
@@ -175,42 +128,50 @@ export default function Home() {
                     </span>
                   </div>
                 </Link>
+                </TiltCard>
+                </StaggerItem>
               );
             })}
-          </div>
+          </Stagger>
         </div>
       </section>
 
-      {/* ===================== FEATURED CHALLENGES ===================== */}
+      {/* ===================== FEATURED + ACTIVITY (energetic background) ===================== */}
+      <AnimatedSection page="home" tone="light">
       <section className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-4">
-        <div data-reveal="left" className="mb-3 flex items-end justify-between">
+        <SlideIn direction="left" className="mb-3 flex items-end justify-between">
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Featured <span className="c53-shimmer-text">challenges</span>
+            <Letters text="Featured" /> <span className="c53-shimmer-text">challenges</span>
           </h2>
           <Link
             to="/challenges"
-            className="flex items-center gap-1 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
+            className="arrow-nudge flex items-center gap-1 text-sm font-semibold text-slate-600 transition hover:text-slate-900"
           >
             View all <ChevronRight size={16} />
           </Link>
-        </div>
-        <div data-reveal="right">
+        </SlideIn>
+        <FadeUp delay={0.1}>
           <FeaturedChallengesGrid />
-        </div>
+        </FadeUp>
       </section>
 
       {/* ===================== EXPLORE BY ACTIVITY ===================== */}
       <section className="mx-auto max-w-7xl px-4 pb-4 sm:px-6 sm:pb-5">
-        <h2 data-reveal="right" className="mb-2 text-xl font-extrabold tracking-tight text-slate-900 sm:mb-3 sm:text-2xl">
-          Explore by <span className="c53-shimmer-text">activity</span>
-        </h2>
-        <div data-reveal="pop">
+        <SlideIn direction="right">
+          <h2 className="mb-2 text-xl font-extrabold tracking-tight text-slate-900 sm:mb-3 sm:text-2xl">
+            Explore by <span className="c53-shimmer-text">activity</span>
+          </h2>
+        </SlideIn>
+        <FadeUp>
           <ActivityGrid />
-        </div>
+        </FadeUp>
       </section>
+      </AnimatedSection>
 
       {/* ===================== LEADERBOARD + PARTNER (combined) ===================== */}
-      <StatePartnerSection />
+      <FadeUp>
+        <StatePartnerSection />
+      </FadeUp>
 
     </div>
   );

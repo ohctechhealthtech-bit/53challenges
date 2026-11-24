@@ -1,5 +1,4 @@
 /** Thank-you screen after a host application is sent — journey now at Review. */
-import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import OnboardingChecklist from '@/components/host/OnboardingChecklist';
 
@@ -19,12 +18,15 @@ export default function ApplicationSubmitted({ title }) {
         <OnboardingChecklist currentStep={2} />
       </div>
 
-      <Link
-        to="/host-dashboard"
+      {/* A full page load, not an in-app link: this screen is also shown
+          inside the workspace's own "Host a challenge" tab, where a link to
+          the same address did nothing at all. */}
+      <a
+        href="/host-dashboard?tab=challenges"
         className="mt-8 inline-flex rounded-xl grad-bg px-5 py-2.5 text-sm font-bold text-white"
       >
         Go to my workspace
-      </Link>
+      </a>
     </div>
   );
 }

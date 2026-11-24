@@ -21,8 +21,10 @@ import ScoringTab from '@/components/admin/ScoringTab';
 import JudgePanelTab from '@/components/admin/JudgePanelTab';
 import StageConfigTab from '@/components/admin/config/StageConfigTab';
 import MastersTab from '@/components/admin/MastersTab';
+import UsersTab from '@/components/admin/UsersTab';
 import NotPorted from '@/components/admin/NotPorted';
 import BrandingSettings from '@/components/dashboard/BrandingSettings';
+import AnimationSettings from '@/components/dashboard/AnimationSettings';
 
 export default function Dashboard() {
   const { user, isAuthenticated, navigateToLogin } = useAuth();
@@ -41,6 +43,7 @@ export default function Dashboard() {
   const [requestCount, setRequestCount] = useState(0);
   const [approvalCount, setApprovalCount] = useState(0);
   const [judgeAppCount, setJudgeAppCount] = useState(0);
+  const [sponsorCount, setSponsorCount] = useState(0);
 
   const isAdmin = user?.role === 'admin' || user?.role === 'creator' || user?.is_admin === true;
 
@@ -48,12 +51,13 @@ export default function Dashboard() {
     setLoading(true);
     setError('');
     try {
-      const [list, ref, reqs, approvals, judgeApps] = await Promise.all([
+      const [list, ref, reqs, approvals, judgeApps, sponsors] = await Promise.all([
         adminChallengeApi.listChallenges({ sort: '-created_date' }),
         adminChallengeApi.reference().catch(() => ({ categories: [] })),
         adminChallengeApi.listHostRequests().catch(() => null),
         adminChallengeApi.listApprovals().catch(() => null),
         adminChallengeApi.judgeApplications({ status: 'pending' }).catch(() => null),
+        adminChallengeApi.listSponsors({}).catch(() => null),
       ]);
       const rows = list.challenges || [];
       setChallenges(rows);
@@ -61,6 +65,13 @@ export default function Dashboard() {
       if (reqs) setRequestCount(reqs.unread_count ?? reqs.count ?? 0);
       if (approvals) setApprovalCount(approvals.pending_count ?? approvals.count ?? 0);
       if (judgeApps) setJudgeAppCount(judgeApps.unread_count ?? judgeApps.count ?? 0);
+      // Sponsor enquiries still waiting on a decision (new or contacted).
+      if (sponsors) {
+        // The enquiry counts are under application_counts ("counts" is about
+        // sponsors themselves). Waiting = new, in review or contacted.
+        const c = sponsors.application_counts || {};
+        setSponsorCount((c.new ?? 0) + (c.in_review ?? 0) + (c.contacted ?? 0));
+      }
       setSelected((prev) => prev || rows[0]?.id || '');
     } catch (e) {
       setError(e.message);
@@ -97,6 +108,7 @@ export default function Dashboard() {
     challenges: challenges.length,
     approvals: approvalCount,
     judges: judgeAppCount,
+    sponsors: sponsorCount,
     entries: challenges.find((c) => c.id === selected)?.pending_count || 0,
   };
   const label = ADMIN_TABS.find((t) => t.key === tab)?.label || tab;
@@ -145,6 +157,8 @@ export default function Dashboard() {
         <ApprovalsTab challenges={challenges} actingEmail={user?.email} onCounts={setApprovalCount} />
       )}
 
+      {tab === 'users' && <UsersTab currentEmail={user?.email} />}
+
       {tab === 'judges' && (
         <JudgesTab challenges={challenges} actingEmail={user?.email} onCounts={setJudgeAppCount} />
       )}
@@ -176,13 +190,13 @@ export default function Dashboard() {
 
       {tab === 'funds' && <FundsTab challengeId={selected} actingEmail={user?.email} />}
 
-      {tab === 'sponsors' && <SponsorsTab challengeId={selected} actingEmail={user?.email} />}
+      {tab === 'sponsors' && <SponsorsTab challengeId={selected} actingEmail={user?.email} onCounts={setSponsorCount} />}
 
       {tab === 'stats' && <StatsTab challengeId={selected} actingEmail={user?.email} />}
 
-      {tab === 'branding' && <div className="mt-6"><BrandingSettings /></div>}
+      {tab === 'branding' && <div className="mt-6 space-y-6"><BrandingSettings /><AnimationSettings /></div>}
 
-      {!['challenges', 'branding', 'entries', 'results', 'votes', 'exclusions', 'funds', 'sponsors', 'stats', 'requests', 'approvals', 'judges', 'scoring', 'panel', 'stage', 'masters'].includes(tab) && <NotPorted label={label} />}
+      {!['challenges', 'branding', 'entries', 'results', 'votes', 'exclusions', 'funds', 'sponsors', 'stats', 'requests', 'approvals', 'users', 'judges', 'scoring', 'panel', 'stage', 'masters'].includes(tab) && <NotPorted label={label} />}
     </div>
   );
 }

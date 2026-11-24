@@ -60,7 +60,16 @@ export default function SponsorPortal() {
         </div>
       </div>
       <p className="mt-3 text-sm text-muted-foreground">Read-only view of your sponsored competitions — entries, participation and results.</p>
-      {!comps.length && <div className="mt-8 rounded-2xl border border-dashed border-border py-16 text-center text-muted-foreground">No competitions assigned to your sponsor profile yet.</div>}
+      {!comps.length && (
+        <div className="mt-8 rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+          <p className="font-semibold text-foreground">You're an approved sponsor — welcome aboard.</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Our partnerships team will link the challenges you sponsor to this portal. Once they do, you'll see entries,
+            participation and results here.
+          </p>
+          <Link to="/challenges" className="mt-5 inline-flex rounded-xl border border-border px-5 py-2.5 text-sm font-semibold hover:bg-muted">Browse challenges</Link>
+        </div>
+      )}
       <div className="mt-8 space-y-8">
         {comps.map((c) => (
           <div key={c.id} className="rounded-2xl border border-border bg-card p-6">

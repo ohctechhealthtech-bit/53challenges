@@ -255,4 +255,24 @@ class LocalAccountServiceTest {
     assertEquals(400, service.completeReset(token, "short").status());
     assertTrue(service.checkReset(token).succeeded());
   }
+
+  // ── Accounts made for applicants ──
+
+  @Test
+  void anApplicantWithNoAccountGetsOneTheyCanSignInWith() {
+    java.util.Optional<String> temp = service.provisionWithTemporaryPassword("Sponsor@Example.com", "Sam Sponsor");
+
+    assertTrue(temp.isPresent());
+    assertTrue(rows.get("sponsor@example.com").isEmailVerified());
+    assertTrue(service.login("sponsor@example.com", temp.get()).isPresent());
+  }
+
+  @Test
+  void someoneWhoAlreadyHasAnAccountKeepsIt() {
+    service.register(EMAIL, PASSWORD, "");
+    service.verify(EMAIL, lastCode(), PASSWORD);
+
+    assertTrue(service.provisionWithTemporaryPassword(EMAIL, "X").isEmpty());
+    assertTrue(service.login(EMAIL, PASSWORD).isPresent(), "their own password is untouched");
+  }
 }

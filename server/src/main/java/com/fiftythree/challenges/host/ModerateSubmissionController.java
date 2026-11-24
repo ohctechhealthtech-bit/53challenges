@@ -1,12 +1,10 @@
 package com.fiftythree.challenges.host;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fiftythree.challenges.user.UserEntity;
-import com.fiftythree.challenges.host.HostAccessService.OwnedChallenges;
+import com.fiftythree.challenges.moderation.ModerationRouting;
 import com.fiftythree.challenges.security.CallerResolver;
 import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
-import com.fiftythree.challenges.user.UserRepository;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,36 +21,35 @@ import org.springframework.web.bind.annotation.RestController;
  * The Java replacement for {@code moderateSubmission}: the review queue for
  * participant submissions, which live on the main 53 Challenges site.
  *
- * <p>The main site decides permissions from the acting person's own role there.
- * A host whose review rights come from <em>this</em> app is unknown to it, so
- * when the main site refuses them, the request is retried through an account
- * the main site does accept as an admin — and only for entries on challenges
- * this app can confirm the host owns.
- *
- * <p>That delegation is the sensitive part: it acts with admin authority on
- * someone else's behalf. The ownership check before it is the only thing
- * keeping a host from reviewing entries that are not theirs.
+ * <p>Who reviews what is decided here (see {@link ModerationRouting}):
+ * <ul>
+ *   <li>an entry on an <b>admin-managed</b> challenge: any admin of this app;
+ *   <li>an entry on a <b>host-managed</b> challenge: that challenge's host
+ *       only, from their host dashboard. It never appears in the admin queue.
+ * </ul>
+ * The main site trusts only its own admins, so allowed decisions are carried
+ * out through an account it accepts as admin. That delegation acts with admin
+ * authority on someone else's behalf, which is why the permission check here
+ * always runs first. Admins of this app used to be refused outright
+ * ("MODERATION_REFUSED") unless the main site also knew them as admin.
  */
 @RestController
 public class ModerateSubmissionController {
 
   private static final Logger log = LoggerFactory.getLogger(ModerateSubmissionController.class);
 
-  /** How many of this app's admins to try when looking for one the main site trusts. */
-  private static final int DELEGATE_CANDIDATES = 5;
-
-  private final HostAccessService hostAccess;
-  private final UserRepository users;
+  private final ModerationRouting routing;
   private final ChallengeApiClient upstream;
   private final CallerResolver caller;
+  private final com.fiftythree.challenges.sponsor.SponsorPipeline sponsors;
 
   public ModerateSubmissionController(
-      HostAccessService hostAccess,
-      UserRepository users,
+      ModerationRouting routing,
       ChallengeApiClient upstream,
-      CallerResolver caller) {
-    this.hostAccess = hostAccess;
-    this.users = users;
+      CallerResolver caller,
+      com.fiftythree.challenges.sponsor.SponsorPipeline sponsors) {
+    this.sponsors = sponsors;
+    this.routing = routing;
     this.upstream = upstream;
     this.caller = caller;
   }
@@ -61,25 +58,13 @@ public class ModerateSubmissionController {
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
 
-    // Identity comes from the session, never from the body. This read
-    // acting_email from the request first and only fell back to the session,
-    // so an unauthenticated caller could name any address and act as that
-    // person in the moderation queue.
-    //
-    // A body-supplied address is still honoured for an admin, because acting
-    // on someone's behalf is a real administrative need — but it now requires
-    // being an admin to do it.
+    // Identity comes from the session, never from the body.
     String sessionToken = str(request.get("session_token"));
     String actingEmail = nz(caller.email(sessionToken));
     if (actingEmail.isEmpty()) {
       return ResponseEntity.status(401).body(Map.of("error", "Please sign in"));
     }
-    String onBehalfOf = str(request.get("acting_email"));
-    if (!onBehalfOf.isEmpty()
-        && !onBehalfOf.equalsIgnoreCase(actingEmail)
-        && caller.isAdmin(sessionToken)) {
-      actingEmail = onBehalfOf;
-    }
+    boolean isAdmin = caller.isAdmin(sessionToken);
 
     String action = str(request.get("action"));
     Map<String, Object> payload = new LinkedHashMap<>(request);
@@ -88,8 +73,9 @@ public class ModerateSubmissionController {
 
     try {
       return switch (action) {
-        case "queue" -> queue(payload, actingEmail, str(request.get("challenge_id")));
-        case "decide" -> decide(payload, actingEmail);
+        case "queue" -> queue(actingEmail, isAdmin, str(request.get("challenge_id")));
+        case "decide" -> decide(payload, actingEmail, isAdmin);
+        case "pending_count" -> pendingCount(actingEmail, isAdmin);
         default -> passThrough(payload);
       };
     } catch (Exception e) {
@@ -98,141 +84,104 @@ public class ModerateSubmissionController {
     }
   }
 
-  private ResponseEntity<?> queue(
-      Map<String, Object> payload, String actingEmail, String challengeId) {
-
-    UpstreamResponse mine = ask(payload);
-    if (mine.status() / 100 != 2) {
-      return ResponseEntity.status(mine.status()).body(mine.body());
+  /** The entries this person should review: admins see admin-managed ones, a host sees their own. */
+  private ResponseEntity<?> queue(String actingEmail, boolean isAdmin, String challengeId) {
+    ModerationRouting.Delegate d = routing.delegate(false);
+    if (d == null) {
+      return ResponseEntity.status(503).body(Map.of("error",
+          "The review queue is unavailable: no admin of this site is also an admin on the main 53 site."));
     }
-
-    // The main site already recognises them as a reviewer.
-    if (mine.body().path("is_admin").asBoolean(false)
-        || mine.body().path("is_host").asBoolean(false)) {
-      Map<String, Object> out = toMap(mine.body());
-      out.put("entries", filterByChallenge(mine.body().path("entries"), challengeId));
-      return ResponseEntity.ok(out);
-    }
-
-    // Not a reviewer there — but this app may have given them the challenge.
-    OwnedChallenges owned = hostAccess.ownedBy(actingEmail);
-    if (owned.isEmpty()) {
-      return ResponseEntity.ok(mine.body());
-    }
-
-    Delegate delegate = findDelegate();
-    if (delegate == null) {
-      return ResponseEntity.ok(mine.body());
-    }
-
     List<Map<String, Object>> entries = new ArrayList<>();
-    for (JsonNode e : delegate.queue().path("entries")) {
-      if (!owned.owns(e.path("challenge_id").asText(""), e.path("challenge_title").asText(""))) {
-        continue;
-      }
+    boolean hostItems = false;
+    for (JsonNode e : routing.pendingFor(actingEmail, isAdmin, d)) {
       if (!challengeId.isEmpty() && !challengeId.equals(e.path("challenge_id").asText(""))) {
         continue;
       }
+      hostItems |= !routing.route(e).forAdmins();
       entries.add(toMap(e));
     }
-
-    return ResponseEntity.ok(Map.of(
-        "entries", entries,
-        "is_admin", false,
-        "is_host", true,
-        "reviewer_email", actingEmail));
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("entries", entries);
+    out.put("is_admin", isAdmin);
+    out.put("is_host", hostItems);
+    out.put("reviewer_email", actingEmail);
+    return ResponseEntity.ok(out);
   }
 
-  private ResponseEntity<?> decide(Map<String, Object> payload, String actingEmail) {
-    // Try as the person themselves first: if the main site already trusts them,
-    // no delegation is needed and the decision is recorded under their name.
-    UpstreamResponse direct = ask(payload);
-    boolean directWorked = direct.status() / 100 == 2
-        && direct.body().path("error").asText("").isEmpty();
-    if (directWorked) {
-      return ResponseEntity.ok(direct.body());
+  private ResponseEntity<?> decide(Map<String, Object> payload, String actingEmail, boolean isAdmin) {
+    ModerationRouting.Delegate d = routing.delegate(true);
+    if (d == null) {
+      return ResponseEntity.status(503).body(Map.of("error",
+          "Decisions are unavailable: no admin of this site is also an admin on the main 53 site."));
     }
-
-    OwnedChallenges owned = hostAccess.ownedBy(actingEmail);
-    if (owned.isEmpty()) {
-      return ResponseEntity.status(direct.status()).body(direct.body());
-    }
-
-    Delegate delegate = findDelegate();
-    if (delegate == null) {
-      return ResponseEntity.status(direct.status()).body(direct.body());
-    }
-
-    // The entry must be in the delegate's queue AND belong to a challenge this
-    // host owns. Without both, delegation would let any host decide on any
-    // entry the delegate can see.
     String entryId = str(payload.get("entry_id"));
     JsonNode entry = null;
-    for (JsonNode e : delegate.queue().path("entries")) {
+    for (JsonNode e : d.entries()) {
       if (entryId.equals(e.path("id").asText(""))) {
         entry = e;
         break;
       }
     }
-    if (entry == null
-        || !owned.owns(entry.path("challenge_id").asText(""), entry.path("challenge_title").asText(""))) {
-      return ResponseEntity.status(direct.status()).body(direct.body());
+    if (entry == null) {
+      return ResponseEntity.status(404).body(Map.of("error", "This entry is no longer waiting for review."));
+    }
+
+    ModerationRouting.Route route = routing.route(entry);
+    boolean allowed = route.forAdmins()
+        ? isAdmin
+        : ModerationRouting.norm(actingEmail).equals(route.hostEmail());
+    if (!allowed) {
+      String why = route.forAdmins()
+          ? "Only an admin can review entries on this challenge."
+          : "This challenge is host-managed. Its host reviews entries from their host dashboard.";
+      return ResponseEntity.status(403).body(Map.of("error", why));
     }
 
     Map<String, Object> viaDelegate = new LinkedHashMap<>(payload);
-    viaDelegate.put("acting_email", delegate.email());
-    UpstreamResponse result = ask(viaDelegate);
-    return ResponseEntity.status(result.status() / 100 == 2 ? 200 : result.status())
-        .body(result.body());
+    viaDelegate.put("acting_email", d.email());
+    // Who actually decided, for the record, since the main site sees the delegate.
+    viaDelegate.put("decided_by", actingEmail);
+    UpstreamResponse result = routing.ask(viaDelegate);
+    routing.invalidate();
+    log.info("Entry {} decided ({}) by {} via {}", entryId, str(payload.get("decision")), actingEmail, d.email());
+    return ResponseEntity.status(result.status() / 100 == 2 ? 200 : result.status()).body(result.body());
+  }
+
+  /** For the bell: how many entries wait on this person, and where to review them. */
+  private ResponseEntity<?> pendingCount(String actingEmail, boolean isAdmin) {
+    ModerationRouting.Delegate d = routing.delegate(false);
+    if (d == null) {
+      return ResponseEntity.ok(Map.of("count", 0));
+    }
+    int sponsorApps = isAdmin ? sponsors.pendingCount() : 0;
+    int asAdmin = 0;
+    int asHost = 0;
+    String me = ModerationRouting.norm(actingEmail);
+    for (JsonNode e : d.entries()) {
+      ModerationRouting.Route r = routing.route(e);
+      if (r.forAdmins()) {
+        if (isAdmin) {
+          asAdmin++;
+        }
+      } else if (me.equals(r.hostEmail())) {
+        asHost++;
+      }
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("count", asAdmin + asHost + sponsorApps);
+    out.put("admin_count", asAdmin);
+    out.put("host_count", asHost);
+    out.put("sponsor_count", sponsorApps);
+    out.put("link", asHost > 0 && asAdmin == 0 ? "/host-dashboard" : "/dashboard?tab=approvals");
+    return ResponseEntity.ok(out);
   }
 
   private ResponseEntity<?> passThrough(Map<String, Object> payload) {
-    UpstreamResponse res = ask(payload);
+    UpstreamResponse res = routing.ask(payload);
     return ResponseEntity.status(res.status() / 100 == 2 ? 200 : res.status()).body(res.body());
   }
 
-  /**
-   * An account the main site treats as an admin, with its queue.
-   *
-   * <p>Returns null when none of this app's admins are known there, in which
-   * case the host's own refusal stands rather than being worked around.
-   */
-  private Delegate findDelegate() {
-    List<UserEntity> admins = users.findAll().stream()
-        .filter(u -> "admin".equals(u.getRole()))
-        .limit(DELEGATE_CANDIDATES)
-        .toList();
 
-    for (UserEntity admin : admins) {
-      if (admin.getEmail() == null || admin.getEmail().isBlank()) {
-        continue;
-      }
-      try {
-        UpstreamResponse res = ask(Map.of("action", "queue", "acting_email", admin.getEmail()));
-        if (res.body().path("is_admin").asBoolean(false)) {
-          return new Delegate(admin.getEmail(), res.body());
-        }
-      } catch (Exception e) {
-        log.debug("Delegate candidate {} rejected by the main site: {}",
-            admin.getEmail(), e.toString());
-      }
-    }
-    return null;
-  }
-
-  private UpstreamResponse ask(Map<String, Object> payload) {
-    return upstream.postTo(upstream.sibling("moderateSubmission"), payload);
-  }
-
-  private static List<Map<String, Object>> filterByChallenge(JsonNode entries, String challengeId) {
-    List<Map<String, Object>> out = new ArrayList<>();
-    for (JsonNode e : entries) {
-      if (challengeId.isEmpty() || challengeId.equals(e.path("challenge_id").asText(""))) {
-        out.add(toMap(e));
-      }
-    }
-    return out;
-  }
 
   private static Map<String, Object> toMap(JsonNode node) {
     Map<String, Object> out = new LinkedHashMap<>();
@@ -253,7 +202,6 @@ public class ModerateSubmissionController {
     return out;
   }
 
-  private record Delegate(String email, JsonNode queue) {}
 
   private static String nz(String v) {
     return v == null ? "" : v;

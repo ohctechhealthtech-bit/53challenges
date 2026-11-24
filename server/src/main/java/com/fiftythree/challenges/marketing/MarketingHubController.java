@@ -92,6 +92,7 @@ public class MarketingHubController {
   private final CallerResolver caller;
   private final JsonColumn json;
   private final ObjectMapper mapper;
+  private final com.fiftythree.challenges.sponsor.SponsorPipeline sponsorPipeline;
 
   public MarketingHubController(
       LlmClient llm,
@@ -107,7 +108,9 @@ public class MarketingHubController {
       UserRepository users,
       CallerResolver caller,
       JsonColumn json,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      com.fiftythree.challenges.sponsor.SponsorPipeline sponsorPipeline) {
+    this.sponsorPipeline = sponsorPipeline;
     this.llm = llm;
     this.mail = mail;
     this.audience = audience;
@@ -519,8 +522,15 @@ public class MarketingHubController {
   }
 
   private ResponseEntity<?> mySponsorProfile(String email) {
+    Optional<SponsorProfileEntity> mine = findSponsor(email);
+    // Approved on the main site but not (yet) active here: bring it across.
+    if (mine.isEmpty() || !"active".equals(mine.get().getStatus())) {
+      if (sponsorPipeline.syncFromMainSite(email)) {
+        mine = findSponsor(email);
+      }
+    }
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("profile", findSponsor(email).map(this::sponsorJson).orElse(null));
+    out.put("profile", mine.map(this::sponsorJson).orElse(null));
     return ResponseEntity.ok(out);
   }
 

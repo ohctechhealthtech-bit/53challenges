@@ -9,6 +9,8 @@ import com.fiftythree.challenges.security.CallerResolver;
 import com.fiftythree.challenges.support.JsonColumn;
 import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.user.UserRepository;
+import com.fiftythree.challenges.entity.EmailVerificationEntity;
+import com.fiftythree.challenges.verification.EmailVerificationService;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -57,6 +59,8 @@ public class ChallengeFundsController {
 
   /** The metadata flag marking a payment as already redeemed. */
   private static final String BURNED = "entry_recorded";
+  /** The verification purpose the entry form asks for, as SubmitChallengeEntryController uses. */
+  private static final String ENTRY_PURPOSE = "challenge_entry";
 
   private final StripeClient stripe;
   private final EntryFeeService fees;
@@ -66,6 +70,7 @@ public class ChallengeFundsController {
   private final CallerResolver caller;
   private final UserRepository users;
   private final JsonColumn json;
+  private final EmailVerificationService verification;
 
   public ChallengeFundsController(
       StripeClient stripe,
@@ -75,7 +80,9 @@ public class ChallengeFundsController {
       ChallengeApiClient upstream,
       CallerResolver caller,
       UserRepository users,
-      JsonColumn json) {
+      JsonColumn json,
+      EmailVerificationService verification) {
+    this.verification = verification;
     this.stripe = stripe;
     this.fees = fees;
     this.challenges = challenges;
@@ -236,6 +243,21 @@ public class ChallengeFundsController {
           "error", "This email has already entered this challenge"));
     }
 
+    // The entrant's email verification, checked before the payment is burned.
+    // The main site refuses an entry without it ("Email verification
+    // required"), and this path never sent it: the entrant paid, the payment
+    // was burned, and the entry was refused — with no way to retry. Checked
+    // here, a missing or stale token costs nothing and can be fixed.
+    String token = orEmpty(str(request.get("verification_token")));
+    EmailVerificationEntity verified;
+    try {
+      verified = verification.check(sessionEmail, ENTRY_PURPOSE, token);
+    } catch (RuntimeException e) {
+      return ResponseEntity.status(400).body(Map.of(
+          "error", e.getMessage() == null ? "Please verify your email address first." : e.getMessage(),
+          "needs_verification", true));
+    }
+
     // Burn first. If this fails the entry is not recorded, which is the right
     // way round: a lost entry can be resubmitted, a re-usable payment cannot
     // be un-spent.
@@ -247,14 +269,31 @@ public class ChallengeFundsController {
           "error", "Could not secure this payment against re-use — entry not recorded."));
     }
 
-    JsonNode result = upstream.post("submit_entry", Map.of("entry", entry));
+    // Token at the top level and inside the entry, exactly as the free path
+    // sends it (SubmitChallengeEntryController explains why both).
+    entry.put("verification_token", token);
+    JsonNode result = upstream.post("submit_entry", Map.of("entry", entry, "verification_token", token));
     String error = result.path("error").asText("");
-    if (!error.isBlank()) {
-      return ResponseEntity.status(400).body(Map.of("error", error));
+    boolean refused = !error.isBlank()
+        || (result.has("success") && !result.path("success").asBoolean(true));
+    if (refused) {
+      // Nothing was recorded, so the payment is released again: the entrant
+      // can fix the problem and retry with the payment they already made.
+      try {
+        stripe.markMetadata(paymentIntentId, BURNED, "");
+      } catch (StripeClient.StripeException e) {
+        log.error("Entry refused upstream and payment {} could not be released: {}", paymentIntentId, e.getMessage());
+      }
+      log.warn("Paid entry refused upstream for {} on {}: {}", sessionEmail, challengeId, error);
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("error", error.isBlank() ? "Submission rejected" : error);
+      out.put("payment_reusable", true);
+      if (result.path("needs_verification").asBoolean(false)) {
+        out.put("needs_verification", true);
+      }
+      return ResponseEntity.status(400).body(out);
     }
-    if (result.has("success") && !result.path("success").asBoolean(true)) {
-      return ResponseEntity.status(400).body(Map.of("error", "Submission rejected"));
-    }
+    verification.consume(verified);
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("success", true);

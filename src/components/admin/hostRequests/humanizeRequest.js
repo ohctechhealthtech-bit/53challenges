@@ -43,16 +43,30 @@ export function humanize(value) {
     .join(' · ');
 }
 
+// "2026-11-23T00:00:00.000000" (and with or without Z / time) -> "23 Nov 2026".
+// The main site writes request notes such as "Dates: <iso> -> <iso>".
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatIsoDates(text) {
+  return String(text ?? '').replace(ISO_DATE, (whole, y, mo, d) => {
+    const month = MONTHS[Number(mo) - 1];
+    return month ? `${Number(d)} ${month} ${y}` : whole;
+  });
+}
+
 export function humanizeNotes(notes) {
   if (!notes) return '';
   return String(notes)
     .split('\n')
     .map((line) => {
       const m = line.match(/^([^:]+):\s*(.*)$/);
-      if (!m) return line;
+      if (!m) return formatIsoDates(line);
       const [, label, val] = m;
       if (/^source$/i.test(label.trim())) return line;
-      return `${label}: ${humanize(val)}`;
+      // Dates first: humanize() would otherwise mangle the timestamp.
+      const dated = formatIsoDates(val);
+      return `${label}: ${dated === val ? humanize(val) : dated.replace(/\s*->\s*/g, ' – ')}`;
     })
     .join('\n');
 }

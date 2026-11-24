@@ -2,7 +2,9 @@ import { Toaster } from "@/components/ui/toaster"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
-import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, Navigate, useLocation } from 'react-router-dom';
+import PageErrorBoundary from '@/components/PageErrorBoundary';
+import AnimationProvider from '@/components/animations/AnimationProvider';
 import RoleGuard from '@/components/RoleGuard';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import HostAChallenge from './pages/HostAChallenge';
@@ -203,6 +205,13 @@ const AuthenticatedApp = () => {
 };
 
 
+// A crash on one page shows its error instead of a blank screen, and moving
+// to another page starts fresh.
+function KeyedErrorBoundary({ children }) {
+  const { pathname } = useLocation();
+  return <PageErrorBoundary key={pathname}>{children}</PageErrorBoundary>;
+}
+
 function App() {
 
   return (
@@ -210,7 +219,11 @@ function App() {
       <QueryClientProvider client={queryClientInstance}>
         <Router>
           <ScrollToTop />
-          <AuthenticatedApp />
+          <AnimationProvider>
+            <KeyedErrorBoundary>
+              <AuthenticatedApp />
+            </KeyedErrorBoundary>
+          </AnimationProvider>
         </Router>
         <Toaster />
         <SonnerToaster />

@@ -40,14 +40,48 @@ public class CallerResolver {
    * from the legacy session token. Null when neither is present or valid.
    */
   public String email(String sessionToken) {
+    String found = null;
     var auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof String email
         && !email.isBlank() && !"anonymousUser".equals(email)) {
-      return email.toLowerCase().trim();
+      found = email.toLowerCase().trim();
+    } else {
+      CustomSessionVerifier.Session session = customSession.verify(sessionToken);
+      found = session == null ? null : session.email();
     }
-    CustomSessionVerifier.Session session = customSession.verify(sessionToken);
-    return session == null ? null : session.email();
+    // A suspended account is treated as signed out everywhere, including
+    // sessions issued before it was suspended.
+    return found != null && isSuspended(found) ? null : found;
   }
+
+  /** Suspended by an admin in user management. Cached briefly; a lookup failure is not a suspension. */
+  public boolean isSuspended(String email) {
+    String key = email == null ? "" : email.trim().toLowerCase();
+    if (key.isEmpty()) {
+      return false;
+    }
+    long now = System.currentTimeMillis();
+    long[] hit = suspendedCache.get(key);
+    if (hit != null && now - hit[1] < 30_000) {
+      return hit[0] == 1;
+    }
+    boolean suspended;
+    try {
+      suspended = users.isSuspended(key);
+    } catch (Exception e) {
+      log.warn("Suspension check failed for {}: {}", key, e.toString());
+      suspended = false;
+    }
+    suspendedCache.put(key, new long[] {suspended ? 1 : 0, now});
+    return suspended;
+  }
+
+  /** Called after an admin suspends or reactivates someone, so it applies at once. */
+  public void forgetSuspension(String email) {
+    suspendedCache.remove(email == null ? "" : email.trim().toLowerCase());
+  }
+
+  private final java.util.Map<String, long[]> suspendedCache = new java.util.concurrent.ConcurrentHashMap<>();
 
   /** Whether the caller holds an admin role on their local User record. */
   public boolean isAdmin(String sessionToken) {

@@ -86,6 +86,56 @@ public class HostAccessService {
     }
   }
 
+  /**
+   * Every host-managed challenge from a host application, mapped to its host's
+   * email: by challenge id, and by normalised title as a fallback for queue
+   * entries that do not carry an id this app knows.
+   */
+  public HostOwners hostManagedOwners() {
+    Map<String, String> byId = new java.util.HashMap<>();
+    Map<String, String> byTitle = new java.util.HashMap<>();
+    for (ChallengeDraftEntity d : drafts.findHostApplications()) {
+      if (!"host_managed".equals(nz(d.getContentType()))) {
+        continue;
+      }
+      String email = norm(hostEmailOf(d));
+      if (email.isEmpty()) {
+        continue;
+      }
+      if (!nz(d.getChallengeId()).isEmpty()) {
+        byId.put(d.getChallengeId(), email);
+      }
+      if (!nz(d.getChallengeTitle()).isEmpty()) {
+        byTitle.put(norm(d.getChallengeTitle()), email);
+      }
+    }
+    return new HostOwners(byId, byTitle);
+  }
+
+  /** Everyone who has applied to host, by email, with the date they first applied. */
+  public Map<String, java.time.Instant> hostApplicants() {
+    Map<String, java.time.Instant> out = new java.util.HashMap<>();
+    for (ChallengeDraftEntity d : drafts.findHostApplications()) {
+      String email = norm(hostEmailOf(d));
+      if (!email.isEmpty()) {
+        java.time.Instant at = d.getCreatedDate();
+        out.merge(email, at == null ? java.time.Instant.EPOCH : at, (a, b) -> a.isBefore(b) ? a : b);
+      }
+    }
+    return out;
+  }
+
+  /** Host emails for host-managed challenges, by id and by normalised title. */
+  public record HostOwners(Map<String, String> byId, Map<String, String> byTitle) {
+    public String ownerOf(String challengeId, String title) {
+      String byIdHit = challengeId == null ? null : byId.get(challengeId);
+      if (byIdHit != null) {
+        return byIdHit;
+      }
+      return title == null ? null : byTitle.get(title.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+  }
+
   /** The host email recorded on an application, which lives inside its JSON answers. */
   private String hostEmailOf(ChallengeDraftEntity draft) {
     try {

@@ -1,4 +1,5 @@
 import { Palette, Send, Heart, Gavel, Crown } from 'lucide-react';
+import { Stagger, StaggerItem } from '@/components/animations/entrance';
 
 const STEPS = [
   { icon: Palette, title: 'Create', text: 'Make your entry' },
@@ -13,9 +14,9 @@ export default function IntroHowItWorks() {
   return (
     <div className="rounded-2xl border border-border bg-card p-6">
       <h2 className="font-heading text-lg font-bold">How it works</h2>
-      <ol className="mt-5 grid grid-cols-5 gap-2">
+      <Stagger as="ol" className="mt-5 grid grid-cols-5 gap-2">
         {STEPS.map((s, i) => (
-          <li key={s.title}>
+          <StaggerItem as="li" key={s.title}>
             <div className="text-center">
               <span className={`mx-auto grid h-11 w-11 place-items-center rounded-full ${i === STEPS.length - 1 ? 'bg-amber-500/20 text-amber-400' : 'bg-purple-500/15 text-purple-400'}`}>
                 <s.icon className="h-5 w-5" />
@@ -23,9 +24,9 @@ export default function IntroHowItWorks() {
               <p className="mt-2 text-xs font-bold">{i + 1}. {s.title}</p>
               <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{s.text}</p>
             </div>
-          </li>
+          </StaggerItem>
         ))}
-      </ol>
+      </Stagger>
     </div>
   );
 }

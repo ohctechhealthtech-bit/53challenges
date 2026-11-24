@@ -31,6 +31,8 @@ spring:
 
 
 app:
+  approval-reminders:
+    enabled: false
   jwt:
     secret: test-secret-that-is-long-enough-for-hs512-signing-0123456789
     ttl-seconds: 3600

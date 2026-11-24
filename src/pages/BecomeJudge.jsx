@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
+import AnimatedSection from '@/components/animations/AnimatedSection';
+import { FadeUp, Letters, Stagger, StaggerItem } from '@/components/animations/entrance';
 
 export default function BecomeJudge() {
   const [form, setForm] = useState({
@@ -202,19 +204,21 @@ export default function BecomeJudge() {
   return (
     <div className="container-tight py-14">
       <div className="mx-auto max-w-2xl">
-        <div className="flex items-center gap-3">
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/15 text-primary"><Gavel className="h-6 w-6" /></span>
-          <div>
-            <h1 className="font-heading text-3xl font-extrabold">Become a Judge</h1>
-            <p className="text-sm text-muted-foreground">Help us discover Australia's best creative talent.</p>
-          </div>
-        </div>
+        <AnimatedSection as="div" page="partner" tone="dark" className="rounded-3xl p-6">
+          <FadeUp className="flex items-center gap-3">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/15 text-primary"><Gavel className="h-6 w-6" /></span>
+            <div>
+              <Letters as="h1" className="font-heading text-3xl font-extrabold" text="Become a Judge" />
+              <p className="text-sm text-muted-foreground">Help us discover Australia's best creative talent.</p>
+            </div>
+          </FadeUp>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <InfoCard icon={Users} title="Shape the platform" text="Your expertise decides who rises." />
-          <InfoCard icon={ShieldCheck} title="Independent & fair" text="Conflict-of-interest declarations keep judging clean." />
-          <InfoCard icon={Gavel} title="Real recognition" text="Judging credits appear across the 53 family." />
-        </div>
+          <Stagger className="mt-6 grid gap-3 sm:grid-cols-3">
+            <StaggerItem><InfoCard icon={Users} title="Shape the platform" text="Your expertise decides who rises." /></StaggerItem>
+            <StaggerItem><InfoCard icon={ShieldCheck} title="Independent & fair" text="Conflict-of-interest declarations keep judging clean." /></StaggerItem>
+            <StaggerItem><InfoCard icon={Gavel} title="Real recognition" text="Judging credits appear across the 53 family." /></StaggerItem>
+          </Stagger>
+        </AnimatedSection>
 
         <form onSubmit={submit} className="mt-8 space-y-6 rounded-3xl border border-border bg-card p-8">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -415,7 +419,7 @@ export default function BecomeJudge() {
 
 function InfoCard({ icon: Icon, title, text }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-4">
+    <div className="h-full rounded-2xl border border-border bg-card p-4">
       <Icon className="h-5 w-5 text-primary" />
       <p className="mt-2 text-sm font-bold">{title}</p>
       <p className="text-xs text-muted-foreground">{text}</p>

@@ -31,10 +31,13 @@ export const weightsLocked = (challenge) => {
 export const fmtDate = (d) =>
   d ? new Date(d).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 
-export const fmtFee = (cents) => {
-  const n = Number(cents || 0);
+// entry_fee is in dollars (the payment server charges it x 100 cents). This
+// used to guess: anything from 1000 up was read as cents, so a A$1,000 fee
+// showed as $10.
+export const fmtFee = (dollars) => {
+  const n = Number(dollars || 0);
   if (!n) return 'Free';
-  return `$${(n >= 1000 ? n / 100 : n).toFixed(2).replace(/\.00$/, '')}`;
+  return `A$${n.toFixed(2).replace(/\.00$/, '')}`;
 };
 
 // Date inputs speak YYYY-MM-DD; the parent stores full ISO timestamps.

@@ -28,7 +28,9 @@ export default function useApplicationDraft(blankAnswers) {
           // Consent is never carried over from a saved draft: accepting a
           // policy has to be something the host does on the screen, not
           // something they find already ticked when they come back.
-          setAnswers((a) => ({ ...a, ...(data.draft.answers || {}), judging_policy_accepted: false }));
+          // Nor is an email verification: a returning host enters a fresh code
+          // before paying, rather than being waved through on an old one.
+          setAnswers((a) => ({ ...a, ...(data.draft.answers || {}), judging_policy_accepted: false, email_verified: false, verified_email: '' }));
           setResumed(true);
         }
         setLoaded(true);

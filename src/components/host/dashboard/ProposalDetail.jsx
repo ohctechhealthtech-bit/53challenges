@@ -40,7 +40,7 @@ export default function ProposalDetail({ proposalId, onBack }) {
     );
   }
 
-  const { proposal, invoices, payment_status, route_queue, live_challenge } = data;
+  const { proposal = {}, invoices = [], payment_status, route_queue, live_challenge } = data || {};
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
@@ -86,7 +86,7 @@ export default function ProposalDetail({ proposalId, onBack }) {
         </span>
       </div>
 
-      {invoices.length > 0 && (
+      {(invoices || []).length > 0 && (
         <div className="mt-5">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Invoices for this challenge</p>
           <ul className="divide-y divide-border">

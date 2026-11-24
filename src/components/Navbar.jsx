@@ -6,8 +6,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { DURATION, EASE, STAGGER } from '@/lib/motion';
 import SiteLogo from '@/components/SiteLogo';
 import useIsJudge from '@/hooks/useIsJudge';
+import useIsSponsor from '@/hooks/useIsSponsor';
 import useIsHost from '@/hooks/useIsHost';
 import RoleSwitcher from '@/components/layout/RoleSwitcher';
+import ApprovalBell from '@/components/layout/ApprovalBell';
 import { mainSiteUrl } from '@/lib/subdomainValidation';
 
 // Public primary navigation — the only items visible to everyone.
@@ -65,6 +67,7 @@ export default function Navbar() {
   const initial = (user?.full_name?.[0] || user?.email?.[0] || 'U').toUpperCase();
   const isAdmin = user?.role === 'admin' || user?.role === 'creator' || user?.is_admin === true;
   const isJudge = useIsJudge();
+  const isSponsor = useIsSponsor();
   const isHostUser = useIsHost();
   // Hosts see their workspace; everyone else sees the way to become one.
   const showHostWorkspace = isHostUser || isAdmin;
@@ -73,6 +76,7 @@ export default function Navbar() {
     ...(isAdmin ? ['admin'] : []),
     ...(isJudge ? ['judge'] : []),
     ...(isHostUser ? ['host'] : []),
+    ...(isSponsor ? ['sponsor'] : []),
     'user',
   ];
 
@@ -144,6 +148,7 @@ export default function Navbar() {
 
         <div className="ml-auto flex items-center gap-3 shrink-0 md:gap-4">
           {isAuthenticated && <RoleSwitcher roles={roles} />}
+          {isAuthenticated && <ApprovalBell isAdmin={isAdmin} />}
           {isAuthenticated ? (
             <div className="relative">
               <button onClick={() => setMenuOpen((v) => !v)}
@@ -189,6 +194,11 @@ export default function Navbar() {
                       {showHostWorkspace && (
                         <Link to="/host-dashboard" onClick={() => setMenuOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted hover:text-primary">
                           <Building2 className="h-4 w-4" /> My Host Workspace
+                        </Link>
+                      )}
+                      {isSponsor && (
+                        <Link to="/sponsor-portal" onClick={() => setMenuOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted hover:text-primary">
+                          <Handshake className="h-4 w-4" /> Sponsor Portal
                         </Link>
                       )}
                       {isJudge && (
@@ -291,6 +301,9 @@ export default function Navbar() {
                   <motion.div custom={mobileItems.length + 5} initial="hidden" animate="visible" variants={mobileItemVariants}>
                     {showHostWorkspace && (
                       <Link to="/host-dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"><Building2 className="h-4 w-4" /> My Host Workspace</Link>
+                    )}
+                    {isSponsor && (
+                      <Link to="/sponsor-portal" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-foreground hover:bg-muted"><Handshake className="h-4 w-4" /> Sponsor Portal</Link>
                     )}
                   </motion.div>
                   {isJudge && (

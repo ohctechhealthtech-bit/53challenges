@@ -52,6 +52,7 @@ class ChallengeFundsTest {
   private ChallengeRepository challenges;
   private GuardianConsentQueryRepository consents;
   private ChallengeApiClient upstream;
+  private com.fiftythree.challenges.verification.EmailVerificationService verification;
 
   private ChallengeFundsController controller;
 
@@ -62,6 +63,7 @@ class ChallengeFundsTest {
     challenges = mock(ChallengeRepository.class);
     consents = mock(GuardianConsentQueryRepository.class);
     upstream = mock(ChallengeApiClient.class);
+    verification = mock(com.fiftythree.challenges.verification.EmailVerificationService.class);
     CallerResolver caller = mock(CallerResolver.class);
     UserRepository users = mock(UserRepository.class);
 
@@ -77,7 +79,7 @@ class ChallengeFundsTest {
     when(upstream.post(anyString(), any())).thenReturn(mapper.createObjectNode());
 
     controller = new ChallengeFundsController(stripe, fees, challenges, consents,
-        upstream, caller, users, new JsonColumn(mapper));
+        upstream, caller, users, new JsonColumn(mapper), verification);
   }
 
   // --------------------------------------------------------- create intent
@@ -274,6 +276,54 @@ class ChallengeFundsTest {
         .contains("Stripe keys not configured"));
   }
 
+  // ------------------------------------------------- email verification
+
+  /** The entrant paid, then the entry was refused for a missing token: the payment must not be spent first. */
+  @Test
+  void anUnverifiedEmailIsRefusedBeforeThePaymentIsBurned() {
+    stubIntent(intent("pi_1", "succeeded", 2500,
+        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+    when(verification.check(eq(EMAIL), eq("challenge_entry"), any()))
+        .thenThrow(new IllegalStateException("Please verify your email address first."));
+
+    ResponseEntity<?> response = controller.handle(record("pi_1", entry()));
+
+    assertEquals(400, response.getStatusCode().value());
+    verify(stripe, never()).markMetadata(any(), any(), any());
+    verifyNothingRecorded();
+  }
+
+  @Test
+  void theVerificationTokenIsForwardedWithTheEntry() {
+    stubIntent(intent("pi_1", "succeeded", 2500,
+        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+
+    controller.handle(record("pi_1", entry()));
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Map<String, Object>> sent = ArgumentCaptor.forClass(Map.class);
+    verify(upstream).post(eq("submit_entry"), sent.capture());
+    assertEquals("tok-1", sent.getValue().get("verification_token"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> entry = (Map<String, Object>) sent.getValue().get("entry");
+    assertEquals("tok-1", entry.get("verification_token"));
+  }
+
+  @Test
+  void anEntryRefusedUpstreamReleasesThePaymentForARetry() {
+    stubIntent(intent("pi_1", "succeeded", 2500,
+        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+    when(upstream.post(eq("submit_entry"), any()))
+        .thenReturn(mapper.createObjectNode().put("error", "Email verification required"));
+
+    ResponseEntity<?> response = controller.handle(record("pi_1", entry()));
+
+    assertEquals(400, response.getStatusCode().value());
+    var order = org.mockito.Mockito.inOrder(stripe);
+    order.verify(stripe).markMetadata("pi_1", "entry_recorded", "1");
+    order.verify(stripe).markMetadata("pi_1", "entry_recorded", "");
+  }
+
   // ------------------------------------------------------------ fixtures
 
   private void stubIntent(JsonNode intent) {
@@ -290,6 +340,7 @@ class ChallengeFundsTest {
     request.put("action", "record_entry_payment");
     request.put("payment_intent_id", paymentIntentId);
     request.put("entry", entry);
+    request.put("verification_token", "tok-1");
     return request;
   }
 

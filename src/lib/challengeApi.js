@@ -267,6 +267,21 @@ export const challengeApi = {
       throw err;
     }
   },
+  // Take back your own vote while voting is open.
+  async removeVoteLocal({ entry_id, challenge_id }) {
+    try {
+      const res = await base44.functions.invoke('castVote', {
+        action: 'remove', entry_id, challenge_id, session_token: getSessionToken(),
+      });
+      clearRequestCache('votes:');
+      clearRequestCache('challenges:list');
+      return res.data;
+    } catch (err) {
+      const data = err?.response?.data ?? err?.data;
+      if (data?.error) return data;
+      throw err;
+    }
+  },
   // Per-entry vote counts + the entries the current user has already voted.
   async getChallengeVotes(challenge_id, user_email) {
     return cachedCall(`votes:${challenge_id}:${user_email || ''}`, READ_TTL_MS, async () => {

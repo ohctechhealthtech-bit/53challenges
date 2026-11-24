@@ -57,6 +57,17 @@ public class MailService {
    *     carries on.
    */
   public boolean send(String to, String subject, String body) {
+    return trySend(to, subject, body) == null;
+  }
+
+  /** A file to attach. */
+  public record Attachment(String filename, String contentType, byte[] bytes) {}
+
+  /**
+   * Sends a formatted email: an HTML body with the plain text as its
+   * fallback, plus any attachments. Best effort, like {@link #send}.
+   */
+  public boolean sendRich(String to, String subject, String text, String html, Attachment... attachments) {
     if (to == null || to.isBlank()) {
       return false;
     }
@@ -64,6 +75,48 @@ public class MailService {
     if (mailSender == null || from.isEmpty()) {
       log.debug("Email to {} not sent: no mail sender configured", to);
       return false;
+    }
+    try {
+      jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
+      org.springframework.mail.javamail.MimeMessageHelper helper =
+          new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
+      if (fromName == null || fromName.isBlank()) {
+        helper.setFrom(from);
+      } else {
+        helper.setFrom(from, fromName);
+      }
+      helper.setTo(to);
+      helper.setSubject(subject);
+      helper.setText(text == null ? "" : text, html == null ? "" : html);
+      for (Attachment a : attachments) {
+        if (a != null && a.bytes() != null && a.bytes().length > 0) {
+          helper.addAttachment(a.filename(),
+              new org.springframework.core.io.ByteArrayResource(a.bytes()), a.contentType());
+        }
+      }
+      mailSender.send(message);
+      return true;
+    } catch (Exception e) {
+      log.warn("Email to {} could not be sent: {}", to, e.toString());
+      return false;
+    }
+  }
+
+  /**
+   * Sends one message and says why not when it could not.
+   *
+   * @return null when handed to the mail server, otherwise the reason — for an
+   *     SES refusal that is SES's own message, e.g. "Email address is not
+   *     verified" while the account is in the SES sandbox.
+   */
+  public String trySend(String to, String subject, String body) {
+    if (to == null || to.isBlank()) {
+      return "No recipient address.";
+    }
+    JavaMailSender mailSender = sender.getIfAvailable();
+    if (mailSender == null || from.isEmpty()) {
+      log.debug("Email to {} not sent: no mail sender configured", to);
+      return "Outbound email is not configured on this server (MAIL_HOST / MAIL_FROM).";
     }
 
     try {
@@ -77,12 +130,18 @@ public class MailService {
       message.setSubject(subject);
       message.setText(body);
       mailSender.send(message);
-      return true;
+      return null;
     } catch (Exception e) {
       // Logged at warn, not error: a refused recipient is an expected outcome
       // here, and an error-level entry for each one would bury real faults.
       log.warn("Email to {} could not be sent: {}", to, e.toString());
-      return false;
+      // The innermost cause carries the SMTP server's own words.
+      Throwable root = e;
+      while (root.getCause() != null && root.getCause() != root) {
+        root = root.getCause();
+      }
+      String why = root.getMessage() == null ? e.toString() : root.getMessage();
+      return why.length() > 400 ? why.substring(0, 400) : why;
     }
   }
 }

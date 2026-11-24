@@ -97,6 +97,7 @@ public class ChallengeApiController {
   private final JwtService jwt;
   private final PlatformAuthClient platform;
   private final LocalAccountService localAccounts;
+  private final com.fiftythree.challenges.security.CallerResolver caller;
 
   /** Sign-in attempts per address. See AuthController for the reasoning. */
   private final RateLimiter loginAttempts =
@@ -111,7 +112,9 @@ public class ChallengeApiController {
       JwtService jwt,
       ObjectMapper mapper,
       PlatformAuthClient platform,
-      LocalAccountService localAccounts) {
+      LocalAccountService localAccounts,
+      com.fiftythree.challenges.security.CallerResolver caller) {
+    this.caller = caller;
     this.platform = platform;
     this.localAccounts = localAccounts;
     this.upstream = upstream;
@@ -275,6 +278,13 @@ public class ChallengeApiController {
               "error", "This challenge is temporarily blocked pending legal/compliance review."));
         }
       }
+    }
+
+    if ("login".equals(action) && caller.isSuspended(str(request.get("email")))) {
+      // Suspended in user management: no session, whichever account system
+      // holds the password.
+      return ResponseEntity.status(403).body(Map.of(
+          "success", false, "error", "This account is suspended. Please contact 53 Challenges."));
     }
 
     if ("login".equals(action)) {

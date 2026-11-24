@@ -84,6 +84,28 @@ public class CastVoteController {
         return ResponseEntity.badRequest().body(Map.of("error", "Missing challenge_id"));
       }
 
+      // Take back your own vote, while voting is still open. Only the voter's
+      // own rows are touched; there is nothing here that removes anyone else's.
+      if ("remove".equals(str(request.get("action")))) {
+        if (gates.isVoteBlocked(challengeId)) {
+          return ResponseEntity.status(403).body(Map.of("error", "Voting on this challenge is not open."));
+        }
+        List<VoteEntity> mine = votes.findByEntryAndVoter(entryId, email);
+        if (mine.isEmpty()) {
+          return ResponseEntity.ok(Map.of("success", true, "removed", false,
+              "votes", votes.countValidForEntry(entryId)));
+        }
+        votes.deleteAll(mine);
+        entries.findById(entryId).ifPresent(e -> {
+          double now = e.getVoteCount() == null ? 0 : e.getVoteCount();
+          e.setVoteCount(Math.max(0d, now - mine.size()));
+          entries.save(e);
+        });
+        log.info("Vote removed by {} on entry {}", email, entryId);
+        return ResponseEntity.ok(Map.of("success", true, "removed", true,
+            "votes", votes.countValidForEntry(entryId)));
+      }
+
       ResponseEntity<?> refusal = verifyEntry(entryId, challengeId, email);
       if (refusal != null) {
         return refusal;

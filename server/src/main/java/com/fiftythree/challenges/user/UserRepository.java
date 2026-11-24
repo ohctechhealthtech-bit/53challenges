@@ -23,4 +23,12 @@ public interface UserRepository extends JpaRepository<UserEntity, String> {
   @Query("select u.email from UserEntity u where u.role = 'admin' "
       + "order by u.email asc")
   List<String> findAdminEmails(org.springframework.data.domain.Limit limit);
+
+  /** Every row for an address (the table has no unique key on email). */
+  @Query("select u from UserEntity u where lower(u.email) = lower(:email)")
+  List<UserEntity> findAllByEmail(@Param("email") String email);
+
+  /** Whether any row for this address is suspended. */
+  @Query("select count(u) > 0 from UserEntity u where lower(u.email) = lower(:email) and u.disabled = true")
+  boolean isSuspended(@Param("email") String email);
 }

@@ -34,8 +34,9 @@ export default function HostDashboard() {
   const [approvedChallenges, setApprovedChallenges] = useState([]);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState(null);
-  const [tab, setTab] = useState(null);
   const { search } = useLocation();
+  // ?tab=challenges etc. opens that tab (used by "Go to my workspace").
+  const [tab, setTab] = useState(() => new URLSearchParams(search).get('tab') || null);
   const fromPackage = !!new URLSearchParams(search).get('package');
 
   const load = useCallback(async () => {

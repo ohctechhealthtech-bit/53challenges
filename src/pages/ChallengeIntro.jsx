@@ -18,6 +18,7 @@ import IntroVideo from '@/components/challenges/intro/IntroVideo';
 import IntroHighlights from '@/components/challenges/intro/IntroHighlights';
 import IntroGallery from '@/components/challenges/intro/IntroGallery';
 import { introContentFor } from '@/lib/challengeIntroContent';
+import { FadeUp } from '@/components/animations/entrance';
 
 const fmtDate = (d) => { try { return format(new Date(d), 'd MMM yyyy'); } catch { return ''; } };
 const prettify = (s) => String(s).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -221,46 +222,46 @@ export default function ChallengeIntro({ challengeId }) {
 
       <IntroSnapshotRow items={snapshot} />
 
-      <div className="container-tight mt-6 grid gap-4 lg:grid-cols-2">
+      <FadeUp className="container-tight mt-6 grid gap-4 lg:grid-cols-2">
         <IntroMission body={body} requirements={requirements} />
         <IntroHowItWorks />
-      </div>
+      </FadeUp>
 
       <div className="container-tight mt-6">
         <IntroLatestEntries
           challengeId={challenge.id}
-          entries={entries.slice(0, 5).map((e) => ({ ...e, vote_count: voteCounts[e.id] ?? e.vote_count ?? 0 }))}
+          entries={entries.slice(0, 6).map((e) => ({ ...e, vote_count: voteCounts[e.id] ?? e.vote_count ?? 0 }))}
         />
       </div>
 
       {intro.video_url && (
-        <div className="container-tight mt-6 max-w-3xl">
+        <FadeUp className="container-tight mt-6 max-w-3xl">
           <IntroVideo url={intro.video_url} />
-        </div>
+        </FadeUp>
       )}
 
       {intro.highlights?.length > 0 && (
         <div className="container-tight mt-10">
-          <h2 className="mb-6 font-heading text-2xl font-bold">Highlights</h2>
+          <FadeUp as="h2" className="mb-6 font-heading text-2xl font-bold">Highlights</FadeUp>
           <IntroHighlights highlights={intro.highlights} accent={accent} />
         </div>
       )}
 
       {intro.gallery?.length > 0 && (
         <div className="container-tight mt-10">
-          <h2 className="mb-6 font-heading text-2xl font-bold">Inspiration gallery</h2>
+          <FadeUp as="h2" className="mb-6 font-heading text-2xl font-bold">Inspiration gallery</FadeUp>
           <IntroGallery gallery={intro.gallery} />
         </div>
       )}
 
-      <div className="container-tight mt-6">
+      <FadeUp className="container-tight mt-6">
         <IntroWinnerAndShare
           challengeId={challenge.id}
           title={challenge.theme || challenge.title}
           judgeWeight={panel ? Math.round((panel.judge_weight ?? 0) * 100) : null}
           publicWeight={panel ? Math.round((panel.public_weight ?? 0) * 100) : null}
         />
-      </div>
+      </FadeUp>
     </div>
   );
 }
