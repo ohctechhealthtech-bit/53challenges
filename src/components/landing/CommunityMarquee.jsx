@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { challengeApi } from '@/lib/challengeApi';
 import { Ticker } from '@/components/animations/ambient';
+import SmartImg from '@/components/SmartImg';
 
 const isImage = (u) => /\.(jpe?g|png|webp|avif|gif)(\?|$)/i.test(String(u || '')) || /\/files\/mp\/public\//.test(String(u || ''));
 
@@ -32,7 +33,7 @@ export default function CommunityMarquee({ challenges = [] }) {
   if (photos.length < 6) return null;
   const items = photos.map((p) => (
     <Link key={p.src} to={p.to} className="block h-40 w-60 overflow-hidden rounded-2xl ring-1 ring-white/10 transition-transform hover:scale-[1.03] sm:h-48 sm:w-72">
-      <img src={p.src} alt={p.alt} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+      <SmartImg width={300} src={p.src} alt={p.alt} loading="lazy" decoding="async" className="h-full w-full object-cover" />
     </Link>
   ));
   return <Ticker items={items} label="Community photos" staticScroll gap="gap-4 pr-4" speed={70} className="mt-8" />;

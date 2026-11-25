@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize, Play } from 'lucide-react';
+import SmartImg from '@/components/SmartImg';
+import { resized } from '@/lib/img';
 
 const embedUrl = (url) => {
   const yt = String(url).match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
@@ -47,7 +49,9 @@ export default function MediaPlayer({ items, status, selectRef }) {
       <span aria-hidden="true" className="c53-frame-border absolute inset-0 rounded-[1.75rem]" />
       <div ref={box} className="relative aspect-video overflow-hidden rounded-[calc(1.75rem-3px)] bg-brand-cloud">
         {item.type === 'image' && (
-          <img
+          <SmartImg
+            width={1280}
+            loading="eager"
             src={item.src}
             alt={item.alt || ''}
             decoding="async"
@@ -59,13 +63,13 @@ export default function MediaPlayer({ items, status, selectRef }) {
           embed
             ? <iframe src={embed} title={item.label || 'Challenge video'} className="h-full w-full" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
             : (
-              <video src={item.src} poster={item.poster || undefined} controls autoPlay playsInline className="h-full w-full bg-black object-contain">
+              <video src={item.src} poster={item.poster ? resized(item.poster, 1280) : undefined} controls autoPlay playsInline className="h-full w-full bg-black object-contain">
                 {item.captions && <track kind="captions" src={item.captions} srcLang="en" label="English" default />}
               </video>
             )
         ) : (
           <button type="button" onClick={() => setPlaying(true)} className="group absolute inset-0 grid place-items-center" aria-label={`Play: ${item.label || 'video'}`}>
-            {item.poster ? <img src={item.poster} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <span className="absolute inset-0 bg-gradient-to-br from-brand-blue via-brand-violet to-brand-pink" />}
+            {item.poster ? <SmartImg width={1280} loading="eager" src={item.poster} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <span className="absolute inset-0 bg-gradient-to-br from-brand-blue via-brand-violet to-brand-pink" />}
             <span className="relative grid h-16 w-16 place-items-center rounded-full bg-white text-brand-pink shadow-xl transition-transform group-hover:scale-110"><Play className="ml-1 h-7 w-7" /></span>
           </button>
         ))}
@@ -93,7 +97,7 @@ export default function MediaPlayer({ items, status, selectRef }) {
               className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-xl ring-2 transition ${k === i ? 'ring-brand-violet' : 'ring-transparent opacity-70 hover:opacity-100'}`}
               aria-label={x.label || x.alt || `Item ${k + 1}`}
             >
-              {x.type === 'image' || x.poster ? <img src={x.type === 'image' ? x.src : x.poster} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="grid h-full place-items-center bg-brand-violet text-white"><Play className="h-4 w-4" /></span>}
+              {x.type === 'image' || x.poster ? <SmartImg width={120} src={x.type === 'image' ? x.src : x.poster} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="grid h-full place-items-center bg-brand-violet text-white"><Play className="h-4 w-4" /></span>}
               {x.type === 'video' && <span className="absolute inset-0 grid place-items-center bg-black/25 text-white"><Play className="h-4 w-4" /></span>}
             </button>
           ))}

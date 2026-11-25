@@ -10,6 +10,7 @@ import { categoryMeta } from '@/lib/challenges-data';
 import { formatDate } from '@/lib/viralFormat';
 import { closingSoon, deadlineOf } from '@/components/landing/useHomeData';
 import FlipCountdown from '@/components/landing/FlipCountdown';
+import SmartImg from '@/components/SmartImg';
 
 const ORDER = { submit: 0, vote: 1, upcoming: 2 };
 
@@ -64,7 +65,7 @@ export function Card({ c, trendingId }) {
       >
         <ChallengeLink challengeId={c.id} className="relative block aspect-[4/3] overflow-hidden" style={{ backgroundColor: cat.color }} aria-label={c.theme || c.title}>
           {c.cover_image
-            ? <img src={c.cover_image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
+            ? <SmartImg width={400} src={c.cover_image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
             : <span className="grid h-full place-items-center text-6xl opacity-50" aria-hidden="true">{cat.icon}</span>}
           {preview && <video ref={vref} src={video} muted loop autoPlay playsInline preload="none" className="absolute inset-0 h-full w-full object-cover" aria-hidden="true" />}
           <span className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/40 to-transparent" aria-hidden="true" />

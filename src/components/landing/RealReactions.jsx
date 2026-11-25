@@ -59,7 +59,7 @@ export default function RealReactions({ challenges = [] }) {
   const [state, setState] = useState({ entries: [], loading: true });
   useEffect(() => {
     let alive = true;
-    challengeApi.latestEntries(24)
+    challengeApi.latestEntries(40)
       .then((d) => {
         const seen = new Set();
         const entries = (d?.entries || []).filter((e) => e?.id && e.challenge_id && !seen.has(e.id) && seen.add(e.id)).slice(0, 8);

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useCategories } from '@/hooks/useCategories';
 import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
+import SmartImg from '@/components/SmartImg';
 
 // Each category gets its own accent from the palette (cycled in order).
 const ACCENTS = [
@@ -44,7 +45,7 @@ export default function CategoryCards() {
                   to={`/challenges?category=${encodeURIComponent(cat.slug)}`}
                   className={`group relative block aspect-[4/3] overflow-hidden rounded-3xl shadow-[0_18px_50px_-30px_rgba(23,32,68,0.6)] ring-4 ring-transparent transition-[box-shadow,transform] duration-500 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-brand-blue/50 ${a.ring}`}
                 >
-                  <img src={cat.image || FALLBACK_IMG} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
+                  <SmartImg width={480} src={cat.image || FALLBACK_IMG} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
                   <span className="absolute inset-0 bg-gradient-to-t from-brand-night/90 via-brand-night/30 to-transparent transition-opacity duration-500 group-hover:opacity-90" aria-hidden="true" />
                   <span className={`absolute inset-0 bg-gradient-to-tr ${a.tint} to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100`} aria-hidden="true" />
                   <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-white shadow transition-transform duration-500 group-hover:scale-110 ${a.chip}`}>Play</span>

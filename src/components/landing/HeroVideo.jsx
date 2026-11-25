@@ -10,6 +10,8 @@ import { categoryMeta } from '@/lib/challenges-data';
 import { isOpen } from '@/components/landing/useHomeData';
 import { pickFeatured } from '@/components/landing/FeaturedChallenges';
 import { Blobs, Bubble, Ribbon, Star, Trophy, Wave } from '@/components/landing/PlayDecor';
+import SmartImg from '@/components/SmartImg';
+import { resized } from '@/lib/img';
 
 const STATUS = {
   submit: ['Open', 'bg-brand-mint text-brand-indigo'],
@@ -104,7 +106,7 @@ function MiniCard({ c, onPlay, className, style }) {
         <div className="group overflow-hidden rounded-2xl bg-white shadow-[0_22px_44px_-18px_rgba(23,32,68,0.55)] ring-1 ring-brand-indigo/5">
           <ChallengeLink challengeId={c.id} className="relative block h-24 overflow-hidden sm:h-28" style={{ backgroundColor: cat.color }} aria-label={`${c.theme || c.title}: open challenge`}>
             {c.cover_image
-              ? <img src={c.cover_image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
+              ? <SmartImg width={200} src={c.cover_image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
               : <span className="grid h-full place-items-center text-4xl" aria-hidden="true">{cat.icon}</span>}
             {label && <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${cls}`}>{label}</span>}
           </ChallengeLink>
@@ -168,7 +170,7 @@ function VideoFrame({ src, poster, captions, autoplay, loop, still, title }) {
             key={src}
             ref={vid}
             src={src}
-            poster={poster || undefined}
+            poster={poster ? resized(poster, 960) : undefined}
             muted={muted}
             loop={loop}
             playsInline
@@ -181,7 +183,7 @@ function VideoFrame({ src, poster, captions, autoplay, loop, still, title }) {
             {captions && <track kind="captions" src={captions} srcLang="en" label="English" default />}
           </video>
         ) : poster ? (
-          <img src={poster} alt={title} decoding="async" className={`h-full w-full object-cover ${still ? '' : 'c53-kenburns'}`} />
+          <SmartImg width={960} loading="eager" src={poster} alt={title} className={`h-full w-full object-cover ${still ? '' : 'c53-kenburns'}`} />
         ) : (
           <div className="grid h-full place-items-center bg-gradient-to-br from-brand-blue via-brand-violet to-brand-pink" aria-hidden="true"><Trophy className="h-32 w-32" /></div>
         )}

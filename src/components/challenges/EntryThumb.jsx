@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { resized } from '@/lib/img';
 
 // A small square thumbnail for an entry, from the entry's own media.
 //
@@ -57,6 +58,19 @@ export default function EntryThumb({ entry, className = '' }) {
   const src = sourceFor(entry);
   const [vimeoImage, setVimeoImage] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [small, setSmall] = useState(true); // try the lighter copy first
+  // Video previews (first frame) are only fetched once the card is near the
+  // screen, so a page of entries does not start downloading every video.
+  const holder = useRef(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!src.video || near) return undefined;
+    const el = holder.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return undefined; }
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setNear(true); io.disconnect(); } }, { rootMargin: '300px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [src.video, near]);
 
   useEffect(() => {
     let active = true;
@@ -68,12 +82,14 @@ export default function EntryThumb({ entry, className = '' }) {
 
   const image = src.image || vimeoImage;
   if (image && !failed) {
-    return <img src={image} alt="" className={className} loading="lazy" onError={() => setFailed(true)} />;
+    return <img src={small ? resized(image, 480) : image} alt="" className={className} loading="lazy" decoding="async" onError={() => (small ? setSmall(false) : setFailed(true))} />;
   }
   // A Vimeo video Vimeo would not describe (private, or not found), or an
   // uploaded file: show the video's first frame.
   if (src.video && !(src.vimeo && vimeoImage === null)) {
-    return <video src={`${src.video}#t=0.5`} className={className} muted playsInline preload="metadata" aria-hidden="true" />;
+    return near
+      ? <video src={`${src.video}#t=0.5`} className={className} muted playsInline preload="metadata" aria-hidden="true" />
+      : <div ref={holder} className={`${className} bg-black/20`} aria-hidden="true" />;
   }
   if (src.vimeo && vimeoImage === null) {
     return <div className={`${className} animate-pulse bg-white/10`} aria-hidden="true" />;

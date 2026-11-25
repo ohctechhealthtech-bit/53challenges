@@ -10,6 +10,11 @@ import { STATE_NAMES } from '@/components/challenges/discover/discoverConstants'
 import ReelMedia from './ReelMedia';
 import { toast } from 'sonner';
 
+// After signing in, come back to this exact entry (the vote page opens it).
+const voteReturnPath = (e) => (e?.challenge_id || e?.id)
+  ? `${window.location.pathname.replace(/\/$/, '')}?entry=${encodeURIComponent(e.id)}`
+  : undefined;
+
 /** One full-height reel: the entry's work, its details, and vote / comment / share. */
 export default function ReelItem({
   entry, index, active, muted, voted, count, finished, complianceBlocked,
@@ -27,7 +32,7 @@ export default function ReelItem({
   const canVote = !finished && !complianceBlocked;
 
   const toggleVote = async () => {
-    if (!isAuthenticated && !getSessionToken()) { navigateToLogin(); return; }
+    if (!isAuthenticated && !getSessionToken()) { navigateToLogin(voteReturnPath(entry)); return; }
     if (busy) return;
     setBusy(true);
     try {
@@ -52,7 +57,7 @@ export default function ReelItem({
       } else if (/signed in|sign in|unauthor/i.test(res?.error || '')) {
         clearChallengeApiSession?.();
         toast.error('Your sign-in has expired. Taking you to the login page…');
-        setTimeout(navigateToLogin, 1500);
+        setTimeout(() => navigateToLogin(voteReturnPath(entry)), 1500);
       } else {
         toast.error(res?.error || 'Vote could not be registered.');
       }
@@ -142,7 +147,7 @@ export default function ReelItem({
           <span className="grid h-12 w-12 place-items-center rounded-full bg-white/20 backdrop-blur"><Share2 className="h-6 w-6" /></span>
           <span className="text-xs font-bold">Share</span>
         </SideButton>
-        <SideButton label="Open full view" onClick={() => onOpen?.(index)}>
+        <SideButton label="View entry" onClick={() => onOpen?.(index)}>
           <span className="grid h-10 w-10 place-items-center rounded-full bg-white/20 backdrop-blur"><Maximize2 className="h-5 w-5" /></span>
         </SideButton>
       </div>

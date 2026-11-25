@@ -73,7 +73,28 @@ export default function SubmitEntry() {
   const [phase, setPhase] = useState('form');
   const [linkInput, setLinkInput] = useState('');
   const [submittedTitle, setSubmittedTitle] = useState('');
-  const [formData, setFormData] = useState(EMPTY_FORM);
+  // Draft: the written parts of an entry are kept in this browser while you
+  // work (and across a sign-in), and cleared once the entry is submitted.
+  // Files cannot be kept this way, so they are added again if needed.
+  const draftKey = `c53-entry-draft:${id}`;
+  const [formData, setFormData] = useState(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(`c53-entry-draft:${id}`) || 'null');
+      if (d && typeof d === 'object') {
+        return { ...EMPTY_FORM, title: String(d.title || ''), description: String(d.description || ''), textContent: String(d.textContent || ''), externalLinks: Array.isArray(d.externalLinks) ? d.externalLinks.filter((l) => l && typeof l.url === 'string').slice(0, 10) : [] };
+      }
+    } catch { /* no draft */ }
+    return EMPTY_FORM;
+  });
+  const [draftRestored] = useState(() => { try { return !!localStorage.getItem(`c53-entry-draft:${id}`); } catch { return false; } });
+  useEffect(() => {
+    const { title, description, textContent, externalLinks } = formData;
+    const empty = !title && !description && !textContent && !externalLinks.length;
+    try {
+      if (empty) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify({ title, description, textContent, externalLinks: externalLinks.map((l) => ({ url: l.url, id: l.id })), at: Date.now() }));
+    } catch { /* storage full or off */ }
+  }, [formData.title, formData.description, formData.textContent, formData.externalLinks, draftKey]);
   const [divisions] = useState(getDivisions());
   const [pendingPayload, setPendingPayload] = useState(null);
   // A payment already taken whose entry is not recorded yet. While set, the
@@ -463,6 +484,7 @@ export default function SubmitEntry() {
       sendLifecycle('entry_confirmed', payload.creator_email, payload.creator_name, { title: payload.title, challenge: challenge.title || challenge.theme }).catch(() => {});
       setSubmittedTitle(payload.title);
       setPhase('success');
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
       celebrate();
     } catch (e) {
       // An expired / missing sign-in is the common cause here: say so plainly
@@ -502,6 +524,7 @@ export default function SubmitEntry() {
       setPaidIntentId('');
       setSubmittedTitle(pendingPayload.title);
       setPhase('success');
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
       celebrate();
     } catch (e) {
       const data = e?.response?.data ?? e?.data;
@@ -573,6 +596,7 @@ export default function SubmitEntry() {
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">Your submission will be reviewed before appearing publicly. We'll email you when it's live.</p>
         <div className="mt-8 flex justify-center gap-3">
           <Link to={`/challenges/${challenge.id}`} className="rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">View challenge</Link>
+          <Link to="/my-entries" className="rounded-full border border-border bg-card px-6 py-3 text-sm font-semibold">Track my entry</Link>
           <Link to="/challenges" className="rounded-full border border-border bg-card px-6 py-3 text-sm font-semibold">Browse more</Link>
         </div>
         <div className="mx-auto mt-8 flex max-w-sm justify-center">
@@ -636,6 +660,11 @@ export default function SubmitEntry() {
           )}
 
           {/* Step 1: Participant Info */}
+          {draftRestored && step <= 3 && (
+            <p className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300" role="status">
+              Welcome back: we kept your draft title, description and links. Please add any photos or videos again.
+            </p>
+          )}
           {step === 1 && (
             <div className="space-y-4">
               <div>

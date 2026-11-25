@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import Navbar from './Navbar';
@@ -25,7 +26,9 @@ export default function Layout({ children }) {
       <main id="main-content" tabIndex={-1} className="flex-1">
         <AnimatePresence mode="wait">
           <PageTransition key={location.pathname}>
-            {children ?? <Outlet />}
+            <Suspense fallback={<div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Loading"><div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-violet/20 border-t-brand-violet" /></div>}>
+              {children ?? <Outlet />}
+            </Suspense>
           </PageTransition>
         </AnimatePresence>
       </main>

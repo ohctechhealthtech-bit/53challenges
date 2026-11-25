@@ -8,6 +8,7 @@ import { HeroFlare, SouthernCross } from '@/components/animations/ambient';
 import { Magnetic } from '@/components/animations/interactive';
 import { challengeApi } from '@/lib/challengeApi';
 import { useCategories } from '@/hooks/useCategories';
+import SmartImg from '@/components/SmartImg';
 import {
   normalizeCategory,
   isPublicChallenge,
@@ -165,7 +166,7 @@ export default function ActiveChallengeBanner() {
     >
       <div className="absolute inset-0" style={{ backgroundColor: cat.color }}>
         {challenge.cover_image && (
-          <img src={challenge.cover_image} alt="" className="h-full w-full object-cover opacity-70" />
+          <SmartImg width={1280} loading="eager" src={challenge.cover_image} alt="" className="h-full w-full object-cover opacity-70" />
         )}
       </div>
       <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/30 to-background" />

@@ -223,14 +223,16 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const navigateToLogin = () => {
+  const navigateToLogin = (returnPath) => {
     // Send unauthenticated users to the in-app custom login page (with a
-    // returnTo so they land back where they started). No-op when already on
+    // returnTo so they land back where they started — or at `returnPath`,
+    // e.g. the exact entry they wanted to vote for). No-op when already on
     // an auth route to avoid a redirect loop.
     const p = window.location.pathname;
     const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password'];
     if (authRoutes.includes(p)) return;
-    window.location.href = `/login?returnTo=${encodeURIComponent(window.location.href)}`;
+    const target = typeof returnPath === 'string' && returnPath.startsWith('/') ? returnPath : window.location.href;
+    window.location.href = `/login?returnTo=${encodeURIComponent(target)}`;
   };
 
   return (

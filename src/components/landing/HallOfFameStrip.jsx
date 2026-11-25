@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useChampions } from '@/hooks/useChampions';
 import { ArrowRight, Trophy } from 'lucide-react';
 import ChampionCard from '@/components/halloffame/ChampionCard';
 import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
@@ -8,8 +10,21 @@ import { Wave } from '@/components/landing/PlayDecor';
  * Hall of Fame preview: verified champions only (the same records as the
  * Hall of Fame page). Before the first champion is inducted it says so.
  */
-export default function HallOfFameStrip({ winners, loading }) {
-  if (loading) return null;
+export default function HallOfFameStrip() {
+  // Champion records take several requests, so they load only when this
+  // section is about to scroll into view. A fixed-height placeholder holds
+  // its place until then, so nothing jumps.
+  const probe = useRef(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = probe.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setNear(true); return undefined; }
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setNear(true); io.disconnect(); } }, { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const { winners, loading } = useChampions(near);
+  if (!near || loading) return <div ref={probe} className="h-[420px] bg-brand-cloud" aria-hidden="true" />;
   const top = winners.slice(0, 3);
   return (
     <>

@@ -11,6 +11,7 @@ import ViralCard from '@/components/viral/ViralCard';
 import { FadeUp, Stagger, StaggerItem, WordFade } from '@/components/animations/entrance';
 import { DrawCheck, Magnetic } from '@/components/animations/interactive';
 import { HeroFlare } from '@/components/animations/ambient';
+import SmartImg from '@/components/SmartImg';
 
 const JOURNEY = [
   { icon: Search, label: 'Discover' },
@@ -66,7 +67,7 @@ export default function ViralChallenge() {
         const v = await viralApi.get({ slug });
         let live = null;
         if (v.upstream_challenge_id) {
-          const { challenges } = await challengeApi.listChallenges({ limit: 200 }).catch(() => ({ challenges: [] }));
+          const { challenges } = await challengeApi.listChallenges({ status: 'active', limit: 200 }).catch(() => ({ challenges: [] }));
           live = (challenges || []).find((c) => c.id === v.upstream_challenge_id) || null;
         }
         if (!alive) return;
@@ -122,7 +123,7 @@ export default function ViralChallenge() {
       {/* 1-3. Hero, title, hook, join */}
       <header className="relative isolate overflow-hidden bg-slate-950 text-white">
         {c.images?.hero
-          ? <img src={c.images.hero} alt={c.image_alt || ''} width="1920" height="1080" loading="eager" decoding="async" className="absolute inset-0 -z-10 h-full w-full object-cover" />
+          ? <SmartImg src={c.images.hero} alt={c.image_alt || ''} width="1920" height="1080" loading="eager" decoding="async" className="absolute inset-0 -z-10 h-full w-full object-cover" />
           : <div className="absolute inset-0 -z-10 bg-gradient-to-br from-orange-500 via-pink-600 to-purple-700" aria-hidden="true" />}
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-black/80 via-black/50 to-black/10" aria-hidden="true" />
         <HeroFlare colors={['#F97316', '#8B5CF6']} />
@@ -164,7 +165,7 @@ export default function ViralChallenge() {
               <StaggerItem as="li" key={i} className="overflow-hidden rounded-2xl border border-border bg-card">
                 <div className="relative aspect-square bg-muted">
                   {s.image_url
-                    ? <img src={s.image_url} alt={`Step ${i + 1}: ${s.text}`} loading="lazy" className="h-full w-full object-cover" />
+                    ? <SmartImg width={480} src={s.image_url} alt={`Step ${i + 1}: ${s.text}`} loading="lazy" className="h-full w-full object-cover" />
                     : <div className="grid h-full place-items-center bg-gradient-to-br from-primary/30 to-purple-500/30 font-heading text-6xl font-extrabold text-white/80" aria-hidden="true">{i + 1}</div>}
                   <span className="absolute left-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-primary text-sm font-extrabold text-primary-foreground">{i + 1}</span>
                 </div>

@@ -45,7 +45,7 @@ export function useViralChallenges() {
       try {
         const [list, { challenges }] = await Promise.all([
           viralApi.list(),
-          challengeApi.listChallenges({ limit: 200 }).catch(() => ({ challenges: [] })),
+          challengeApi.listChallenges({ status: 'active', limit: 200 }).catch(() => ({ challenges: [] })),
         ]);
         const byId = new Map((challenges || []).map((c) => [c.id, c]));
         const items = list.map((v) => withLive(v, byId.get(v.upstream_challenge_id)));

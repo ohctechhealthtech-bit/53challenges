@@ -293,6 +293,11 @@ export default function ChallengeFormDialog({
             <Text id="end_date" label="Submission deadline" type="datetime-local" required value={values.end_date} disabled={readOnly} onChange={set} />
             <Text id="voting_end_date" label="Voting closes" type="datetime-local" value={values.voting_end_date} disabled={readOnly} onChange={set} />
           </div>
+          <p className="-mt-1 text-xs text-muted-foreground">
+            Times are in your own timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}); visitors see them converted to theirs, with the zone shown.
+            Entries open at the start time and close at the submission deadline. Voting then runs until "Voting closes", after which the challenge shows as finished and results can be published.
+            While the status is Draft the page stays private{editing && challenge?.id ? <>: <a href={`/challenges/${challenge.id}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">preview the public page ↗</a></> : '.'}
+          </p>
 
           <Wrap id="cover_image" label="Cover image">
             <CoverImagePicker value={values.cover_image} disabled={readOnly} onChange={(v) => set('cover_image', v)} />

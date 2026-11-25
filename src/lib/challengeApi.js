@@ -149,6 +149,14 @@ export const challengeApi = {
     const data = await call({ action: 'categories', include_inactive: includeInactive });
     return data.categories || [];
   },
+  // Admins only: a challenge that is not public yet (e.g. a draft), for
+  // previewing its page before publishing. The server checks the admin role.
+  async getChallengePreview(id) {
+    const { adminChallengeApi } = await import('@/lib/adminChallengeApi');
+    const d = await adminChallengeApi.getChallenge({ id });
+    const ch = normChallenge(d?.challenge || d);
+    return ch ? { ...ch, is_preview: true } : null;
+  },
   async getChallenge(id) {
     // Native challenges first — they are this app's source of truth.
     try {
@@ -298,9 +306,12 @@ export const challengeApi = {
     return res;
   },
   // Most recent entries across ALL challenges (from the external API).
-  async latestEntries(limit = 24) {
-    const res = await base44.functions.invoke('latestEntries', { limit });
-    return res.data;
+  // Cached briefly and shared: the home page asks from two sections.
+  async latestEntries(limit = 40) {
+    return cachedCall(`latest:${limit}`, READ_TTL_MS, async () => {
+      const res = await base44.functions.invoke('latestEntries', { limit });
+      return res.data;
+    });
   },
   async checkEmail(challenge_id, email) {
     return call({ action: 'check_email', challenge_id, email });

@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Mail, Lock, Loader2, ArrowRight, Sparkles } from "lucide-react";
 import Logo from "@/components/Logo";
-import { safeReturnTo } from "@/lib/authReturnTo";
+import { safeReturnTo, rememberReturnTo, resumeReturnTo } from "@/lib/authReturnTo";
 import { challengeApi } from "@/lib/challengeApi";
 import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { useAuth } from "@/lib/AuthContext";
@@ -19,6 +19,8 @@ export default function Login() {
   // Post-login destination (same-origin paths only). Preserved from the
   // boilerplate so deep links can resume after login.
   const returnTo = safeReturnTo();
+  // Keep the destination through a verify-email detour.
+  useEffect(() => { rememberReturnTo(); }, []);
 
 
   const finishLogin = (res) => {
@@ -35,7 +37,8 @@ export default function Login() {
       // Hard redirect so the AuthProvider re-initializes and picks up the
       // new Challenge-API session from storage. Default to the user's
       // dashboard; fall back to an explicit deep link when one was requested.
-      window.location.href = returnTo !== "/" ? returnTo : "/my-dashboard";
+      const dest = resumeReturnTo();
+      window.location.href = dest !== "/" ? dest : "/my-dashboard";
     } else {
       setError(res?.error || "Invalid email or password");
     }

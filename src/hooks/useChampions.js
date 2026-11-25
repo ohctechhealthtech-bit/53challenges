@@ -30,14 +30,15 @@ export async function loadChampions() {
   });
 }
 
-export function useChampions() {
+export function useChampions(enabled = true) {
   const [state, setState] = useState({ winners: [], loading: true });
   useEffect(() => {
+    if (!enabled) return undefined;
     let alive = true;
     loadChampions()
       .then((winners) => alive && setState({ winners, loading: false }))
       .catch(() => alive && setState({ winners: [], loading: false }));
     return () => { alive = false; };
-  }, []);
+  }, [enabled]);
   return state;
 }

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
@@ -8,13 +8,15 @@ import { UserPlus, Mail, Lock, Loader2, CalendarDays } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import AuthLayout from "@/components/AuthLayout";
 import { toast } from "@/components/ui/use-toast";
-import { safeReturnTo } from "@/lib/authReturnTo";
+import { safeReturnTo, rememberReturnTo, resumeReturnTo } from "@/lib/authReturnTo";
 import { canSelfRegister } from "@/lib/ageGate";
 import { challengeApi } from "@/lib/challengeApi";
 import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { useAuth } from "@/lib/AuthContext";
 
 export default function Register() {
+  // Keep the destination through the email-verification step.
+  useEffect(() => { rememberReturnTo(); }, []);
   const { setChallengeApiSession } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -90,7 +92,8 @@ export default function Register() {
         });
       } catch {}
       // Hard redirect so AuthProvider re-reads the new session from storage.
-      window.location.href = safeReturnTo() !== "/" ? safeReturnTo() : "/my-dashboard";
+      const dest = resumeReturnTo();
+      window.location.href = dest !== "/" ? dest : "/my-dashboard";
     } catch (err) {
       setError(err.message || "Invalid verification code");
     } finally {

@@ -8,6 +8,11 @@ import { divisionBySlug } from '@/lib/challenges-data';
 import WrittenEntryCard from './WrittenEntryCard';
 import EntryWorkMedia, { workKind } from './EntryWorkMedia';
 
+// After signing in, come back to this exact entry (the vote page opens it).
+const voteReturnPath = (e) => (e?.challenge_id || e?.id)
+  ? `${window.location.pathname.replace(/\/$/, '')}?entry=${encodeURIComponent(e.id)}`
+  : undefined;
+
 export default function EntryLightbox({ participants, p, c, onClose, onNavigate, finished, votedEntryIds, onVoted, voteCounts }) {
   const { isAuthenticated, user, navigateToLogin } = useAuth();
   const participant = participants[p];
@@ -44,7 +49,7 @@ export default function EntryLightbox({ participants, p, c, onClose, onNavigate,
   const totalContent = participant.items.length;
 
   const onVoteClick = async () => {
-    if (!isAuthenticated) { navigateToLogin(); return; }
+    if (!isAuthenticated) { navigateToLogin(voteReturnPath(entry)); return; }
     setBusy(true);
     try {
       const res = await challengeApi.castVoteLocal({

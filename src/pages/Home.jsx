@@ -14,7 +14,6 @@ import ViralSection from '@/components/viral/ViralSection';
 import StatePartnerSection from '@/components/home/StatePartnerSection';
 import { FadeUp } from '@/components/animations/entrance';
 import { useHomeChallenges } from '@/components/landing/useHomeData';
-import { useChampions } from '@/hooks/useChampions';
 import { useHomepageSettings } from '@/lib/homepageSettings';
 
 
@@ -27,7 +26,6 @@ import { useHomepageSettings } from '@/lib/homepageSettings';
 export default function Home() {
   const settings = useHomepageSettings();
   const { challenges, loading } = useHomeChallenges();
-  const { winners, loading: winnersLoading } = useChampions();
 
   const SECTIONS = {
     featured: () => <FeaturedChallenges challenges={challenges} loading={loading} />,
@@ -35,7 +33,7 @@ export default function Home() {
     categories: () => <CategoryCards />,
     reactions: () => <RealReactions challenges={challenges} />,
     rewards: () => <RewardsSection challenges={challenges} />,
-    fame: () => <HallOfFameStrip winners={winners} loading={winnersLoading} />,
+    fame: () => <HallOfFameStrip />,
     how: () => <HowItWorks />,
     host: () => <HostSponsorBand />,
     adventure: () => <ChooseAdventure />,

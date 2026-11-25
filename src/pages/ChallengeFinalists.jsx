@@ -15,6 +15,7 @@ import { getPathwayForChallenge, getSeriesStandings, getPromotionsTo, getPromote
 import PathwayStandings from '@/components/pathways/PathwayStandings';
 import ShareToEarn from '@/components/challenges/ShareToEarn';
 import { Trophy as TrophyIcon, BadgeCheck, Users as UsersIcon, ScrollText } from 'lucide-react';
+import { formatDateTime } from '@/lib/viralFormat';
 
 export default function ChallengeFinalists() {
   const { id } = useParams();
@@ -236,6 +237,14 @@ export default function ChallengeFinalists() {
         <h1 className="text-3xl font-extrabold tracking-tight text-stone-900 sm:text-4xl">Discover <span className="text-orange-500">&amp;</span> Vote</h1>
         <p className="mt-2 text-base text-stone-600 sm:text-lg">Browse creators and support your favorites</p>
         <h2 className="mt-5 font-heading text-xl font-bold text-stone-800 sm:text-2xl">{title}</h2>
+        {/* The voting rules, before anyone votes (UX audit). */}
+        {!complianceBlocked && (
+          <p className="mx-auto mt-3 max-w-xl rounded-xl bg-white px-4 py-2.5 text-sm text-stone-700 shadow-sm ring-1 ring-stone-200">
+            {phase === 'vote' || phase === 'submit'
+              ? <>How voting works: <strong>one vote per entry</strong>, you can vote for as many entries as you like, and you can take a vote back while voting is open.{challenge.voting_ends_at ? <> Voting closes <strong>{formatDateTime(challenge.voting_ends_at)}</strong>.</> : null} You'll see "Vote recorded" when it counts.</>
+              : phase === 'closed' ? <>Voting has closed. Final results are shown below.</> : <>Voting hasn't opened yet.</>}
+          </p>
+        )}
         {complianceBlocked && (
           <div className="mt-5 inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-800">
             <AlertTriangle className="h-4 w-4" /> Entries &amp; voting paused pending compliance review

@@ -88,10 +88,22 @@ public class LatestEntriesController {
     this.hidden = hidden;
   }
 
+  private static final long CACHE_MS = 30_000;
+
+  private record Cached(long at, Map<String, Object> body) {}
+
+  private final java.util.concurrent.ConcurrentHashMap<Integer, Cached> recentCache = new java.util.concurrent.ConcurrentHashMap<>();
+
   @PostMapping("/api/apps/{appId}/functions/latestEntries")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
     int limit = Math.min(parseLimit(request.get("limit")), MAX_LIMIT);
+    // Building this walks every challenge's entries upstream (~2 s). The
+    // result is public and changes slowly, so it is reused for 30 seconds.
+    Cached hit = recentCache.get(limit);
+    if (hit != null && System.currentTimeMillis() - hit.at() < CACHE_MS) {
+      return ResponseEntity.ok(hit.body());
+    }
 
     try {
       // Seeded challenges are dropped before their entries are fetched, which
@@ -187,10 +199,12 @@ public class LatestEntriesController {
         finalists.add(out);
       }
 
-      return ResponseEntity.ok(Map.of(
+      Map<String, Object> result = Map.of(
           "entries", recent,
           "finalists", finalists,
-          "count", recent.size()));
+          "count", recent.size());
+      recentCache.put(limit, new Cached(System.currentTimeMillis(), result));
+      return ResponseEntity.ok(result);
     } catch (Exception e) {
       log.error("latestEntries failed", e);
       return ApiErrors.internal(e);

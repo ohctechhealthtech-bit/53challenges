@@ -3,6 +3,7 @@ import { Clock, Timer, Users, Video, ArrowRight } from 'lucide-react';
 import ShareButton from '@/components/viral/ShareButton';
 import { badgesFor } from '@/components/viral/useViralChallenges';
 import { formatDate } from '@/lib/viralFormat';
+import SmartImg from '@/components/SmartImg';
 
 const GRADIENTS = [
   'from-orange-500 via-pink-500 to-purple-600',
@@ -22,7 +23,8 @@ export default function ViralCard({ item, all, index = 0, light = false }) {
     <article className={`card-lift group flex h-full flex-col overflow-hidden rounded-3xl ${light ? 'bg-white text-brand-indigo shadow-[0_20px_50px_-25px_rgba(23,32,68,0.6)]' : 'border border-border bg-card shadow-sm'}`}>
       <Link to={to} className="relative block aspect-[4/3] overflow-hidden" aria-label={item.title}>
         {c.images?.card ? (
-          <img
+          <SmartImg
+            width={400}
             src={c.images.card}
             alt={c.image_alt || ''}
             width="1200"

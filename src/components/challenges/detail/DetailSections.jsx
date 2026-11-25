@@ -8,6 +8,7 @@ import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
 import { Ribbon, Star, Trophy } from '@/components/landing/PlayDecor';
 import { Card as ChallengeCard } from '@/components/landing/FeaturedChallenges';
 import { formatDate } from '@/lib/viralFormat';
+import SmartImg from '@/components/SmartImg';
 
 /* ------------------------------------------------------------------ */
 
@@ -52,7 +53,7 @@ export function PlaySteps({ steps }) {
             <StaggerItem as="li" key={i} className="overflow-hidden rounded-3xl bg-white shadow-[0_16px_40px_-26px_rgba(23,32,68,0.55)] ring-1 ring-brand-indigo/5">
               {s.image_url ? (
                 <div className="relative aspect-[4/3]">
-                  <img src={s.image_url} alt={`Step ${i + 1}: ${s.title || s.text}`} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <SmartImg width={480} src={s.image_url} alt={`Step ${i + 1}: ${s.title || s.text}`} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                   <span className={`absolute left-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br ${STEP_COLORS[i % 5]} font-heading font-black text-white shadow`}>{i + 1}</span>
                 </div>
               ) : (
@@ -86,7 +87,7 @@ export function PrizeSection({ prize, prizeNote, prizeImage, awards, sponsor }) 
       <Ribbon className="c53-bob pointer-events-none absolute bottom-6 right-[28%] h-6 w-20" color="#FF4F81" style={{ '--r': '8deg' }} />
       <SectionTitle sub="Winners are decided under this challenge's rules. Not every entry wins a prize."><span id="prize-heading" className="gradient-text-live">Play. Compete. Celebrate!</span></SectionTitle>
       <div className={`mt-6 grid gap-5 ${prizeImage ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : ''}`}>
-        {prizeImage && <img src={prizeImage} alt="The prize" loading="lazy" className="w-full rounded-3xl object-cover shadow-lg" />}
+        {prizeImage && <SmartImg width={640} src={prizeImage} alt="The prize" loading="lazy" className="w-full rounded-3xl object-cover shadow-lg" />}
         <div className="space-y-4">
           {hasPrize && (
             <div className="card-lift rounded-3xl bg-white p-5 shadow-[0_18px_40px_-24px_rgba(255,159,67,0.7)]">
@@ -159,13 +160,19 @@ export function EntriesSection({ challengeId, entries, phase, canVote }) {
         <Stagger className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {shown.map((e) => (
             <StaggerItem key={e.id}>
-              <ChallengeLink challengeId={challengeId} path={`/vote?entry=${e.id}`} className="card-lift group block overflow-hidden rounded-2xl bg-white shadow-[0_12px_30px_-22px_rgba(23,32,68,0.55)] ring-1 ring-brand-indigo/5">
-                <div className="aspect-[4/5] overflow-hidden bg-brand-cloud"><EntryThumb entry={e} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /></div>
-                <div className="flex items-center justify-between gap-2 p-3">
-                  <span className="min-w-0"><span className="block truncate text-sm font-extrabold text-brand-indigo">{e.title || 'Entry'}</span><span className="block truncate text-xs text-brand-indigo/55">{e.creator_name}</span></span>
-                  {canVote && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-pink/10 px-2 py-1 text-xs font-bold text-brand-pink"><Heart className="h-3.5 w-3.5" /> {Number(e.vote_count) || 0}</span>}
+              <div className="card-lift group flex h-full flex-col overflow-hidden rounded-2xl bg-white shadow-[0_12px_30px_-22px_rgba(23,32,68,0.55)] ring-1 ring-brand-indigo/5">
+                <ChallengeLink challengeId={challengeId} path={`/vote?entry=${e.id}`} className="block aspect-[4/5] overflow-hidden bg-brand-cloud" tabIndex={-1} aria-hidden="true">
+                  <EntryThumb entry={e} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                </ChallengeLink>
+                <div className="flex flex-1 flex-col p-3">
+                  <p className="truncate text-sm font-extrabold text-brand-indigo">{e.title || 'Untitled entry'}</p>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-brand-indigo/60">{e.description || [e.creator_name && `By ${e.creator_name}`, e.state].filter(Boolean).join(' · ') || 'A community entry'}</p>
+                  <div className="mt-auto flex items-center justify-between gap-2 pt-3">
+                    <ChallengeLink challengeId={challengeId} path={`/vote?entry=${e.id}`} className="inline-flex items-center gap-1 rounded-full bg-brand-indigo px-3 py-1.5 text-xs font-extrabold text-white" aria-label={`View entry: ${e.title || 'untitled entry'}`}>View entry</ChallengeLink>
+                    {canVote && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-pink/10 px-2 py-1 text-xs font-bold text-brand-pink"><Heart className="h-3.5 w-3.5" /> {Number(e.vote_count) || 0}</span>}
+                  </div>
                 </div>
-              </ChallengeLink>
+              </div>
             </StaggerItem>
           ))}
         </Stagger>

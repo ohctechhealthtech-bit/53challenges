@@ -12,6 +12,7 @@ import useIsHost from '@/hooks/useIsHost';
 import RoleSwitcher from '@/components/layout/RoleSwitcher';
 import ApprovalBell from '@/components/layout/ApprovalBell';
 import { mainSiteUrl } from '@/lib/subdomainValidation';
+import { loginHref } from '@/lib/authReturnTo';
 
 // Public primary navigation — the only items visible to everyone.
 const PUBLIC_NAV = [
@@ -263,7 +264,7 @@ export default function Navbar() {
               </AnimatePresence>
             </div>
           ) : (
-            <Link to="/login" className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+            <Link to={loginHref(location.pathname + location.search)} className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
               <LogIn className="h-4 w-4" /> Sign in
             </Link>
           )}
@@ -364,7 +365,7 @@ export default function Navbar() {
                 </>
               ) : (
                 <motion.div custom={mobileItems.length} initial="hidden" animate="visible" variants={mobileItemVariants}>
-                  <Link to="/login" onClick={() => setOpen(false)} className="mt-2 flex items-center justify-center gap-2 rounded-xl border border-border bg-white/5 px-5 py-3 text-center text-sm font-bold text-foreground"><LogIn className="h-4 w-4" /> Sign in</Link>
+                  <Link to={loginHref(location.pathname + location.search)} onClick={() => setOpen(false)} className="mt-2 flex items-center justify-center gap-2 rounded-xl border border-border bg-white/5 px-5 py-3 text-center text-sm font-bold text-foreground"><LogIn className="h-4 w-4" /> Sign in</Link>
                 </motion.div>
               )}
               <motion.div custom={mobileItems.length + 1} initial="hidden" animate="visible" variants={mobileItemVariants}>

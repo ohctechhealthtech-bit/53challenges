@@ -11,7 +11,7 @@ import { fetchChallengeDomainMap, challengeTarget } from '@/lib/challengeDomains
 import { introContentFor } from '@/lib/challengeIntroContent';
 import { challengeMediaApi } from '@/lib/challengeMediaApi';
 import { viralApi } from '@/lib/viralApi';
-import { formatDate } from '@/lib/viralFormat';
+import { formatDate, formatDateTime } from '@/lib/viralFormat';
 import { ENTRY_TYPE_OPTIONS } from '@/components/challenges/entryTypes';
 import ChallengeLink from '@/components/challenges/ChallengeLink';
 import ShareButton from '@/components/viral/ShareButton';
@@ -103,6 +103,11 @@ export default function ChallengeIntro({ challengeId }) {
           try { ch = await base44.entities.Challenge.get(id); } catch { /* not found locally either */ }
           if (cancelled) return;
         }
+        // Not public (e.g. a draft): admins can still preview the page.
+        if (!ch && isAdmin) {
+          try { ch = await challengeApi.getChallengePreview(id); } catch { /* not found */ }
+          if (cancelled) return;
+        }
         setChallenge(ch);
         setEntries(ents || []);
         setVoteCounts(votes?.counts || {});
@@ -121,7 +126,7 @@ export default function ChallengeIntro({ challengeId }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, isAdmin]);
 
   // "Already entered" for the signed-in account (the server answers for that account only).
   useEffect(() => {
@@ -253,11 +258,18 @@ export default function ChallengeIntro({ challengeId }) {
     return action.to ? <Link to={action.to} className={cls}>{inner}</Link> : <ChallengeLink challengeId={challenge.id} path={action.path} className={cls}>{inner}</ChallengeLink>;
   };
   const demoAvailable = d.items.some((x) => x.label === 'How to Play');
+  // The phase in one sentence, with the exact time and timezone.
+  const phaseLine = blocked ? 'Not open for entries or votes yet.'
+    : d.phase === 'submit' ? `Entries open · close ${formatDateTime(challenge.submission_ends_at)}.${d.hasVoting ? ' Voting opens after entries close.' : ''}`
+      : d.phase === 'vote' ? `Voting open · closes ${formatDateTime(challenge.voting_ends_at)}. Entries are closed.`
+        : d.phase === 'upcoming' ? `Opens ${formatDateTime(challenge.starts_at)}.`
+          : 'This challenge has finished.';
+  const sampleEntry = entries.find((e) => !['rejected', 'pending', 'blocked'].includes(String(e.moderation_state || e.status || '').toLowerCase()));
 
   const facts = [
     { label: 'Prize', value: d.prize || media.prize_note || 'See the rules', icon: Gift },
     { label: 'Who can enter', value: d.eligibility, icon: Users },
-    { label: d.phase === 'vote' ? 'Voting closes' : d.phase === 'upcoming' ? 'Opens' : 'Deadline', value: d.deadline ? formatDate(d.deadline) : 'To be announced', icon: CalendarClock },
+    { label: d.phase === 'vote' ? 'Voting closes' : d.phase === 'upcoming' ? 'Opens' : 'Deadline', value: d.deadline ? formatDateTime(d.deadline) : 'To be announced', icon: CalendarClock },
     { label: 'Entry fee', value: d.fee ? `A$${d.fee}` : 'Free', icon: Ticket },
     { label: 'Submit', value: d.types.length ? d.types.join(', ') : 'See the rules', icon: Upload },
     ...(d.duration ? [{ label: 'Duration', value: d.duration, icon: Clock }] : []),
@@ -270,12 +282,13 @@ export default function ChallengeIntro({ challengeId }) {
         <div aria-hidden="true" className="c53-mesh absolute inset-0 -z-20" />
         <AnimatedBackground effect="SoftAurora" colors={['#743DE0', '#FF4F81']} tone="light" />
         <div className="container-wide relative z-10 grid items-start gap-8 py-6 sm:py-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-10">
-          <div className="order-1">
+          {/* Phones: phase, deadline and action first, then the media (UX audit). */}
+          <div className="order-2 lg:order-1">
             {d.items.length > 0
               ? <MediaPlayer items={d.items} status={status} selectRef={selectMedia} />
               : <div className="grid aspect-video place-items-center rounded-[1.75rem] bg-gradient-to-br from-brand-blue via-brand-violet to-brand-pink text-7xl" aria-hidden="true">{d.cat.icon}</div>}
           </div>
-          <div className="order-2 lg:pt-2">
+          <div className="order-1 lg:order-2 lg:pt-2">
             <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-extrabold shadow-sm ring-1 ring-brand-indigo/5" style={{ color: d.cat.color }}>{d.cat.icon} {d.cat.name}</span>
             <h1 id="challenge-title" className="mt-3 font-heading text-3xl font-black leading-tight tracking-tight sm:text-4xl xl:text-5xl">{d.title}</h1>
             {d.blurb && <p className="mt-3 text-lg text-brand-indigo/70">{d.blurb}</p>}
@@ -287,9 +300,9 @@ export default function ChallengeIntro({ challengeId }) {
             {d.deadline && (d.phase === 'submit' || d.phase === 'vote' || d.phase === 'upcoming') && (
               <div className="mt-5 max-w-xs">
                 <FlipCountdown deadline={d.deadline} label={d.phase === 'vote' ? 'Voting closes in' : d.phase === 'upcoming' ? 'Opens in' : 'Entries close in'} />
-                <p className="mt-1 text-xs text-brand-indigo/55">{formatDate(d.deadline)}</p>
               </div>
             )}
+            <p className="mt-3 text-sm font-semibold text-brand-indigo/75">{phaseLine}</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Magnetic className="block w-full sm:inline-block sm:w-auto"><Cta /></Magnetic>
               <ShareButton url={`/challenges/${challenge.id}`} title={d.title} text={d.blurb} label="Share Challenge" className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-sm font-extrabold text-brand-indigo shadow-[0_12px_26px_-16px_rgba(23,32,68,0.5)] ring-1 ring-brand-indigo/10" />
@@ -299,9 +312,31 @@ export default function ChallengeIntro({ challengeId }) {
                 <PlayCircle className="h-5 w-5 transition-transform group-hover:scale-125" /> Watch How to Play
               </button>
             )}
+
+            {/* What a valid entry needs, right under the action. */}
+            <div className="mt-5 rounded-2xl bg-white/85 p-4 text-sm shadow-[0_10px_26px_-18px_rgba(23,32,68,0.5)] ring-1 ring-brand-indigo/5">
+              <p className="font-extrabold">Entry requirements</p>
+              <ul className="mt-2 space-y-1 text-brand-indigo/75">
+                <li><span className="font-semibold text-brand-indigo">Formats:</span> {d.types.length ? d.types.join(', ') : 'see the rules'}{d.vc.max_seconds ? ` · video up to ${d.vc.max_seconds} s` : ''}</li>
+                <li><span className="font-semibold text-brand-indigo">Who:</span> {d.eligibility}</li>
+                <li><span className="font-semibold text-brand-indigo">Visibility:</span> entries appear publicly after a quick review{d.vc.involves_children ? '; entries showing children need a parent or guardian' : ''}.</li>
+              </ul>
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-extrabold">
+                {sampleEntry && <ChallengeLink challengeId={challenge.id} path={`/vote?entry=${sampleEntry.id}`} className="text-brand-pink hover:underline">See an example entry →</ChallengeLink>}
+                <a href="#rules" className="text-brand-blue hover:underline">Read the rules →</a>
+              </div>
+            </div>
           </div>
         </div>
       </section>
+
+      {challenge.is_preview && (
+        <div className="container-wide mt-2">
+          <div className="rounded-2xl bg-brand-violet/10 p-4 text-sm font-semibold text-brand-violet ring-1 ring-brand-violet/30" role="status">
+            Preview — this challenge is not public yet (status: {String(challenge.status || 'draft')}). Visitors cannot see this page until it is published.
+          </div>
+        </div>
+      )}
 
       {blocked && (
         <div className="container-wide mt-2">
