@@ -43,7 +43,7 @@ function chips(c, trendingId) {
   return out;
 }
 
-function Card({ c, trendingId }) {
+export function Card({ c, trendingId }) {
   const { pointerFx } = useMotion();
   const vref = useRef(null);
   const [preview, setPreview] = useState(false);

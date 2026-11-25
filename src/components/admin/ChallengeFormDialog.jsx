@@ -10,6 +10,7 @@ import EntryTypeCards from '@/components/admin/challenges/EntryTypeCards';
 import CoverImagePicker from '@/components/challenges/CoverImagePicker';
 import ChallengeIntroFields from '@/components/challenges/intro/ChallengeIntroFields';
 import HideOnSiteNotice from '@/components/admin/challenges/HideOnSiteNotice';
+import ChallengeMediaEditor from '@/components/admin/challenges/ChallengeMediaEditor';
 import { CONTENT_TYPE_OPTIONS, normalizeContentType } from '@/lib/contentType';
 
 const deepEqual = (a, b) => {
@@ -241,6 +242,7 @@ export default function ChallengeFormDialog({
           </Wrap>
 
           <ChallengeIntroFields value={values.intro} disabled={readOnly} onChange={(v) => set('intro', v)} />
+          {editing && challenge?.id && <ChallengeMediaEditor challengeId={challenge.id} disabled={readOnly} />}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Wrap id="category" label="Category">
