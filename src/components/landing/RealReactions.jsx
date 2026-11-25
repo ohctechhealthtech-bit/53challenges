@@ -6,6 +6,7 @@ import EntryThumb from '@/components/challenges/EntryThumb';
 import ShareButton from '@/components/viral/ShareButton';
 import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
 import CommunityMarquee from '@/components/landing/CommunityMarquee';
+import { Wave } from '@/components/landing/PlayDecor';
 
 const isVideo = (u) => /\.(mp4|mov|m4v|webm)(\?|$)/i.test(String(u || ''));
 
@@ -68,13 +69,18 @@ export default function RealReactions({ challenges = [] }) {
     return () => { alive = false; };
   }, []);
 
-  if (state.loading) return null;
+  // Nothing approved to show: the section is left out entirely.
+  if (state.loading || state.entries.length === 0) return null;
   return (
-    <section className="bg-brand-night py-16 text-white sm:py-20" aria-labelledby="reactions-heading">
+    <>
+    <Wave bg="#F8FAFF" fill="#172044" />
+    <section className="bg-brand-indigo py-14 text-white sm:py-16" aria-labelledby="reactions-heading">
       <div className="container-wide">
         <FadeUp>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-gold">From the community</p>
-          <h2 id="reactions-heading" className="mt-2 font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">Watch real reactions</h2>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-yellow">From the community</p>
+          <h2 id="reactions-heading" className="mt-2 font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">
+            <span className="text-brand-mint">Watch.</span> <span className="text-brand-yellow">Laugh.</span> <span className="text-brand-pink">React.</span> <span className="text-white">Vote.</span>
+          </h2>
         </FadeUp>
         <CommunityMarquee challenges={challenges} />
         {state.entries.length === 0 ? (
@@ -91,5 +97,7 @@ export default function RealReactions({ challenges = [] }) {
         )}
       </div>
     </section>
+    <Wave bg="#172044" fill="#F8FAFF" flip />
+    </>
   );
 }

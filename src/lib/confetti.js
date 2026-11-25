@@ -4,7 +4,7 @@
  * pointer, is hidden from screen readers and removes itself after ~1.8s.
  * Never runs with reduced motion or when an admin has turned animation off.
  */
-const COLORS = ['#087CEB', '#16CDB7', '#FF5277', '#F4C84A', '#FAF7FF'];
+const COLORS = ['#2357D9', '#FFD43B', '#FF9F43', '#FF4F81', '#20D9B5', '#743DE0'];
 
 export function celebrate() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -47,4 +47,22 @@ export function celebrate() {
     if (el < 1800) requestAnimationFrame(tick); else canvas.remove();
   };
   requestAnimationFrame(tick);
+}
+
+/**
+ * A short success confirmation with a tick that draws itself, e.g. after a
+ * recorded vote. Shown to everyone (it is feedback, not decoration);
+ * announced to screen readers through a polite live region.
+ */
+export function successTick(message = 'Done!') {
+  if (typeof document === 'undefined') return;
+  const el = document.createElement('div');
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.className = 'c53-success-toast';
+  el.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#20D9B5"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span>';
+  el.querySelector('span').textContent = message;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('is-leaving'), 2200);
+  setTimeout(() => el.remove(), 2700);
 }

@@ -12,14 +12,14 @@ const GRADIENTS = [
 ];
 
 /** One viral challenge in the discovery grid: large image card with the facts that exist. */
-export default function ViralCard({ item, all, index = 0 }) {
+export default function ViralCard({ item, all, index = 0, light = false }) {
   const c = item.content || {};
   const badges = badgesFor(item, all);
   const to = `/53-seconds/${item.slug}`;
   const canJoin = item.live && item.phase === 'submit';
   const fee = Number(c.entry_fee) || 0;
   return (
-    <article className="card-lift group flex h-full flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
+    <article className={`card-lift group flex h-full flex-col overflow-hidden rounded-3xl ${light ? 'bg-white text-brand-indigo shadow-[0_20px_50px_-25px_rgba(23,32,68,0.6)]' : 'border border-border bg-card shadow-sm'}`}>
       <Link to={to} className="relative block aspect-[4/3] overflow-hidden" aria-label={item.title}>
         {c.images?.card ? (
           <img
@@ -49,33 +49,33 @@ export default function ViralCard({ item, all, index = 0 }) {
         <h3 className="font-heading text-xl font-extrabold leading-snug">
           <Link to={to} className="hover:underline">{item.title}</Link>
         </h3>
-        <p className="mt-1 text-sm font-medium text-primary">{c.hook}</p>
+        <p className={`mt-1 text-sm font-semibold ${light ? 'text-brand-pink' : 'text-primary'}`}>{c.hook}</p>
 
-        <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-muted-foreground">
+        <dl className={`mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-xs ${light ? 'text-brand-indigo/65' : 'text-muted-foreground'}`}>
           {c.participants && <div className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5" aria-hidden="true" /><dt className="sr-only">Participants</dt><dd>{c.participants}</dd></div>}
           {c.prep_time && <div className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" aria-hidden="true" /><dt className="sr-only">Preparation</dt><dd>{c.prep_time} prep</dd></div>}
           <div className="flex items-center gap-1.5"><Video className="h-3.5 w-3.5" aria-hidden="true" /><dt className="sr-only">Video length</dt><dd>Up to {c.max_seconds || 53}s video</dd></div>
-          <div className="flex items-center gap-1.5"><dt className="sr-only">Entry fee</dt><dd className="font-semibold text-foreground">{fee ? `A$${fee} entry` : 'Free entry'}</dd></div>
+          <div className="flex items-center gap-1.5"><dt className="sr-only">Entry fee</dt><dd className={`font-semibold ${light ? 'text-brand-indigo' : 'text-foreground'}`}>{fee ? `A$${fee} entry` : 'Free entry'}</dd></div>
           {item.closes && <div className="col-span-2 flex items-center gap-1.5"><Timer className="h-3.5 w-3.5" aria-hidden="true" /><dt className="sr-only">Closes</dt><dd>{item.phase === 'vote' ? 'Voting closes' : 'Entries close'} {formatDate(item.closes)}</dd></div>}
           {item.entries !== null && <div className="col-span-2"><dt className="sr-only">Entries</dt><dd>{item.entries === 1 ? '1 entry' : `${item.entries} entries`} so far</dd></div>}
           {!item.live && <div className="col-span-2"><dd className="font-semibold text-amber-600">Opening soon</dd></div>}
         </dl>
 
         <div className="mt-auto flex flex-wrap gap-2 pt-5">
-          <Link to={to} className="arrow-nudge inline-flex items-center gap-1.5 rounded-xl border border-border px-4 py-2 text-sm font-bold">
+          <Link to={to} className={`arrow-nudge inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold ${light ? 'bg-brand-cloud ring-1 ring-brand-indigo/10' : 'border border-border'}`}>
             View Challenge <ArrowRight className="h-4 w-4" />
           </Link>
           {canJoin ? (
-            <Link to={`/challenges/${item.upstream_challenge_id}/submit`} className="btn-sweep inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground">
+            <Link to={`/challenges/${item.upstream_challenge_id}/submit`} className={`btn-sweep inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold ${light ? 'bg-gradient-to-r from-brand-pink to-brand-orange text-white' : 'bg-primary text-primary-foreground'}`}>
               Join Challenge
             </Link>
           ) : (
-            <span className="inline-flex cursor-not-allowed items-center rounded-xl bg-muted px-4 py-2 text-sm font-semibold text-muted-foreground" title={item.phase === 'vote' ? 'Entries are closed; voting is open.' : 'Entries are not open yet.'}>
+            <span className={`inline-flex cursor-not-allowed items-center rounded-xl px-4 py-2 text-sm font-semibold ${light ? 'bg-brand-indigo/5 text-brand-indigo/50' : 'bg-muted text-muted-foreground'}`} title={item.phase === 'vote' ? 'Entries are closed; voting is open.' : 'Entries are not open yet.'}>
               {item.phase === 'vote' ? 'Voting open' : 'Join soon'}
             </span>
           )}
-          <Link to={`${to}#how-to-play`} className="inline-flex items-center rounded-xl px-2 py-2 text-sm font-semibold text-primary hover:underline">How to play</Link>
-          <ShareButton url={to} title={item.title} text={c.hook} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground hover:text-foreground" />
+          <Link to={`${to}#how-to-play`} className={`inline-flex items-center rounded-xl px-2 py-2 text-sm font-semibold hover:underline ${light ? 'text-brand-violet' : 'text-primary'}`}>How to play</Link>
+          <ShareButton url={to} title={item.title} text={c.hook} className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold ${light ? 'text-brand-indigo/60 hover:text-brand-indigo' : 'text-muted-foreground hover:text-foreground'}`} label="Share with friends" />
         </div>
       </div>
     </article>

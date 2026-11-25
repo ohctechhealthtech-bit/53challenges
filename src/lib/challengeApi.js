@@ -1,5 +1,5 @@
 import { base44 } from '@/api/base44Client';
-import { celebrate } from '@/lib/confetti';
+import { celebrate, successTick } from '@/lib/confetti';
 import { getComplianceStatuses } from '@/lib/complianceStatusCache';
 import { cachedCall, clearRequestCache } from '@/lib/requestCache';
 import { getSessionToken } from '@/lib/customSession';
@@ -261,7 +261,7 @@ export const challengeApi = {
       clearRequestCache('votes:'); // fresh counts on the next read
       clearRequestCache('challenges:list');
       // Confirmed by the server: celebrate.
-      if (res.data && !res.data.error && res.data.success !== false) celebrate();
+      if (res.data && !res.data.error && res.data.success !== false) { celebrate(); successTick('Vote recorded!'); }
       return res.data;
     } catch (err) {
       // Surface the backend's message instead of "Request failed with status code N".

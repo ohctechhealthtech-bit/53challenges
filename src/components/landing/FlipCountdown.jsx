@@ -50,7 +50,7 @@ export default function FlipCountdown({ deadline, label = 'Closes in' }) {
                 <span key={v} className="c53-flip-in block font-heading text-lg font-extrabold tabular-nums leading-none text-white">{v}</span>
                 <span className="absolute inset-x-0 top-1/2 h-px bg-black/40" />
               </div>
-              <span className="mt-0.5 block text-[9px] font-semibold uppercase text-white/55">{name}</span>
+              <span className="mt-0.5 block text-[9px] font-semibold uppercase opacity-60">{name}</span>
             </div>
           );
         })}

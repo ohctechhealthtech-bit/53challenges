@@ -1,18 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Home, Loader2, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Home, Loader2, RotateCcw, Upload } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { useSiteSettings, refreshSiteSettings } from '@/hooks/useSiteSettings';
-import { HOME_DEFAULTS, HOME_KEYS, HOME_SECTIONS, parseSections, serializeSections } from '@/lib/homepageSettings';
+import { HOME_DEFAULTS, HOME_KEYS, HOME_SECTIONS, parseSections, resolveHomepage, serializeSections } from '@/lib/homepageSettings';
+import { challengeApi } from '@/lib/challengeApi';
+import { challengePhase } from '@/lib/challenges-data';
+import HeroVideo from '@/components/landing/HeroVideo';
 
-const FIELDS = [
-  { k: 'headline', label: 'Hero headline', max: 90 },
-  { k: 'subheadline', label: 'Animated second line', max: 90 },
-  { k: 'description', label: 'Hero description', max: 250, area: true },
-  { k: 'image', label: 'Hero photo (https link)', max: 255, hint: 'An authentic photo of people taking part. Leave empty to use a current challenge image.' },
-  { k: 'video', label: 'Hero video (https link, optional)', max: 255, hint: 'Plays muted and looped; never for visitors who ask for reduced motion.' },
-  { k: 'announcement', label: 'Announcement banner', max: 200, hint: 'Shown above the hero. Empty = no banner.' },
-  { k: 'announcementLink', label: 'Announcement link', max: 255, hint: 'A page on this site (/challenges) or an https link.' },
-];
+const TEXT_KEYS = ['label', 'sentence', 'phrases', 'image', 'video', 'videoMobile', 'captions', 'challengeVideo', 'autoplay', 'loop', 'cards', 'effects', 'announcement', 'announcementLink'];
+const isVideoFile = (u) => /^https:\/\/.+\.(mp4|webm|mov|m4v)(\?|$)/i.test(String(u || ''));
 
 async function saveSetting(key, value) {
   const existing = await base44.entities.SiteSetting.filter({ key });
@@ -20,17 +16,52 @@ async function saveSetting(key, value) {
   else await base44.entities.SiteSetting.create({ key, value });
 }
 
+/** A URL field with an Upload button that puts the file in the site's media storage. */
+function MediaField({ label, hint, value, onChange, accept, maxMb }) {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const upload = async (file) => {
+    if (!file) return;
+    setErr('');
+    if (maxMb && file.size > maxMb * 1024 * 1024) { setErr(`That file is ${Math.round(file.size / 1048576)} MB. Please compress it to under ${maxMb} MB (web-optimised MP4 or WebM).`); return; }
+    setBusy(true);
+    try {
+      const res = await base44.integrations.Core.UploadFile({ file });
+      const url = res?.file_url || res?.data?.file_url;
+      if (!url) throw new Error('Upload failed.');
+      onChange(url);
+    } catch (e) { setErr(e.message || 'Upload failed.'); }
+    setBusy(false);
+  };
+  return (
+    <div className="text-sm">
+      <span className="font-semibold">{label}</span>
+      <div className="mt-1 flex gap-2">
+        <input className="c53-input flex-1" placeholder="https://…" value={value} onChange={(e) => onChange(e.target.value)} />
+        <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 font-semibold disabled:opacity-50">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />} Upload
+        </button>
+        <input ref={ref} type="file" accept={accept} className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+      </div>
+      {hint && <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>}
+      {err && <span className="mt-1 block text-xs text-destructive" role="alert">{err}</span>}
+    </div>
+  );
+}
+
 /**
- * Admin > Branding > Homepage: hero words and media, announcement, and the
- * order and visibility of the homepage sections. Each field is its own site
- * setting. Featured challenges are starred in All challenges; featured viral
- * challenges in the 53 Second Viral tab.
+ * Admin > Branding > Homepage: the video hero (videos, poster, captions,
+ * autoplay/loop, phrases, floating challenges, effects), the announcement,
+ * and the order and visibility of the sections, with a live preview of the
+ * hero before publishing. Each field is its own site setting (admin-only
+ * write; values are validated again when read).
  */
 export default function HomepageSettings() {
   const { settings } = useSiteSettings();
   const saved = useMemo(() => {
     const out = {};
-    for (const f of FIELDS) out[f.k] = String(settings?.[HOME_KEYS[f.k]] ?? '');
+    for (const k of TEXT_KEYS) out[k] = String(settings?.[HOME_KEYS[k]] ?? '');
     out.sections = parseSections(settings?.[HOME_KEYS.sections]);
     return out;
   }, [settings]);
@@ -38,7 +69,23 @@ export default function HomepageSettings() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const [challenges, setChallenges] = useState([]);
   useEffect(() => { setDraft(saved); }, [saved]);
+  useEffect(() => {
+    challengeApi.listChallenges({ status: 'active', limit: 200 })
+      .then((r) => setChallenges((r?.challenges || []).map((c) => ({ ...c, phase: challengePhase(c) }))))
+      .catch(() => {});
+  }, []);
+
+  const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
+  const phrasesText = draft.phrases ? draft.phrases.split('|').join('\n') : '';
+  const cardIds = draft.cards ? draft.cards.split(',').filter(Boolean) : [];
+  const withVideo = challenges.filter((c) => isVideoFile(c.intro?.video_url));
+  const preview = useMemo(() => {
+    const raw = {};
+    for (const k of TEXT_KEYS) raw[HOME_KEYS[k]] = draft[k];
+    return resolveHomepage(raw);
+  }, [draft]);
 
   const move = (i, dir) => {
     const list = [...draft.sections];
@@ -51,9 +98,9 @@ export default function HomepageSettings() {
   const publish = async () => {
     setBusy(true); setError(''); setDone(false);
     try {
-      for (const f of FIELDS) {
-        const v = String(draft[f.k] || '').trim().slice(0, f.max);
-        if (v !== saved[f.k]) await saveSetting(HOME_KEYS[f.k], v);
+      for (const k of TEXT_KEYS) {
+        const v = String(draft[k] || '').trim().slice(0, 255);
+        if (v !== saved[k]) await saveSetting(HOME_KEYS[k], v);
       }
       const sec = serializeSections(draft.sections);
       if (sec !== serializeSections(saved.sections)) await saveSetting(HOME_KEYS.sections, sec);
@@ -67,27 +114,72 @@ export default function HomepageSettings() {
   };
 
   const label = (key) => HOME_SECTIONS.find((s) => s.key === key)?.label || key;
+  const toggle = (k) => (
+    <input type="checkbox" checked={draft[k] !== '0'} onChange={(e) => set(k, e.target.checked ? '1' : '0')} />
+  );
 
   return (
     <div className="rounded-2xl border border-border bg-card p-6">
       <h2 className="flex items-center gap-2 font-heading text-xl font-bold"><Home className="h-5 w-5 text-primary" /> Homepage</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Hero words and media, the announcement banner, and which sections show in which order. Featured challenges are starred in All challenges.</p>
+      <p className="mt-1 text-sm text-muted-foreground">The video hero, the announcement banner, and which sections show in which order. Featured challenges are starred in All challenges.</p>
 
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <div className="space-y-3">
-          {FIELDS.map((f) => (
-            <label key={f.k} className="block text-sm">
-              <span className="font-semibold">{f.label}</span>
-              {f.area
-                ? <textarea rows={3} maxLength={f.max} className="c53-input mt-1" placeholder={HOME_DEFAULTS[f.k]} value={draft[f.k]} onChange={(e) => setDraft({ ...draft, [f.k]: e.target.value })} />
-                : <input maxLength={f.max} className="c53-input mt-1" placeholder={HOME_DEFAULTS[f.k] || ''} value={draft[f.k]} onChange={(e) => setDraft({ ...draft, [f.k]: e.target.value })} />}
-              {f.hint && <span className="mt-1 block text-xs text-muted-foreground">{f.hint}</span>}
-            </label>
-          ))}
+      <div className="mt-5 grid gap-6 lg:grid-cols-2">
+        <div className="space-y-4">
+          <p className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Hero words</p>
+          <label className="block text-sm"><span className="font-semibold">Small label</span>
+            <input maxLength={60} className="c53-input mt-1" placeholder={HOME_DEFAULTS.label} value={draft.label} onChange={(e) => set('label', e.target.value)} />
+          </label>
+          <label className="block text-sm"><span className="font-semibold">Supporting sentence</span>
+            <input maxLength={90} className="c53-input mt-1" placeholder={HOME_DEFAULTS.sentence} value={draft.sentence} onChange={(e) => set('sentence', e.target.value)} />
+          </label>
+          <label className="block text-sm"><span className="font-semibold">Rotating phrases</span> <span className="text-xs text-muted-foreground">one per line, short</span>
+            <textarea rows={5} className="c53-input mt-1" placeholder={HOME_DEFAULTS.phrases.join('\n')} value={phrasesText} onChange={(e) => set('phrases', e.target.value.split('\n').map((x) => x.replace(/\|/g, '').trim()).filter(Boolean).join('|').slice(0, 255))} />
+          </label>
+          <p className="text-xs text-muted-foreground">The headline "READY. SET. PLAY!" is part of the design.</p>
+
+          <p className="pt-2 text-sm font-bold uppercase tracking-wider text-muted-foreground">Hero video</p>
+          <MediaField label="Promotional video (desktop)" accept="video/mp4,video/webm" maxMb={60} value={draft.video} onChange={(v) => set('video', v)}
+            hint="12–18 seconds of real or properly licensed footage, web-optimised MP4/WebM. Do not present promotional footage as participant entries." />
+          <MediaField label="Mobile video (optional)" accept="video/mp4,video/webm" maxMb={25} value={draft.videoMobile} onChange={(v) => set('videoMobile', v)} hint="A smaller, lighter version for phones." />
+          <MediaField label="Poster / fallback image" accept="image/jpeg,image/png,image/webp" maxMb={5} value={draft.image} onChange={(v) => set('image', v)} hint="Shown immediately, before the video loads, and for reduced-motion or data-saving visitors. Empty = a current challenge image." />
+          <MediaField label="Captions (WebVTT, if the video has speech)" accept=".vtt,text/vtt" maxMb={1} value={draft.captions} onChange={(v) => set('captions', v)} />
+          <label className="block text-sm"><span className="font-semibold">Or play a challenge's own approved video</span>
+            <select className="c53-input mt-1" value={draft.challengeVideo} onChange={(e) => set('challengeVideo', e.target.value)}>
+              <option value="">None</option>
+              {withVideo.map((c) => <option key={c.id} value={c.id}>{c.theme || c.title}</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-muted-foreground">{withVideo.length ? 'Used when no promotional video is uploaded.' : 'No live challenge has its own video yet.'}</span>
+          </label>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2">{toggle('autoplay')} Autoplay (always muted)</label>
+            <label className="flex items-center gap-2">{toggle('loop')} Loop</label>
+            <label className="flex items-center gap-2">{toggle('effects')} Decorative effects</label>
+          </div>
         </div>
-        <div>
-          <p className="text-sm font-semibold">Sections (below the hero)</p>
-          <ol className="mt-2 divide-y divide-border rounded-xl border border-border">
+
+        <div className="space-y-4">
+          <p className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Floating challenges (up to 3)</p>
+          <div className="max-h-56 overflow-auto rounded-xl border border-border p-2 text-sm">
+            {challenges.length === 0 && <p className="p-2 text-muted-foreground">No live challenges.</p>}
+            {challenges.map((c) => {
+              const on = cardIds.includes(c.id);
+              return (
+                <label key={c.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted">
+                  <input type="checkbox" checked={on} disabled={!on && cardIds.length >= 3}
+                    onChange={(e) => set('cards', (e.target.checked ? [...cardIds, c.id] : cardIds.filter((x) => x !== c.id)).join(','))} />
+                  <span className="truncate">{c.theme || c.title}</span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">None chosen = the featured and soonest-closing challenges.</p>
+
+          <p className="pt-2 text-sm font-bold uppercase tracking-wider text-muted-foreground">Announcement</p>
+          <input maxLength={200} className="c53-input" placeholder="Shown above the hero. Empty = no banner." value={draft.announcement} onChange={(e) => set('announcement', e.target.value)} />
+          <input maxLength={255} className="c53-input" placeholder="Link: /challenges or https://…" value={draft.announcementLink} onChange={(e) => set('announcementLink', e.target.value)} />
+
+          <p className="pt-2 text-sm font-bold uppercase tracking-wider text-muted-foreground">Sections below the hero</p>
+          <ol className="divide-y divide-border rounded-xl border border-border">
             {draft.sections.map((s, i) => (
               <li key={s.key} className={`flex items-center gap-2 px-3 py-2 text-sm ${s.visible ? '' : 'text-muted-foreground'}`}>
                 <span className="w-5 text-xs text-muted-foreground">{i + 1}</span>
@@ -100,7 +192,14 @@ export default function HomepageSettings() {
               </li>
             ))}
           </ol>
-          <button type="button" onClick={() => setDraft({ ...draft, sections: parseSections('') })} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"><RotateCcw className="h-3.5 w-3.5" /> Default order</button>
+          <button type="button" onClick={() => setDraft({ ...draft, sections: parseSections('') })} className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"><RotateCcw className="h-3.5 w-3.5" /> Default order</button>
+        </div>
+      </div>
+
+      <div className="mt-6">
+        <p className="text-sm font-semibold">Preview <span className="font-normal text-muted-foreground">· unsaved changes, exactly as visitors will see the hero</span></p>
+        <div className="mt-2 max-h-[720px] overflow-auto rounded-2xl border border-border bg-[#F8FAFF]">
+          <HeroVideo settings={preview} challenges={challenges} />
         </div>
       </div>
 

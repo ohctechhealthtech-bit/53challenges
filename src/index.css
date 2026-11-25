@@ -124,6 +124,24 @@
   }
 }
 
+
+/* ---- 53 Challenges "Play" palette: global theme tokens (R G B) ---------- */
+:root {
+  --c53-blue: 35 87 217;      /* Electric Blue      #2357D9 primary actions, nav */
+  --c53-yellow: 255 212 59;   /* Celebration Yellow #FFD43B rewards, trophies */
+  --c53-orange: 255 159 67;   /* Mango Orange       #FF9F43 energy, accents */
+  --c53-pink: 255 79 129;     /* Candy Pink         #FF4F81 social, trending */
+  --c53-mint: 32 217 181;     /* Fresh Mint         #20D9B5 positive, open */
+  --c53-violet: 116 61 224;   /* Vibrant Violet     #743DE0 creativity, premium */
+  --c53-cloud: 248 250 255;   /* Cloud White        #F8FAFF page background */
+  --c53-indigo: 23 32 68;     /* Deep Indigo        #172044 headings, dark bands */
+  --c53-grad-blue-violet: linear-gradient(100deg, rgb(var(--c53-blue)), rgb(var(--c53-violet)));
+  --c53-grad-pink-orange: linear-gradient(100deg, rgb(var(--c53-pink)), rgb(var(--c53-orange)));
+  --c53-grad-yellow-peach: linear-gradient(120deg, rgb(var(--c53-yellow)), #FFC9A8);
+  --c53-grad-mint-sky: linear-gradient(120deg, rgb(var(--c53-mint)), #5EC8FF);
+  --c53-grad-lavender-cloud: linear-gradient(180deg, #EEE8FF, rgb(var(--c53-cloud)));
+}
+
 @layer utilities {
   .container-tight {
     @apply mx-auto w-full max-w-[1240px] px-5 sm:px-6 lg:px-8;
@@ -511,7 +529,7 @@ html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::bef
 @keyframes c53-gradient-pan { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
 /* Animated gradient headline text */
 .gradient-text-live {
-  background: linear-gradient(90deg, #16CDB7, #087CEB, #FF5277, #F4C84A, #16CDB7);
+  background: linear-gradient(90deg, rgb(var(--c53-blue)), rgb(var(--c53-violet)), rgb(var(--c53-pink)), rgb(var(--c53-orange)), rgb(var(--c53-blue)));
   background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: c53-gradient-pan 6s linear infinite;
 }
@@ -521,7 +539,7 @@ html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::bef
 .magic-border { position: relative; isolation: isolate; }
 .magic-border::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none; z-index: 2;
-  background: conic-gradient(from var(--c53-angle), #087CEB, #16CDB7, #F4C84A, #FF5277, #087CEB);
+  background: conic-gradient(from var(--c53-angle), rgb(var(--c53-blue)), rgb(var(--c53-mint)), rgb(var(--c53-yellow)), rgb(var(--c53-pink)), rgb(var(--c53-violet)), rgb(var(--c53-blue)));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
   opacity: 0; transition: opacity .35s ease; animation: c53-spin-angle 4s linear infinite;
@@ -541,3 +559,57 @@ html.c53-motion-off .gradient-text-live, html.c53-motion-off .magic-border::afte
 .c53-parallax[data-depth="26"] { --depth: 44; }
 @media (prefers-reduced-motion: reduce) { .c53-parallax { translate: none; } }
 html.c53-motion-off .c53-parallax { translate: none; }
+/* Bright homepage decorations */
+@keyframes c53-shine-sweep { 0%, 60% { transform: translateX(0) skewX(-18deg); } 100% { transform: translateX(170px) skewX(-18deg); } }
+.c53-trophy-shine { animation: c53-shine-sweep 3.6s ease-in-out infinite; }
+@keyframes c53-wave-slide { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.c53-wave { animation: c53-wave-slide 22s linear infinite; }
+@keyframes c53-bob { 0%,100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-14px) rotate(calc(var(--r, 0deg) + 6deg)); } }
+.c53-bob { animation: c53-bob 5.5s ease-in-out infinite; }
+@keyframes c53-twirl { 0%,100% { transform: rotate(0) scale(1); } 50% { transform: rotate(25deg) scale(1.15); } }
+.c53-twirl { animation: c53-twirl 4s ease-in-out infinite; }
+@keyframes c53-underline { from { stroke-dashoffset: 300; } to { stroke-dashoffset: 0; } }
+.c53-underline path { stroke-dasharray: 300; animation: c53-underline 1.2s .4s cubic-bezier(.16,1,.3,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .c53-wave, .c53-bob, .c53-twirl { animation: none !important; }
+}
+html.c53-motion-off .c53-trophy-shine, html.c53-motion-off .c53-wave, html.c53-motion-off .c53-bob,
+html.c53-motion-off .c53-twirl, html.c53-motion-off .c53-underline path { animation: none !important; }
+/* "Challenge" in the hero: blue -> violet, slowly shifting. */
+.c53-grad-word {
+  background: linear-gradient(90deg, rgb(var(--c53-blue)), rgb(var(--c53-violet)), rgb(var(--c53-pink)), rgb(var(--c53-violet)), rgb(var(--c53-blue)));
+  background-size: 250% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: c53-gradient-pan 7s linear infinite;
+}
+html.c53-motion-off .c53-grad-word { animation: none; }
+/* Success confirmation (lib/confetti.js successTick) */
+.c53-success-toast { position: fixed; left: 50%; bottom: 28px; z-index: 9999; display: flex; align-items: center; gap: 10px; padding: 12px 18px 12px 12px; border-radius: 999px; background: #fff; color: rgb(var(--c53-indigo)); font-weight: 800; box-shadow: 0 18px 40px -16px rgba(23,32,68,.45); transform: translateX(-50%); animation: c53-toast-in .35s cubic-bezier(.16,1,.3,1) both; }
+.c53-success-toast.is-leaving { animation: c53-toast-out .4s ease both; }
+.c53-success-toast path { stroke-dasharray: 20; stroke-dashoffset: 20; animation: c53-tick-draw .5s .15s ease-out forwards; }
+@keyframes c53-toast-in { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes c53-toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes c53-tick-draw { to { stroke-dashoffset: 0; } }
+html.c53-motion-off .c53-success-toast, html.c53-motion-off .c53-success-toast path { animation: none; stroke-dashoffset: 0; }
+/* Video hero: festival mesh background, frame border, sparkles, poster zoom */
+.c53-mesh {
+  background:
+    radial-gradient(40% 55% at 12% 20%, rgba(35,87,217,.28), transparent 70%),
+    radial-gradient(38% 50% at 88% 12%, rgba(255,79,129,.26), transparent 70%),
+    radial-gradient(42% 55% at 78% 88%, rgba(32,217,181,.24), transparent 70%),
+    radial-gradient(36% 45% at 22% 92%, rgba(255,212,59,.30), transparent 70%),
+    radial-gradient(50% 60% at 50% 50%, rgba(116,61,224,.14), transparent 75%),
+    linear-gradient(180deg, #F3EEFF 0%, #F8FAFF 100%);
+  background-size: 140% 140%;
+  animation: c53-mesh-move 20s ease-in-out infinite alternate;
+}
+@keyframes c53-mesh-move { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+.c53-frame-border { background: conic-gradient(from var(--c53-angle), rgb(var(--c53-blue)), rgb(var(--c53-mint)), rgb(var(--c53-yellow)), rgb(var(--c53-orange)), rgb(var(--c53-pink)), rgb(var(--c53-violet)), rgb(var(--c53-blue))); animation: c53-spin-angle 6s linear infinite; }
+@keyframes c53-sparkle { 0%,100% { opacity: .25; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.3); } }
+.c53-sparkle { animation: c53-sparkle 3.2s ease-in-out infinite; }
+@keyframes c53-kenburns { from { transform: scale(1); } to { transform: scale(1.08); } }
+.c53-kenburns { animation: c53-kenburns 16s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .c53-sparkle, .c53-kenburns { animation: none !important; }
+  .c53-mesh { animation-duration: 60s; }
+}
+html.c53-motion-off .c53-mesh, html.c53-motion-off .c53-frame-border, html.c53-motion-off .c53-sparkle, html.c53-motion-off .c53-kenburns { animation: none !important; }

@@ -4,6 +4,7 @@ import { FadeUp, Letters, Stagger, StaggerItem } from '@/components/animations/e
 import ViralCard from '@/components/viral/ViralCard';
 import DecorativeTimer from '@/components/viral/DecorativeTimer';
 import { badgesFor, useViralChallenges } from '@/components/viral/useViralChallenges';
+import { Star, Wave } from '@/components/landing/PlayDecor';
 
 // Filters come from each challenge's own label (and real badges for
 // Trending); a filter is offered only when at least one challenge matches.
@@ -32,23 +33,35 @@ export default function ViralSection({ featuredOnly = false, signature = false, 
   if (loading || base.length === 0) return null;
 
   return (
+    <>
+    {signature && <Wave bg="#F8FAFF" fill="#743DE0" />}
     <AnimatedSection
       page="explore"
       tone={tone}
       id="53-seconds"
-      className={`${signature ? 'bg-[radial-gradient(120%_80%_at_0%_0%,#2a1052_0%,#140B29_55%)] text-white' : ''} ${className}`}
+      className={`${signature ? 'bg-[linear-gradient(180deg,#743DE0_0%,#4B4ADF_55%,#2357D9_100%)] text-white' : ''} ${className}`}
       aria-labelledby="viral-heading"
     >
+      {signature && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          {[['5', 'left-[4%] top-[12%] text-7xl', '#FFD43B'], ['3', 'right-[6%] top-[8%] text-8xl', '#20D9B5'], ['53', 'left-[46%] bottom-[4%] text-9xl', '#FF9F43']].map(([t, pos, col], i) => (
+            <span key={t} className={`c53-bob absolute font-heading font-extrabold opacity-20 ${pos}`} style={{ color: col, animationDelay: `${i * -1.8}s` }}>{t}</span>
+          ))}
+          <Star className="c53-twirl absolute left-[30%] top-[6%] h-6 w-6" color="#FFD43B" />
+          <Star className="c53-twirl absolute right-[28%] top-[40%] h-5 w-5" color="#FF9F43" style={{ animationDelay: '-2s' }} />
+          <Star className="c53-twirl absolute left-[8%] bottom-[16%] h-7 w-7" color="#20D9B5" style={{ animationDelay: '-1s' }} />
+        </div>
+      )}
       <div className="container-wide py-14 sm:py-20">
         <div className="flex flex-wrap items-center justify-between gap-8">
           <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-coral">53 Second Viral Challenges</p>
+            <p className={`text-xs font-bold uppercase tracking-[0.2em] ${signature ? 'text-brand-yellow' : 'text-brand-coral'}`}>53 Second Viral Challenges · Game on</p>
             <h2 id="viral-heading" className="mt-2 font-heading text-3xl font-extrabold tracking-tight sm:text-5xl">
               <Letters text="Think You've Got 53 Seconds?" />
             </h2>
             <FadeUp delay={0.1}>
-              <p className="gradient-text-live mt-3 font-heading text-xl font-bold sm:text-2xl">Real people. Real reactions. Real fun.</p>
-              <p className="mt-3 text-base text-white/75">
+              <p className={`mt-3 font-heading text-xl font-bold sm:text-2xl ${signature ? 'text-brand-yellow' : 'gradient-text-live'}`}>Real people. Real reactions. Real fun.</p>
+              <p className="mt-3 text-base text-white/85">
                 Challenge your friends, surprise your family, capture unforgettable reactions and share your moment with Australia.
               </p>
             </FadeUp>
@@ -64,7 +77,7 @@ export default function ViralSection({ featuredOnly = false, signature = false, 
                 type="button"
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
-                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${filter === f.key ? 'bg-white text-brand-night' : 'bg-white/10 text-white/80 hover:bg-white/20'}`}
+                className={`rounded-full px-4 py-2 text-sm font-bold transition ${filter === f.key ? 'bg-white text-brand-indigo shadow-lg' : 'bg-white/15 text-white hover:bg-white/25'}`}
               >
                 {f.label}
               </button>
@@ -75,11 +88,13 @@ export default function ViralSection({ featuredOnly = false, signature = false, 
         <Stagger key={filter} className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {shown.map((item, i) => (
             <StaggerItem key={item.id} className="h-full">
-              <ViralCard item={item} all={items} index={i} />
+              <ViralCard item={item} all={items} index={i} light={signature} />
             </StaggerItem>
           ))}
         </Stagger>
       </div>
     </AnimatedSection>
+    {signature && <Wave bg="#2357D9" fill="#F8FAFF" flip />}
+    </>
   );
 }

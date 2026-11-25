@@ -41,7 +41,7 @@ export default function DecorativeTimer({ size = 150 }) {
         />
         <defs>
           <linearGradient id="c53-timer-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#F4C84A" /><stop offset="50%" stopColor="#FF5277" /><stop offset="100%" stopColor="#087CEB" />
+            <stop offset="0%" stopColor="#FFD43B" /><stop offset="50%" stopColor="#FF4F81" /><stop offset="100%" stopColor="#743DE0" />
           </linearGradient>
         </defs>
       </svg>
