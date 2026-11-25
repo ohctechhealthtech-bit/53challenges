@@ -10,7 +10,7 @@ export const SETTINGS_KEY = 'animation_settings';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
-  intensity: 'immersive',
+  intensity: 'balanced', // shown as "Standard"
   speed: 1, // 0.5 – 1.5
   opacity: 1, // 0.3 – 1
   mobile: true, // backgrounds on phones (entrances always respect reduced motion)

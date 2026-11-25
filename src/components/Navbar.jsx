@@ -1,5 +1,6 @@
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Menu, X, LogIn, LogOut, User, FileText, Heart, ClipboardList, LayoutDashboard, BookOpen, Compass, Vote, Trophy, Building2, Gavel, ShieldAlert, ScrollText, Network, Megaphone, BarChart3, Handshake, Rocket, Flame, Share2, Globe } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -18,7 +19,7 @@ const PUBLIC_NAV = [
   { to: '/challenges?phase=vote', label: 'Vote', icon: Vote },
   { to: '/hall-of-fame', label: 'Hall of Fame', icon: Trophy },
   { to: '/host-a-challenge', label: 'Host a Challenge', icon: Building2 },
-  { to: '/sponsors-and-judges', label: '53 Sponsor & Judge', icon: Gavel },
+  { to: '/sponsors-and-judges', label: 'Sponsor & Judge', icon: Gavel },
 ];
 
 // Challenge Engine — the admin section, only surfaced to admins.
@@ -72,6 +73,25 @@ export default function Navbar() {
   // Hosts see their workspace; everyone else sees the way to become one.
   const showHostWorkspace = isHostUser || isAdmin;
   const handleSignOut = () => { setMenuOpen(false); setOpen(false); logout(); };
+  const location = useLocation();
+  // Explore and Vote share /challenges; only the query tells them apart.
+  const isActiveItem = (to) => {
+    const [path, query] = to.split('?');
+    if (query) return location.pathname === path && location.search.includes(query);
+    if (path === '/challenges' && location.search.includes('phase=vote')) return false;
+    return location.pathname === path || location.pathname.startsWith(`${path}/`);
+  };
+
+  // Drawer: Escape closes it and the page behind does not scroll.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
+  }, [open]);
+  useEffect(() => { setOpen(false); }, [location.pathname, location.search]);
   const roles = [
     ...(isAdmin ? ['admin'] : []),
     ...(isJudge ? ['judge'] : []),
@@ -124,25 +144,35 @@ export default function Navbar() {
   ];
 
   return (
-    <motion.header initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DURATION.section, ease: EASE.out }} className={`sticky top-0 z-50 backdrop-blur-xl transition-[background-color,box-shadow,border-color] duration-300 ${scrolled ? 'border-b border-border/70 bg-background/95 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.45)]' : 'border-b border-white/5 bg-background/70'}`}>
-      <nav aria-label="Main" className="mx-auto flex h-[68px] w-full max-w-[1240px] items-center justify-between px-4 md:h-[76px] md:px-5 lg:h-[88px] lg:px-6 xl:max-w-none xl:px-8 2xl:px-16">
+    <motion.header initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DURATION.section, ease: EASE.out }} className={`sticky top-0 z-50 backdrop-blur-xl backdrop-saturate-150 transition-[background-color,box-shadow,border-color] duration-300 ${scrolled ? 'border-b border-white/10 bg-brand-night/85 shadow-[0_10px_40px_-16px_rgba(8,124,235,0.35)]' : 'border-b border-white/5 bg-brand-night/60'}`}>
+      <nav aria-label="Main" className="mx-auto flex h-[68px] w-full max-w-[1440px] items-center justify-between px-4 md:h-[76px] md:px-5 lg:h-[84px] lg:px-8">
         <Link to="/" aria-label="53 Challenges — home" className="-ml-1 mr-3 flex shrink-0 items-center rounded-xl p-1 text-foreground transition-opacity hover:opacity-85 lg:mr-5">
           <SiteLogo size={32} className="md:hidden" />
           <SiteLogo size={38} className="hidden md:inline-flex lg:hidden" />
           <SiteLogo size={46} className="hidden lg:inline-flex" />
         </Link>
 
-        <div className="hidden items-center gap-1 rounded-full border border-white/5 bg-white/[0.04] p-1 lg:mx-4 lg:flex lg:flex-1 xl:mx-6">
+        <div className="relative isolate hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.05] p-1 lg:mx-4 lg:flex lg:flex-1 xl:mx-6">
           {publicNav.map((item) => (item.external ? (
             <a key={item.href} href={item.href}
               className="flex-1 whitespace-nowrap rounded-full px-3 py-2 text-center text-sm font-medium tracking-[0.01em] text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground xl:px-5 xl:text-[15px]">
               {item.label}
             </a>
           ) : (
-            <NavLink key={item.to} to={item.to}
-              className={({ isActive }) => `flex-1 whitespace-nowrap rounded-full px-3 py-2 text-center text-sm xl:text-[15px] xl:px-5 tracking-[0.01em] transition-colors ${isActive ? 'bg-primary/15 font-semibold text-foreground' : 'font-medium text-muted-foreground hover:bg-white/5 hover:text-foreground'}`}>
-              {item.label}
-            </NavLink>
+            <Link key={item.to} to={item.to} aria-current={isActiveItem(item.to) ? 'page' : undefined}
+              className={`group relative flex-1 whitespace-nowrap rounded-full px-3 py-2 text-center text-sm xl:text-[15px] xl:px-5 tracking-[0.01em] transition-colors ${isActiveItem(item.to) ? 'font-semibold text-white' : 'font-medium text-white/70 hover:text-white'}`}>
+              {((isActive) => (
+                <>
+                  {isActive && (
+                    <motion.span layoutId="nav-active-pill" aria-hidden="true"
+                      className="absolute inset-0 -z-10 rounded-full bg-gradient-to-r from-brand-blue/40 to-brand-aqua/30 ring-1 ring-white/15"
+                      transition={{ type: 'spring', stiffness: 380, damping: 32 }} />
+                  )}
+                  <span className="relative">{item.label}</span>
+                  {!isActive && <span aria-hidden="true" className="absolute inset-x-5 bottom-1 h-0.5 origin-left scale-x-0 rounded-full bg-gradient-to-r from-brand-aqua to-brand-coral transition-transform duration-300 group-hover:scale-x-100" />}
+                </>
+              ))(isActiveItem(item.to))}
+            </Link>
           )))}
         </div>
 
@@ -234,8 +264,8 @@ export default function Navbar() {
               <LogIn className="h-4 w-4" /> Sign in
             </Link>
           )}
-          <Link to="/challenges" className="hidden h-9 items-center whitespace-nowrap rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/25 transition-all hover:bg-primary/90 hover:shadow-md hover:shadow-primary/30 md:h-[38px] lg:h-10 sm:inline-flex">
-            Enter a Challenge
+          <Link to="/challenges" className="btn-sweep hidden h-9 items-center whitespace-nowrap rounded-full bg-gradient-to-r from-brand-coral to-brand-blue px-5 text-sm font-bold text-white shadow-lg shadow-brand-coral/25 transition-all hover:-translate-y-0.5 hover:shadow-brand-coral/40 md:h-[38px] lg:h-10 sm:inline-flex">
+            Join a Challenge
           </Link>
           <button onClick={() => setOpen((v) => !v)} className="grid h-10 w-10 place-items-center rounded-full text-foreground hover:bg-muted lg:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open}>
             <AnimatePresence mode="wait" initial={false}>
@@ -253,16 +283,27 @@ export default function Navbar() {
         </div>
       </nav>
 
+      {typeof document !== 'undefined' && createPortal(
       <AnimatePresence>
         {open && (
+          <div className="fixed inset-0 z-[70] lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <motion.button
+            type="button" aria-label="Close menu" onClick={() => setOpen(false)}
+            className="absolute inset-0 bg-brand-night/60 backdrop-blur-sm"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          />
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: DURATION.base, ease: EASE.inOut }}
-            className="overflow-hidden border-t border-border/70 bg-background lg:hidden"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+            className="absolute inset-y-0 right-0 flex w-[min(88vw,380px)] flex-col overflow-y-auto border-l border-white/10 bg-brand-night/95 shadow-2xl backdrop-blur-xl"
           >
-            <div className="mx-auto flex w-full max-w-[1240px] flex-col px-4 py-3">
+            <div className="flex items-center justify-between px-4 pt-4">
+              <SiteLogo size={34} />
+              <button type="button" onClick={() => setOpen(false)} className="grid h-10 w-10 place-items-center rounded-full text-white hover:bg-white/10" aria-label="Close menu"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="flex w-full flex-col px-4 py-3">
               {mobileItems.map((item, i) => {
                 if (item.type === 'label') {
                   return <motion.p key={`label-${i}`} custom={i} initial="hidden" animate="visible" variants={mobileItemVariants} className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{item.label}</motion.p>;
@@ -324,12 +365,14 @@ export default function Navbar() {
                 </motion.div>
               )}
               <motion.div custom={mobileItems.length + 1} initial="hidden" animate="visible" variants={mobileItemVariants}>
-                <Link to="/challenges" onClick={() => setOpen(false)} className="mt-2 flex min-h-[44px] items-center justify-center rounded-[11px] bg-primary px-5 text-center text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">Enter a Challenge</Link>
+                <Link to="/challenges" onClick={() => setOpen(false)} className="mt-2 flex min-h-[44px] items-center justify-center rounded-[11px] bg-gradient-to-r from-brand-coral to-brand-blue px-5 text-center text-sm font-bold text-white">Join a Challenge</Link>
               </motion.div>
             </div>
           </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body)}
     </motion.header>
   );
 }

@@ -496,3 +496,46 @@ html.c53-motion-off .btn-sweep::after { display: none; }
 .card-lift:hover::before, .c53-hover-lift:hover::before { opacity: 1; }
 @media (hover: none), (prefers-reduced-motion: reduce) { .card-lift::before, .c53-hover-lift::before { display: none; } }
 html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::before { display: none; }
+
+/* ---- Homepage redesign: layout and signature effects ------------------- */
+@layer utilities {
+  /* Wider container for image-led sections (about 1280-1440px on large screens). */
+  .container-wide { margin-inline: auto; width: 100%; max-width: 1440px; padding-inline: 1.25rem; }
+  @media (min-width: 640px) { .container-wide { padding-inline: 1.5rem; } }
+  @media (min-width: 1024px) { .container-wide { padding-inline: 2rem; } }
+  /* Frosted glass panel */
+  .glass { background: rgba(255,255,255,.08); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); border: 1px solid rgba(255,255,255,.14); }
+  .glass-light { background: rgba(255,255,255,.72); backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%); border: 1px solid rgba(20,11,41,.08); }
+}
+@keyframes c53-gradient-pan { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+/* Animated gradient headline text */
+.gradient-text-live {
+  background: linear-gradient(90deg, #16CDB7, #087CEB, #FF5277, #F4C84A, #16CDB7);
+  background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: c53-gradient-pan 6s linear infinite;
+}
+/* Animated gradient border ("magic border"): a rotating gradient ring masked to the edge. */
+@property --c53-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes c53-spin-angle { to { --c53-angle: 360deg; } }
+.magic-border { position: relative; isolation: isolate; }
+.magic-border::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none; z-index: 2;
+  background: conic-gradient(from var(--c53-angle), #087CEB, #16CDB7, #F4C84A, #FF5277, #087CEB);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity .35s ease; animation: c53-spin-angle 4s linear infinite;
+}
+.magic-border:hover::after, .magic-border:focus-within::after { opacity: 1; }
+@keyframes c53-float { 0%,100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-10px) rotate(var(--r, 0deg)); } }
+.c53-float { animation: c53-float 7s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gradient-text-live, .magic-border::after, .c53-float { animation: none !important; }
+}
+html.c53-motion-off .gradient-text-live, html.c53-motion-off .magic-border::after, html.c53-motion-off .c53-float { animation: none !important; }
+/* Hero parallax: elements with data-depth follow --px/--py (set on pointer move, desktop only). */
+.c53-parallax { translate: calc(var(--px, 0) * var(--depth, 10) * 1px) calc(var(--py, 0) * var(--depth, 10) * 1px); transition: translate .25s ease-out; }
+.c53-parallax[data-depth="6"] { --depth: 12; }
+.c53-parallax[data-depth="18"] { --depth: 30; }
+.c53-parallax[data-depth="26"] { --depth: 44; }
+@media (prefers-reduced-motion: reduce) { .c53-parallax { translate: none; } }
+html.c53-motion-off .c53-parallax { translate: none; }

@@ -10,6 +10,15 @@ module.exports = {
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		colors: {
+  			// 53 Challenges brand palette (homepage redesign)
+  			brand: {
+  				night: '#140B29',
+  				blue: '#087CEB',
+  				aqua: '#16CDB7',
+  				coral: '#FF5277',
+  				gold: '#F4C84A',
+  				mist: '#FAF7FF'
+  			},
   			cream: 'hsl(var(--cream))',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',

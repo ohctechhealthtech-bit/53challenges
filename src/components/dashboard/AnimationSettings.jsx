@@ -10,7 +10,7 @@ import { MotionOverride } from '@/components/animations/AnimationProvider';
 import AnimatedBackground from '@/components/animations/backgrounds/AnimatedBackground';
 import { FadeUp, Letters } from '@/components/animations/entrance';
 
-const INTENSITY_LABEL = { off: 'Off', subtle: 'Subtle', balanced: 'Balanced', immersive: 'Immersive' };
+const INTENSITY_LABEL = { off: 'Off', subtle: 'Minimal', balanced: 'Standard', immersive: 'Immersive' };
 
 /**
  * Admin > Branding > Animation & Visual Effects.

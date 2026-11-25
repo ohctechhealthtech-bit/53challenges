@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
-import { getCombinedResults } from '@/lib/votes';
+import { loadChampions } from '@/hooks/useChampions';
 import { challengeApi } from '@/lib/challengeApi';
-import { challengePhase } from '@/lib/challenges-data';
 import RevealOnScroll from '@/components/home/RevealOnScroll';
 import HallOfFameHero from '@/components/halloffame/HallOfFameHero';
 import ChampionCard from '@/components/halloffame/ChampionCard';
@@ -53,29 +52,7 @@ export default function HallOfFame() {
   }, []);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const chs = (await challengeApi.listChallenges({ status: 'active', limit: 200 }).then((r) => r?.challenges || []).catch(() => []));
-        // Only closed (audited) competitions can produce champions.
-        const closed = chs.filter((c) => challengePhase(c) === 'closed');
-        const rows = await Promise.all(closed.map(async (c) => {
-          const cr = await getCombinedResults(c.id).catch(() => ({ rows: [] }));
-          return cr.rows.filter((r) => r.combined_rank === 1).map((r) => ({ ...r, challenge: c }));
-        }));
-        const champs = rows.flat()
-          .sort((a, b) => (b.combined_score || 0) - (a.combined_score || 0))
-          .slice(0, 50);
-        // Also surface any locked SeriesStanding rank-1 season champions.
-        const sstandings = await base44.entities.SeriesStanding.list('-total_points', 200).catch(() => []);
-        const seriesChamps = (sstandings || []).filter((s) => s.rank === 1).map((s) => ({
-          entry_title: s.creator_name, creator_name: s.creator_name, combined_score: s.total_points,
-          challenge: { theme: 'Series Champion', category: '' }, series: true, state: s.state,
-        }));
-        setWinners([...champs, ...seriesChamps]);
-      } finally {
-        setLoading(false);
-      }
-    })();
+    loadChampions().then(setWinners).catch(() => setWinners([])).finally(() => setLoading(false));
   }, []);
 
   const featured = winners.slice(0, 3);

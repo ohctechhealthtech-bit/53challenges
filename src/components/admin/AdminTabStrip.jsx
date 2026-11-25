@@ -15,6 +15,7 @@ export const ADMIN_TABS = [
   { key: 'funds', label: 'Funds' },
   { key: 'sponsors', label: 'Sponsors' },
   { key: 'stats', label: 'Stats' },
+  { key: 'viral', label: '53 Second Viral' },
   { key: 'branding', label: 'Branding' },
 ];
 

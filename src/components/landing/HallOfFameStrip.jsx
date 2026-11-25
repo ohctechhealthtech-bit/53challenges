@@ -1,0 +1,46 @@
+import { Link } from 'react-router-dom';
+import { ArrowRight, Trophy } from 'lucide-react';
+import ChampionCard from '@/components/halloffame/ChampionCard';
+import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
+
+/**
+ * Hall of Fame preview: verified champions only (the same records as the
+ * Hall of Fame page). Before the first champion is inducted it says so.
+ */
+export default function HallOfFameStrip({ winners, loading }) {
+  if (loading) return null;
+  const top = winners.slice(0, 3);
+  return (
+    <section className="relative isolate overflow-hidden bg-[radial-gradient(90%_70%_at_50%_0%,#3a2a0a_0%,#140B29_60%)] py-16 text-white sm:py-20" aria-labelledby="fame-heading">
+      <div className="container-wide">
+        <FadeUp className="text-center">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-brand-gold/15 ring-1 ring-brand-gold/40">
+            <Trophy className="heartbeat h-8 w-8 text-brand-gold" aria-hidden="true" />
+          </span>
+          <h2 id="fame-heading" className="mt-4 font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">
+            The <span className="shimmer-gold">Hall of Fame</span>
+          </h2>
+          <p className="mx-auto mt-2 max-w-xl text-white/70">Champions are inducted once a competition closes and its results pass independent audit.</p>
+        </FadeUp>
+        {top.length > 0 ? (
+          <Stagger className="mt-10 grid gap-5 md:grid-cols-3">
+            {top.map((w, i) => (
+              <StaggerItem key={(w.entry_id || w.creator_name || 'c') + i} className="h-full">
+                <ChampionCard champion={w} position={i + 1} featured />
+              </StaggerItem>
+            ))}
+          </Stagger>
+        ) : (
+          <p className="mx-auto mt-8 max-w-md rounded-2xl border border-brand-gold/30 bg-brand-gold/10 p-5 text-center text-sm text-white/80">
+            Our first champions will be celebrated here soon. Could it be you?
+          </p>
+        )}
+        <div className="mt-8 text-center">
+          <Link to="/hall-of-fame" className="arrow-nudge inline-flex items-center gap-2 rounded-2xl border border-brand-gold/50 px-6 py-3 font-bold text-brand-gold transition hover:bg-brand-gold/10">
+            View Hall of Fame <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}

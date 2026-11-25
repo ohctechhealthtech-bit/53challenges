@@ -69,6 +69,7 @@ public class SubmitChallengeEntryController {
   private final ChallengeApiClient upstream;
   private final CallerResolver caller;
   private final ObjectMapper mapper;
+  private final com.fiftythree.challenges.viral.ViralEntryService viral;
 
   public SubmitChallengeEntryController(
       EntryQueryRepository entries,
@@ -84,7 +85,8 @@ public class SubmitChallengeEntryController {
       EntryFeeService fees,
       ChallengeApiClient upstream,
       CallerResolver caller,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      com.fiftythree.challenges.viral.ViralEntryService viral) {
     this.entries = entries;
     this.challenges = challenges;
     this.consents = consents;
@@ -99,6 +101,7 @@ public class SubmitChallengeEntryController {
     this.upstream = upstream;
     this.caller = caller;
     this.mapper = mapper;
+    this.viral = viral;
   }
 
   @PostMapping("/api/apps/{appId}/functions/submitChallengeEntry")
@@ -216,6 +219,14 @@ public class SubmitChallengeEntryController {
           "submitChallengeEntry rejected: entry gate is not open for this challenge.");
       return ResponseEntity.status(403)
           .body(Map.of("error", "This challenge is not open for entries."));
+    }
+
+    // 53 Second Viral challenges: consents and the video itself (type, size,
+    // real duration) are checked before anything is created.
+    com.fiftythree.challenges.viral.ViralEntryService.Check viralCheck =
+        viral.check(challengeId, entry, request.get("viral"), email);
+    if (!viralCheck.ok()) {
+      return ResponseEntity.badRequest().body(Map.of("error", viralCheck.error()));
     }
 
     ChallengeEntity native0 = nativeChallenge(challengeId);
@@ -365,6 +376,7 @@ public class SubmitChallengeEntryController {
       }
       // The entry exists, so the one-time token can be retired.
       verification.consume(verificationRow);
+      viral.record(viralCheck, created.getId());
       Map<String, Object> safe = toMap(created);
       safe.remove("creator_email");
       return ResponseEntity.ok(Map.of(
@@ -465,6 +477,7 @@ public class SubmitChallengeEntryController {
       attachGuardianRecords(guardianDetails, shim, entry, email);
     }
     verification.consume(verificationRow);
+    viral.record(viralCheck, upstreamEntry.path("id").asText(""));
     return ResponseEntity.ok(Map.of(
         "success", true, "entry", upstreamEntry, "guardian_approval_required", isMinor));
   }

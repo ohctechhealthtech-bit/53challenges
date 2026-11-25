@@ -116,7 +116,8 @@ function SplitText({ text, by, as = 'span', className, item, gap }) {
   const Tag = as;
   const str = String(text ?? '');
   if (reduced || !str) return <Tag className={className}>{str}</Tag>;
-  const parts = by === 'letter' ? Array.from(str) : str.split(/(\s+)/);
+  const parts = str.split(/(\s+)/);
+  const piece = (p, key) => <motion.span key={key} className="inline-block will-change-transform" variants={item}>{p}</motion.span>;
   return (
     <Tag className={className}>
       <span className="sr-only">{str}</span>
@@ -128,9 +129,17 @@ function SplitText({ text, by, as = 'span', className, item, gap }) {
         viewport={VIEW}
         variants={{ hidden: {}, show: { transition: { staggerChildren: gap / speed } } }}
       >
-        {parts.map((p, i) => (/^\s+$/.test(p) || p === ' ')
-          ? <span key={i}>{p}</span>
-          : <motion.span key={i} className="inline-block will-change-transform" variants={item}>{p}</motion.span>)}
+        {/* Letters of one word stay in one unbreakable box, so a line can
+            only wrap between words. */}
+        {parts.map((p, i) => {
+          if (!p || /^\s+$/.test(p)) return <span key={i}>{p}</span>;
+          if (by !== 'letter') return piece(p, i);
+          return (
+            <span key={i} className="inline-block whitespace-nowrap">
+              {Array.from(p).map((ch, j) => piece(ch, j))}
+            </span>
+          );
+        })}
       </motion.span>
     </Tag>
   );

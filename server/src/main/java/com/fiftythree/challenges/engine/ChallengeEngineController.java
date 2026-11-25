@@ -81,6 +81,13 @@ public class ChallengeEngineController {
     this.mapper = mapper;
   }
 
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/challengeEngine")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -104,6 +111,9 @@ public class ChallengeEngineController {
           List<JsonNode> list = upstream.challenges(Map.of(
               "limit", "200",
               "include_inactive", isAdmin ? "true" : "false"));
+          if (!isAdmin && hidden != null) {
+            list = list.stream().filter(c -> !hidden.isHidden(c.path("id").asText(""))).toList();
+          }
           return ResponseEntity.ok(Map.of("challenges", list));
         }
         case "get": {
@@ -120,11 +130,17 @@ public class ChallengeEngineController {
               .filter(c -> id.equals(c.path("id").asText("")))
               .findFirst()
               .orElse(list.isEmpty() ? null : list.get(0));
+          if (!isAdmin && hidden != null && hidden.isHidden(id)) {
+            match = null;
+          }
           Map<String, Object> out = new LinkedHashMap<>();
           out.put("challenge", match);
           return ResponseEntity.ok(out);
         }
         case "entries":
+          if (!isAdmin && hidden != null && hidden.isHidden(str(request.get("challenge_id")))) {
+            return ResponseEntity.ok(Map.of("entries", List.of()));
+          }
           return entries(str(request.get("challenge_id")), isAdmin);
         case "create":
           return isAdmin ? create(request) : adminOnly();

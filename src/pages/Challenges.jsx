@@ -13,6 +13,7 @@ import { useCategories } from '@/hooks/useCategories';
 import RevealOnScroll from '@/components/home/RevealOnScroll';
 import { DURATION, EASE } from '@/lib/motion';
 import AnimatedSection from '@/components/animations/AnimatedSection';
+import ViralSection from '@/components/viral/ViralSection';
 import { FadeUp, Letters } from '@/components/animations/entrance';
 
 const PHASES = [
@@ -104,6 +105,7 @@ export default function Challenges() {
           <FadeUp as="p" delay={0.2} className="mx-auto mt-3 max-w-xl text-muted-foreground">Pick a category, find a theme that moves you, and enter your original work.</FadeUp>
         </div>
       </AnimatedSection>
+      <ViralSection />
       <div className="container-tight pb-12 pt-2">
 
         {error && <p className="mt-8 rounded-xl bg-destructive/10 px-4 py-3 text-center text-sm font-medium text-destructive" role="alert">{error}</p>}

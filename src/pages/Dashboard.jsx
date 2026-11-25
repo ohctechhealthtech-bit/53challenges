@@ -25,6 +25,8 @@ import UsersTab from '@/components/admin/UsersTab';
 import NotPorted from '@/components/admin/NotPorted';
 import BrandingSettings from '@/components/dashboard/BrandingSettings';
 import AnimationSettings from '@/components/dashboard/AnimationSettings';
+import HomepageSettings from '@/components/dashboard/HomepageSettings';
+import ViralTab from '@/components/admin/viral/ViralTab';
 
 export default function Dashboard() {
   const { user, isAuthenticated, navigateToLogin } = useAuth();
@@ -194,9 +196,11 @@ export default function Dashboard() {
 
       {tab === 'stats' && <StatsTab challengeId={selected} actingEmail={user?.email} />}
 
-      {tab === 'branding' && <div className="mt-6 space-y-6"><BrandingSettings /><AnimationSettings /></div>}
+      {tab === 'viral' && <ViralTab categories={reference?.categories || []} />}
 
-      {!['challenges', 'branding', 'entries', 'results', 'votes', 'exclusions', 'funds', 'sponsors', 'stats', 'requests', 'approvals', 'users', 'judges', 'scoring', 'panel', 'stage', 'masters'].includes(tab) && <NotPorted label={label} />}
+      {tab === 'branding' && <div className="mt-6 space-y-6"><BrandingSettings /><HomepageSettings /><AnimationSettings /></div>}
+
+      {!['challenges', 'viral', 'branding', 'entries', 'results', 'votes', 'exclusions', 'funds', 'sponsors', 'stats', 'requests', 'approvals', 'users', 'judges', 'scoring', 'panel', 'stage', 'masters'].includes(tab) && <NotPorted label={label} />}
     </div>
   );
 }

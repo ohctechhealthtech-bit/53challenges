@@ -32,6 +32,14 @@ public class LifecycleGateService {
     this.signoffs = signoffs;
   }
 
+  /** Challenges hidden on this site take no entries or votes. */
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
+  }
+
   /** True when entries must be refused for this challenge. */
   public boolean isEntryBlocked(String challengeId) {
     return isBlocked(challengeId);
@@ -51,6 +59,9 @@ public class LifecycleGateService {
     String cid = challengeId == null ? "" : challengeId.trim();
     if (cid.isEmpty()) {
       // No challenge means nothing can be verified, so nothing is permitted.
+      return true;
+    }
+    if (hidden != null && hidden.isHidden(cid)) {
       return true;
     }
     try {

@@ -25,6 +25,9 @@ import StepErrorSummary from '@/components/challenges/StepErrorSummary';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
 import PromoCallout from '@/components/promo/PromoCallout';
 import ShareButtons from '@/components/promo/ShareButtons';
+import { viralApi } from '@/lib/viralApi';
+import { celebrate } from '@/lib/confetti';
+import ViralEntryConsent, { EMPTY_CONSENT, checkVideoFile, consentComplete } from '@/components/viral/ViralEntryConsent';
 
 const STEP_LABELS = ['Participant Info', 'Submission Details', 'Content', 'Review & Submit'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -58,6 +61,9 @@ export default function SubmitEntry() {
   const { user, isAuthenticated, isLoadingAuth, navigateToLogin, clearChallengeApiSession } = useAuth();
   const [challenge, setChallenge] = useState(null);
   const [step, setStep] = useState(1);
+  // 53 Second Viral challenges: video-only, length-checked, with consents.
+  const [viral, setViral] = useState(null);
+  const [viralConsent, setViralConsent] = useState(EMPTY_CONSENT);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploaded, setUploaded] = useState(null); // { key, workUrl, mediaType }
@@ -120,6 +126,7 @@ export default function SubmitEntry() {
         // charged by Stripe and checked server-side (challengeFunds) before
         // the entry is recorded; this page no longer refuses them outright.
         setChallenge(ch);
+        viralApi.get({ upstream_challenge_id: ch.id }).then(setViral).catch(() => setViral(null));
       } catch (e) {
         setLoadError(e?.message || 'Could not load this challenge.');
       }
@@ -259,10 +266,20 @@ export default function SubmitEntry() {
         setErrors({ content: contentError });
         return;
       }
+      if (viral) {
+        const max = viral.content?.max_seconds || 53;
+        if (!formData.videos[0]) { setErrors({ content: `Please add your video (up to ${max} seconds).` }); return; }
+        const msg = await checkVideoFile(formData.videos[0].file, max);
+        if (msg) { setErrors({ content: msg }); return; }
+      }
       // Upload now, so the email code is confirmed immediately before submit.
       if (!(await prepareUpload())) return;
     }
     if (step === 4) {
+      if (viral && !consentComplete(viralConsent, !!viral.content?.involves_children)) {
+        blockStep({ viralConsent: 'Please confirm each statement before submitting.' });
+        return;
+      }
       if (!entryToken) {
         blockStep({ entryVerification: 'Please verify your email with the code we send you.' });
         return;
@@ -434,6 +451,7 @@ export default function SubmitEntry() {
         entry: payload,
         verification_token: entryToken,
         session_token: getSessionToken(),
+        ...(viral ? { viral: viralConsent } : {}),
       });
       if (subRes.data?.error) {
         if (applyServerFlags(subRes.data)) return;
@@ -444,6 +462,7 @@ export default function SubmitEntry() {
       sendLifecycle('entry_confirmed', payload.creator_email, payload.creator_name, { title: payload.title, challenge: challenge.title || challenge.theme }).catch(() => {});
       setSubmittedTitle(payload.title);
       setPhase('success');
+      celebrate();
     } catch (e) {
       // An expired / missing sign-in is the common cause here: say so plainly
       // and send them back to log in, instead of a bare status code.
@@ -482,6 +501,7 @@ export default function SubmitEntry() {
       setPaidIntentId('');
       setSubmittedTitle(pendingPayload.title);
       setPhase('success');
+      celebrate();
     } catch (e) {
       const data = e?.response?.data ?? e?.data;
       if (data?.payment_reusable || data?.needs_verification) {
@@ -820,6 +840,15 @@ export default function SubmitEntry() {
                   {linkInput.trim() && <p>🔗 1 link (auto-captured on submit)</p>}
                 </div>
               </div>
+              {viral && (
+                <ViralEntryConsent
+                  value={viralConsent}
+                  onChange={(v) => { setViralConsent(v); setErrors((e) => { const n = { ...e }; delete n.viralConsent; return n; }); }}
+                  involvesChildren={!!viral.content?.involves_children}
+                  title={viral.title}
+                  error={errors.viralConsent}
+                />
+              )}
               <EmailVerifyGate
                 email={formData.email.trim()}
                 purpose="challenge_entry"

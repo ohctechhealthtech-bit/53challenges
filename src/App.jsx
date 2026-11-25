@@ -23,6 +23,7 @@ import ChallengeFinalists from './pages/ChallengeFinalists';
 import SubmitEntry from './pages/SubmitEntry';
 import Leaderboard from './pages/Leaderboard';
 import HallOfFame from './pages/HallOfFame';
+import ViralChallenge from './pages/ViralChallenge';
 import Ecosystem from './pages/Ecosystem';
 import About from './pages/About';
 import Login from './pages/Login';
@@ -139,6 +140,7 @@ const AuthenticatedApp = () => {
         <Route path="/challenges/:id/submit" element={<SubmitEntry />} />
         <Route path="/leaderboard" element={<Leaderboard />} />
         <Route path="/hall-of-fame" element={<HallOfFame />} />
+        <Route path="/53-seconds/:slug" element={<ViralChallenge />} />
         <Route path="/ecosystem" element={<Ecosystem />} />
         <Route path="/about" element={<About />} />
         <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>

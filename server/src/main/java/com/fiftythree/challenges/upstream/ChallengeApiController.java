@@ -125,6 +125,19 @@ public class ChallengeApiController {
     this.mapper = mapper;
   }
 
+
+  /** Challenges hidden on this site (optional, so tests can build without it). */
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
+  }
+
+  private boolean hidden(String challengeId) {
+    return hidden != null && hidden.isHidden(challengeId);
+  }
+
   @PostMapping("/api/apps/{appId}/functions/challengeApi")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -193,7 +206,7 @@ public class ChallengeApiController {
       // A draft challenge's entries must not be exposed either, so the parent
       // challenge's own status is checked first.
       String cid = firstNonBlank(str(request.get("challenge_id")), str(request.get("id")));
-      if (!cid.isEmpty() && !isPubliclyVisible(cid)) {
+      if (!cid.isEmpty() && (hidden(cid) || !isPubliclyVisible(cid))) {
         return ResponseEntity.ok(Map.of("entries", List.of(), "count", 0));
       }
     }
@@ -203,6 +216,9 @@ public class ChallengeApiController {
 
     if ("challenges".equals(action) && res.status() / 100 == 2) {
       return ResponseEntity.ok(filterChallenges(res.body()));
+    }
+    if ("entries".equals(action) && res.status() / 100 == 2) {
+      return ResponseEntity.ok(dropHiddenEntries(res.body()));
     }
     return ResponseEntity.status(res.status()).body(res.body());
   }
@@ -250,9 +266,26 @@ public class ChallengeApiController {
     return parsed;
   }
 
-  private static boolean isPublicStatus(JsonNode challenge) {
+  private boolean isPublicStatus(JsonNode challenge) {
     return !BLOCKED_STATUSES.contains(
-        challenge.path("status").asText("").toLowerCase().trim());
+        challenge.path("status").asText("").toLowerCase().trim())
+        && !hidden(challenge.path("id").asText(""));
+  }
+
+  /** Entries listed across challenges (e.g. "latest") lose any from a hidden challenge. */
+  private JsonNode dropHiddenEntries(JsonNode body) {
+    if (hidden == null || !(body instanceof ObjectNode parsed) || !parsed.path("entries").isArray()) {
+      return body;
+    }
+    var kept = mapper.createArrayNode();
+    for (JsonNode e : parsed.path("entries")) {
+      if (!hidden(e.path("challenge_id").asText(""))) kept.add(e);
+    }
+    if (kept.size() != parsed.path("entries").size()) {
+      parsed.set("entries", kept);
+      if (parsed.has("count")) parsed.put("count", kept.size());
+    }
+    return parsed;
   }
 
   // ──────────────────────────────── writes ─────────────────────────────────

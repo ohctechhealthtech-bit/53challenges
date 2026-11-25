@@ -80,6 +80,14 @@ public class LatestEntriesController {
     this.entries = entries;
   }
 
+  /** Challenges hidden on this site contribute no entries (optional for tests). */
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/latestEntries")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -90,6 +98,7 @@ public class LatestEntriesController {
       // also avoids an upstream round trip per junk challenge.
       List<JsonNode> challenges = upstream.challenges(Map.of()).stream()
           .filter(c -> !isBadChallenge(c))
+          .filter(c -> hidden == null || !hidden.isHidden(c.path("id").asText("")))
           .toList();
 
       List<Map<String, Object>> all = new ArrayList<>();
