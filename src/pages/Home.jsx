@@ -36,7 +36,7 @@ export default function Home() {
     featured: () => <FeaturedChallenges challenges={challenges} loading={loading} />,
     viral: () => <ViralSection featuredOnly signature />,
     categories: () => <CategoryCards />,
-    reactions: () => <RealReactions />,
+    reactions: () => <RealReactions challenges={challenges} />,
     how: () => <HowItWorks />,
     fame: () => <HallOfFameStrip winners={winners} loading={winnersLoading} />,
     partner: () => (

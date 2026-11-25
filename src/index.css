@@ -431,8 +431,9 @@
 }
 /* ─── Animation system: micro-interactions and ambient keyframes ───────────
    Used by src/components/animations. Transform and opacity only, so nothing
-   here triggers layout. All movement stops under prefers-reduced-motion and
-   when an admin turns animations off (html.c53-motion-off). */
+   here triggers layout. Under prefers-reduced-motion only the gentle effects
+   remain; everything stops when an admin turns animations off
+   (html.c53-motion-off). */
 @keyframes c53-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes c53-drift { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(6%,4%) scale(1.08); } }
 @keyframes c53-twinkle { 0%,100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.1); } }
@@ -474,9 +475,9 @@
 .heartbeat { animation: c53-heartbeat 1.1s ease-in-out 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .c53-drift, .c53-twinkle, .c53-travel, .c53-marquee, .shimmer-gold, .spin-slow, .heartbeat { animation: none !important; }
-  .btn-sweep::after { display: none; }
-  .c53-hover-lift:hover { transform: none; }
+  /* Gentle tier: things that travel, spin or pulse stop; colour shimmer,
+     the hover sweep and the small hover lift (user-triggered) stay. */
+  .c53-drift, .c53-twinkle, .c53-travel, .c53-marquee, .spin-slow, .heartbeat { animation: none !important; }
 }
 html.c53-motion-off .c53-drift, html.c53-motion-off .c53-twinkle, html.c53-motion-off .c53-travel,
 html.c53-motion-off .c53-marquee, html.c53-motion-off .shimmer-gold, html.c53-motion-off .spin-slow,
@@ -494,7 +495,7 @@ html.c53-motion-off .btn-sweep::after { display: none; }
   opacity: 0; transition: opacity .3s ease;
 }
 .card-lift:hover::before, .c53-hover-lift:hover::before { opacity: 1; }
-@media (hover: none), (prefers-reduced-motion: reduce) { .card-lift::before, .c53-hover-lift::before { display: none; } }
+@media (hover: none) { .card-lift::before, .c53-hover-lift::before { display: none; } }
 html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::before { display: none; }
 
 /* ---- Homepage redesign: layout and signature effects ------------------- */
@@ -529,7 +530,8 @@ html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::bef
 @keyframes c53-float { 0%,100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-10px) rotate(var(--r, 0deg)); } }
 .c53-float { animation: c53-float 7s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .gradient-text-live, .magic-border::after, .c53-float { animation: none !important; }
+  /* Gentle tier: colour shifts and the border glow stay; floating stops. */
+  .c53-float { animation: none !important; }
 }
 html.c53-motion-off .gradient-text-live, html.c53-motion-off .magic-border::after, html.c53-motion-off .c53-float { animation: none !important; }
 /* Hero parallax: elements with data-depth follow --px/--py (set on pointer move, desktop only). */

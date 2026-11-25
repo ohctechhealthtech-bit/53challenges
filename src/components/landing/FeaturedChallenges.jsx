@@ -7,7 +7,8 @@ import { TiltCard } from '@/components/animations/interactive';
 import { ENTRY_TYPE_OPTIONS } from '@/components/challenges/entryTypes';
 import { categoryMeta } from '@/lib/challenges-data';
 import { formatDate } from '@/lib/viralFormat';
-import { deadlineOf } from '@/components/landing/useHomeData';
+import { closingSoon, deadlineOf } from '@/components/landing/useHomeData';
+import FlipCountdown from '@/components/landing/FlipCountdown';
 
 const PHASE = {
   submit: { text: 'Open for entries', cls: 'bg-emerald-400 text-emerald-950' },
@@ -64,6 +65,11 @@ function Card({ c }) {
             {d && <div className="flex items-center gap-1"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /><dt className="sr-only">Closing date</dt><dd>{c.phase === 'vote' ? 'Voting closes' : c.phase === 'upcoming' ? 'Opens' : 'Entries close'} {formatDate(d)}</dd></div>}
             <div className="flex items-center gap-1"><Users className="h-3.5 w-3.5" aria-hidden="true" /><dt className="sr-only">Entries</dt><dd>{Number(c.submission_count) || 0} {Number(c.submission_count) === 1 ? 'entry' : 'entries'} · {Number(c.total_votes) || 0} votes</dd></div>
           </dl>
+          {closingSoon(c) && (
+            <div className="mt-4">
+              <FlipCountdown deadline={d} label={c.phase === 'vote' ? 'Voting closes in' : 'Entries close in'} />
+            </div>
+          )}
           <div className="mt-auto flex flex-wrap items-center gap-2 pt-5">
             <ChallengeLink challengeId={c.id} className="rounded-xl border border-white/15 px-3.5 py-2 text-sm font-bold hover:bg-white/10">View</ChallengeLink>
             {canEnter && <ChallengeLink challengeId={c.id} path="/submit" className="btn-sweep rounded-xl bg-gradient-to-r from-brand-coral to-brand-blue px-3.5 py-2 text-sm font-bold">Join Challenge</ChallengeLink>}

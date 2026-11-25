@@ -42,7 +42,7 @@ function FloatCard({ c, className, style, depth }) {
  * real open challenges; they drift slightly with the pointer on desktop.
  */
 export default function HeroLanding({ settings, challenges }) {
-  const { pointerFx, reduced } = useMotion();
+  const { pointerFx, reduced, gentle } = useMotion();
   const ref = useRef(null);
   const frame = useRef(0);
   const cards = challenges.filter((c) => c.phase === 'submit' || c.phase === 'vote').slice(0, 3);
@@ -100,7 +100,7 @@ export default function HeroLanding({ settings, challenges }) {
         {/* Media + floating real challenges. Reserved height: nothing shifts as images load. */}
         <div className="relative mx-auto aspect-[4/3.4] w-full max-w-[620px]">
           <div className="c53-parallax absolute inset-[6%_8%_10%_4%] overflow-hidden rounded-[2rem] border border-white/10 bg-white/5 shadow-2xl" data-depth="6">
-            {settings.video && !reduced ? (
+            {settings.video && !reduced && !gentle ? (
               <video src={settings.video} poster={media || undefined} autoPlay muted loop playsInline preload="metadata" className="h-full w-full object-cover" aria-label="53 Challenges in action" />
             ) : media ? (
               <img src={media} alt={settings.image ? 'People taking part in a 53 Challenge' : (cards[0]?.theme || 'A current challenge')} decoding="async" className="h-full w-full object-cover" />

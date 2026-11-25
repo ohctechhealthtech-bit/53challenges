@@ -61,6 +61,6 @@ export function useMotion() {
 }
 
 const FALLBACK = {
-  reduced: true, level: 0, speed: 1, opacity: 1, backgrounds: false, pointerFx: false, small: false,
+  reduced: true, gentle: false, level: 0, speed: 1, opacity: 1, backgrounds: false, pointerFx: false, small: false,
   presetFor: () => ({ key: 'none', background: null, colors: ['#1677C8', '#F5C44E'], intensity: 0 }),
 };

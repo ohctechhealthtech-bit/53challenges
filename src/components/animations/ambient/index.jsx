@@ -75,8 +75,9 @@ export function ScrollProgress({ color = 'linear-gradient(90deg,#1677C8,#F5C44E)
  * five seconds must be pausable). It also pauses off screen and with reduced
  * motion, where it shows as a static, wrapping row.
  */
-export function Ticker({ items = [], className = '', speed: base = 40 }) {
-  const { reduced, speed } = useMotion();
+export function Ticker({ items = [], className = '', speed: base = 40, label = 'Scrolling content', staticScroll = false, gap = 'gap-10 pr-10' }) {
+  const { reduced: off, gentle, speed } = useMotion();
+  const reduced = off || gentle;
   const ref = useRef(null);
   const [visible, setVisible] = useState(true);
   const [paused, setPaused] = useState(false);
@@ -89,13 +90,16 @@ export function Ticker({ items = [], className = '', speed: base = 40 }) {
   }, []);
   if (!items.length) return null;
   if (reduced) {
-    return <div className={`flex flex-wrap justify-center gap-x-8 gap-y-2 ${className}`}>{items.map((t, i) => <span key={i}>{t}</span>)}</div>;
+    // Still: a swipeable row (photos) or a wrapping line (text).
+    return staticScroll
+      ? <div className={`flex gap-4 overflow-x-auto pb-2 ${className}`} aria-label={label}>{items.map((t, i) => <span key={i} className="shrink-0">{t}</span>)}</div>
+      : <div className={`flex flex-wrap justify-center gap-x-8 gap-y-2 ${className}`}>{items.map((t, i) => <span key={i}>{t}</span>)}</div>;
   }
   const running = visible && !paused;
   return (
-    <div ref={ref} className={`group relative flex items-center overflow-hidden ${className}`}>
+    <div ref={ref} className={`group relative flex items-center overflow-hidden ${className}`} aria-label={label}>
       <div
-        className="c53-marquee flex shrink-0 gap-10 whitespace-nowrap pr-10"
+        className={`c53-marquee flex shrink-0 whitespace-nowrap ${gap}`}
         style={{ animationDuration: `${base / speed}s`, animationPlayState: running ? 'running' : 'paused' }}
       >
         {[...items, ...items].map((t, i) => <span key={i} aria-hidden={i >= items.length || undefined}>{t}</span>)}
@@ -103,7 +107,7 @@ export function Ticker({ items = [], className = '', speed: base = 40 }) {
       <button
         type="button"
         onClick={() => setPaused((p) => !p)}
-        aria-label={paused ? 'Play scrolling text' : 'Pause scrolling text'}
+        aria-label={paused ? `Play: ${label}` : `Pause: ${label}`}
         className="absolute right-1 grid h-7 w-7 place-items-center rounded-full bg-black/40 text-white opacity-60 backdrop-blur transition hover:opacity-100 focus-visible:opacity-100"
       >
         {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
@@ -114,7 +118,8 @@ export function Ticker({ items = [], className = '', speed: base = 40 }) {
 
 /** A background image that moves a little slower than the page. */
 export function ParallaxBanner({ src, className = '', children, strength = 60, imgClassName = 'object-cover' }) {
-  const { reduced } = useMotion();
+  const { reduced: off, gentle } = useMotion();
+  const reduced = off || gentle;
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] });
   const y = useTransform(scrollYProgress, [0, 1], [-strength, strength]);

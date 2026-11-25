@@ -5,6 +5,7 @@ import { challengeApi } from '@/lib/challengeApi';
 import EntryThumb from '@/components/challenges/EntryThumb';
 import ShareButton from '@/components/viral/ShareButton';
 import { FadeUp, Stagger, StaggerItem } from '@/components/animations/entrance';
+import CommunityMarquee from '@/components/landing/CommunityMarquee';
 
 const isVideo = (u) => /\.(mp4|mov|m4v|webm)(\?|$)/i.test(String(u || ''));
 
@@ -53,7 +54,7 @@ function ReactionCard({ e }) {
  * moderator-approved entries and leaves out children's entries until a
  * guardian approves). With nothing approved yet, an invitation to take part.
  */
-export default function RealReactions() {
+export default function RealReactions({ challenges = [] }) {
   const [state, setState] = useState({ entries: [], loading: true });
   useEffect(() => {
     let alive = true;
@@ -75,6 +76,7 @@ export default function RealReactions() {
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-gold">From the community</p>
           <h2 id="reactions-heading" className="mt-2 font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">Watch real reactions</h2>
         </FadeUp>
+        <CommunityMarquee challenges={challenges} />
         {state.entries.length === 0 ? (
           <FadeUp className="mt-8 rounded-3xl border border-white/10 bg-white/[0.04] p-8 text-center">
             <Share2 className="mx-auto h-8 w-8 text-brand-aqua" aria-hidden="true" />

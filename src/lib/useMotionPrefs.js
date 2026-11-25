@@ -2,8 +2,15 @@
  * What the visitor's browser and the admin allow, in one place. Every
  * animation component asks this before animating.
  *
- *  - OS "reduce motion"          -> no movement; content shown immediately
- *  - admin switch / intensity Off -> same
+ *  - admin switch / intensity Off -> no animation at all; content shown at once
+ *  - OS "reduce motion"          -> the GENTLE tier: effects that do not move
+ *                                    things across the screen stay (fades,
+ *                                    colour-shifting text, card spotlight and
+ *                                    borders, the slow aurora); parallax,
+ *                                    floating, tilt, magnetic pull, marquees
+ *                                    and confetti are off. (Framer Motion's
+ *                                    reducedMotion="user" drops transforms
+ *                                    and keeps opacity, which is exactly this.)
  *  - low-power device / Save-Data -> no WebGL backgrounds (gradient instead)
  *  - touch / coarse pointer       -> no tilt or magnetic effects
  *  - phones                       -> backgrounds only if the admin allows it,
@@ -58,15 +65,17 @@ export function useMotionPrefs() {
 
   return useMemo(() => {
     const level = admin.enabled ? INTENSITY[admin.intensity] ?? 1 : 0;
-    const reduced = osReduced || level === 0;
+    const reduced = level === 0;
+    const gentle = !reduced && osReduced;
     const backgrounds = !reduced && supportsWebGL2() && !lowPowerDevice() && (!small || admin.mobile);
     return {
       reduced,
+      gentle,
       level,
       speed: admin.speed,
       opacity: admin.opacity,
       backgrounds,
-      pointerFx: !reduced && !coarse,
+      pointerFx: !reduced && !gentle && !coarse,
       small,
       /** Effective preset for a page group (admin override, else the default). */
       presetFor(page) {

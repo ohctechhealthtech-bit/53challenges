@@ -9,6 +9,7 @@ import { statusLabel, titleCase, toLocalDT, dtToIso, weightsLocked } from '@/com
 import EntryTypeCards from '@/components/admin/challenges/EntryTypeCards';
 import CoverImagePicker from '@/components/challenges/CoverImagePicker';
 import ChallengeIntroFields from '@/components/challenges/intro/ChallengeIntroFields';
+import HideOnSiteNotice from '@/components/admin/challenges/HideOnSiteNotice';
 import { CONTENT_TYPE_OPTIONS, normalizeContentType } from '@/lib/contentType';
 
 const deepEqual = (a, b) => {
@@ -219,11 +220,7 @@ export default function ChallengeFormDialog({
 
         {intro && <p className="text-sm text-muted-foreground">{intro}</p>}
 
-        {readOnly && (
-          <p className="rounded-xl border border-border bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
-            This challenge belongs to an archived season, so it is permanently read-only.
-          </p>
-        )}
+        {readOnly && <HideOnSiteNotice challenge={full || challenge} />}
 
         <div className="space-y-4">
           {!readOnly && (

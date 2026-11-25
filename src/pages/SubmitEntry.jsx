@@ -27,6 +27,7 @@ import PromoCallout from '@/components/promo/PromoCallout';
 import ShareButtons from '@/components/promo/ShareButtons';
 import { viralApi } from '@/lib/viralApi';
 import { celebrate } from '@/lib/confetti';
+import { DrawCheck } from '@/components/animations/interactive';
 import ViralEntryConsent, { EMPTY_CONSENT, checkVideoFile, consentComplete } from '@/components/viral/ViralEntryConsent';
 
 const STEP_LABELS = ['Participant Info', 'Submission Details', 'Content', 'Review & Submit'];
@@ -555,8 +556,9 @@ export default function SubmitEntry() {
   if (phase === 'success') {
     return (
       <div className="container-tight py-16 text-center">
-        <div className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-500/15 text-emerald-400">
-          <Check className="h-10 w-10" />
+        <div className="relative mx-auto grid h-24 w-24 place-items-center rounded-full bg-emerald-500/15 shadow-[0_0_60px_-10px_rgba(16,185,129,0.6)]">
+          <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/20 motion-reduce:hidden" aria-hidden="true" />
+          <DrawCheck size={56} className="relative text-emerald-400" />
         </div>
         <h1 className="mt-6 font-heading text-3xl font-extrabold">Your entry has been submitted</h1>
         <div className="mx-auto my-5 max-w-sm rounded-xl border border-border bg-card p-4 text-sm">

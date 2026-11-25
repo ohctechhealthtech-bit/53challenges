@@ -62,11 +62,12 @@ export default function AnimationSettings() {
   const presetKey = draft.pages[previewPage] || PAGE_GROUPS[previewPage].preset;
   const preset = { key: presetKey, ...PRESETS[presetKey] };
   const previewPrefs = {
-    reduced: !!osReduced || level === 0,
+    reduced: level === 0,
+    gentle: !!osReduced && level > 0,
     level,
     speed: draft.speed,
     opacity: draft.opacity,
-    backgrounds: !osReduced && level > 0 && supportsWebGL2(),
+    backgrounds: level > 0 && supportsWebGL2(),
     pointerFx: !osReduced && level > 0,
     small: false,
   };
@@ -79,7 +80,9 @@ export default function AnimationSettings() {
           <h2 className="flex items-center gap-2 font-heading text-xl font-bold"><Sparkles className="h-5 w-5 text-primary" /> Animation &amp; Visual Effects</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Backgrounds, entrances and hover effects on the public pages. Sign-in, forms, checkout, dashboards and admin
-            stay plain whatever you choose, and visitors who ask their device for reduced motion never see movement.
+            stay plain whatever you choose. Visitors whose device asks for reduced motion (for example Windows with
+            "Animation effects" off) get a gentle version: fades, colour-shifting text, card glow and a slow aurora,
+            but nothing that flies, floats, tilts or scrolls by itself.
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm font-semibold">
@@ -151,7 +154,7 @@ export default function AnimationSettings() {
       </fieldset>
 
       <div className="mt-6">
-        <p className="text-sm font-semibold">Live preview <span className="font-normal text-muted-foreground">· {PAGE_GROUPS[previewPage].label}, {preset.label}{osReduced ? ' (your device asks for reduced motion, so movement is off here)' : ''}</span></p>
+        <p className="text-sm font-semibold">Live preview <span className="font-normal text-muted-foreground">· {PAGE_GROUPS[previewPage].label}, {preset.label}{osReduced ? ' (your device asks for reduced motion, so you see the gentle version)' : ''}</span></p>
         <MotionOverride value={previewPrefs}>
           <div className="relative isolate mt-2 h-56 overflow-hidden rounded-2xl bg-slate-950 text-white">
             {preset.key !== 'none' && <AnimatedBackground key={previewKey} effect={preset.background} colors={preset.colors} />}
