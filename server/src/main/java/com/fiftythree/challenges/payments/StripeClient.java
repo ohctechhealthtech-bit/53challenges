@@ -50,8 +50,33 @@ public class StripeClient {
       @Value("${app.stripe.secret-key:}") String secretKey,
       @Value("${app.stripe.publishable-key:}") String publishableKey) {
     this.mapper = mapper;
-    this.secretKey = secretKey == null ? "" : secretKey.trim();
-    this.publishableKey = publishableKey == null ? "" : publishableKey.trim();
+    String sk = secretKey == null ? "" : secretKey.trim();
+    String pk = publishableKey == null ? "" : publishableKey.trim();
+    // The publishable key is sent to every payer's browser. If the two
+    // settings were swapped, sending "publishable" would publish the secret.
+    if (isSecretKey(pk) && isPublishableKey(sk)) {
+      log.error("STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY are swapped; using them the right way round. Fix the settings.");
+      String t = sk; sk = pk; pk = t;
+    }
+    if (!pk.isEmpty() && !isPublishableKey(pk)) {
+      log.error("STRIPE_PUBLISHABLE_KEY does not start with pk_; payments are disabled so it is never sent to a browser.");
+      pk = "";
+    }
+    if (!sk.isEmpty() && !isSecretKey(sk)) {
+      log.error("STRIPE_SECRET_KEY does not start with sk_ or rk_; payments are disabled.");
+      sk = "";
+    }
+    this.secretKey = sk;
+    this.publishableKey = pk;
+  }
+
+  static boolean isPublishableKey(String k) {
+    return k.startsWith("pk_live_") || k.startsWith("pk_test_");
+  }
+
+  static boolean isSecretKey(String k) {
+    return k.startsWith("sk_live_") || k.startsWith("sk_test_")
+        || k.startsWith("rk_live_") || k.startsWith("rk_test_");
   }
 
   /** Both keys are needed: the secret to call Stripe, the publishable for the browser. */
@@ -84,6 +109,21 @@ public class StripeClient {
       String receiptEmail,
       String description,
       Map<String, String> metadata) {
+    return createPaymentIntent(amountCents, currency, receiptEmail, description, metadata, null);
+  }
+
+  /**
+   * As above, with a Stripe idempotency key: the same key within 24 hours
+   * returns the SAME intent instead of a new one, so a reloaded or
+   * double-clicked payment page can never set up a second charge.
+   */
+  public JsonNode createPaymentIntent(
+      long amountCents,
+      String currency,
+      String receiptEmail,
+      String description,
+      Map<String, String> metadata,
+      String idempotencyKey) {
 
     Map<String, String> form = new LinkedHashMap<>();
     form.put("amount", String.valueOf(amountCents));
@@ -98,7 +138,7 @@ public class StripeClient {
     for (Map.Entry<String, String> entry : metadata.entrySet()) {
       form.put("metadata[" + entry.getKey() + "]", entry.getValue() == null ? "" : entry.getValue());
     }
-    return post(INTENTS, form, "Could not start payment");
+    return post(INTENTS, form, "Could not start payment", idempotencyKey);
   }
 
   /** Reads a payment intent back, to verify it before trusting it. */
@@ -200,13 +240,19 @@ public class StripeClient {
   }
 
   private JsonNode post(String url, Map<String, String> form, String fallbackMessage) {
+    return post(url, form, fallbackMessage, null);
+  }
+
+  private JsonNode post(String url, Map<String, String> form, String fallbackMessage, String idempotencyKey) {
     try {
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
           .timeout(Duration.ofSeconds(30))
           .header("Authorization", "Bearer " + secretKey)
-          .header("Content-Type", "application/x-www-form-urlencoded")
-          .POST(HttpRequest.BodyPublishers.ofString(encode(form)))
-          .build();
+          .header("Content-Type", "application/x-www-form-urlencoded");
+      if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+        builder.header("Idempotency-Key", idempotencyKey);
+      }
+      HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(encode(form))).build();
       return read(http.send(request, HttpResponse.BodyHandlers.ofString()), fallbackMessage);
     } catch (StripeException e) {
       throw e;

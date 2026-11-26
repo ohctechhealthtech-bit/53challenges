@@ -1,4 +1,5 @@
 import { base44 } from '@/api/base44Client';
+import { uploadFile } from '@/lib/uploadFile';
 
 /**
  * Crops one source image to an exact size ("cover": fills the frame, trims
@@ -41,7 +42,7 @@ export async function cropTo(img, w, h, focus = { x: 0.5, y: 0.5 }, quality = 0.
 /** Uploads a blob to the site's media storage and returns its https URL. */
 export async function uploadBlob(blob, name = 'image.jpg') {
   const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
-  const res = await base44.integrations.Core.UploadFile({ file });
+  const res = await uploadFile(file);
   const url = res?.file_url || res?.data?.file_url;
   if (!url) throw new Error('Upload failed.');
   return url;

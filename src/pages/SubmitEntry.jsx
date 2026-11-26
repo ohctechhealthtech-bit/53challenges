@@ -29,6 +29,7 @@ import { viralApi } from '@/lib/viralApi';
 import { celebrate } from '@/lib/confetti';
 import { DrawCheck } from '@/components/animations/interactive';
 import ViralEntryConsent, { EMPTY_CONSENT, checkVideoFile, consentComplete } from '@/components/viral/ViralEntryConsent';
+import { uploadFile } from '@/lib/uploadFile';
 
 const STEP_LABELS = ['Participant Info', 'Submission Details', 'Content', 'Review & Submit'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -333,7 +334,7 @@ export default function SubmitEntry() {
     if (uploaded?.key === key) return true;        // this exact file is already up
     setUploading(true);
     try {
-      const up = await base44.integrations.Core.UploadFile({ file: firstMedia.file });
+      const up = await uploadFile(firstMedia.file);
       const mediaType = formData.images[0] ? 'image'
         : formData.videos[0] ? 'video'
           : formData.audios[0] ? 'audio' : 'document';
@@ -362,13 +363,13 @@ export default function SubmitEntry() {
         workUrl = uploaded.workUrl;
         mediaType = uploaded.mediaType;
       } else {
-        const up = await base44.integrations.Core.UploadFile({ file: firstMedia.file });
+        const up = await uploadFile(firstMedia.file);
         workUrl = up.file_url;
         mediaType = formData.images[0] ? 'image' : formData.videos[0] ? 'video' : formData.audios[0] ? 'audio' : 'document';
       }
     } else if (!firstLink && formData.textContent.trim()) {
       const textFile = new File([formData.textContent], 'content.txt', { type: 'text/plain' });
-      const up = await base44.integrations.Core.UploadFile({ file: textFile });
+      const up = await uploadFile(textFile);
       workUrl = up.file_url;
       mediaType = 'text';
     }

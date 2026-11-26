@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Image } from '@/components/ui/image';
+import { uploadFile } from '@/lib/uploadFile';
 
 export default function ChallengeBannerUpload({ value, onChange }) {
   const inputRef = useRef(null);
@@ -21,7 +22,7 @@ export default function ChallengeBannerUpload({ value, onChange }) {
     }
     setUploading(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await uploadFile(file);
       onChange(file_url);
     } catch {
       setError("That image didn't upload — please try again.");

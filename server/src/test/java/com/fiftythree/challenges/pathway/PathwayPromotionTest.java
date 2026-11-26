@@ -363,9 +363,11 @@ class PathwayPromotionTest {
     invitational.setInvitedEmails("[\"Invited@Example.com\"]");
     when(pathways.findAllNewestFirst()).thenReturn(List.of(invitational));
     when(members.findActiveByChallenge(FROM)).thenReturn(List.of(gatedMember()));
+    // The invited person is the one signed in (the email in the body is ignored).
+    when(caller.email(any())).thenReturn("invited@example.com");
 
     Map<String, Object> result = body(controller.handle(Map.of(
-        "action", "entry_check", "challenge_id", FROM, "email", "invited@example.com")));
+        "action", "entry_check", "challenge_id", FROM, "email", "someone-else@example.com")));
 
     assertEquals(true, result.get("allowed"));
   }

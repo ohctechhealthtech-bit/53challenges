@@ -103,7 +103,9 @@ public class VideoProbe {
       if (hop == 0 ? !allowed(current) : !publicHttps(current)) return null;
       HttpRequest req = HttpRequest.newBuilder(current).timeout(Duration.ofSeconds(20))
           .header("Range", "bytes=" + from + "-" + to).GET().build();
-      HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
+      // At most the window asked for, even if the server ignores Range.
+      HttpResponse<byte[]> res = http.send(req,
+          com.fiftythree.challenges.support.CappedBody.upTo(to - from + 1, false));
       int s = res.statusCode();
       if (s >= 300 && s < 400) {
         String loc = res.headers().firstValue("location").orElse(null);

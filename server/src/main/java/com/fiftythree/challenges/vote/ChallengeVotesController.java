@@ -57,7 +57,10 @@ public class ChallengeVotesController {
       if (challengeId.isEmpty()) {
         return ResponseEntity.badRequest().body(Map.of("error", "Missing challenge_id"));
       }
-      return ResponseEntity.ok(perChallenge(challengeId, str(request.get("user_email"))));
+      // Whose votes: the signed-in person's, never an email from the request
+      // (that let anyone list what any address had voted for).
+      String email = caller.email(str(request.get("session_token")));
+      return ResponseEntity.ok(perChallenge(challengeId, email == null ? "" : email));
     } catch (Exception e) {
       log.error("challengeVotes failed", e);
       return ApiErrors.internal(e);

@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -43,17 +44,53 @@ public class AgeAttestationService {
     public boolean invalid() { return age == null; }
   }
 
-  /** Validates the date, applies the rule, and writes the row either way. */
+  /**
+   * Validates the date, applies the rule, and writes the row either way.
+   *
+   * <p>The first date of birth on record is final. Someone refused as under 16
+   * cannot try again with an older date, and an adult cannot later restate
+   * theirs; corrections are an admin job. The stored date is re-evaluated, so
+   * a person refused at 15 is let through once they actually turn 16.
+   */
   public Result record(String email, String dateOfBirth) {
-    Integer age = ageFrom(dateOfBirth);
-    if (age == null) {
-      return new Result(null, false);
+    Optional<AgeAttestationEntity> existing = latest(email);
+    if (existing.isPresent()) {
+      AgeAttestationEntity row = existing.get();
+      Result now = check(row.getDateOfBirth().toString());
+      String status = now.blocked() ? "blocked_underage" : "confirmed";
+      if (!now.invalid() && !status.equals(row.getStatus())) {
+        save(email, row.getDateOfBirth().toString(), now.age(), status);
+      }
+      return now;
     }
-    boolean blocked = age < MIN_SELF_REGISTER_AGE;
+    Result result = check(dateOfBirth);
+    if (result.invalid()) {
+      return result;
+    }
     // Recorded before any refusal is returned, so an under-age attempt leaves
     // an audit trail even though the account is not allowed to continue.
-    save(email, dateOfBirth.trim(), age, blocked ? "blocked_underage" : "confirmed");
-    return new Result(age, blocked);
+    save(email, dateOfBirth.trim(), result.age(), result.blocked() ? "blocked_underage" : "confirmed");
+    return result;
+  }
+
+  /** Applies the 16+ rule to a date without recording anything. */
+  public Result check(String dateOfBirth) {
+    Integer age = ageFrom(dateOfBirth);
+    return age == null ? new Result(null, false) : new Result(age, age < MIN_SELF_REGISTER_AGE);
+  }
+
+  /** The person's current standing from the date on record, if there is one. */
+  public Optional<Result> onRecord(String email) {
+    return latest(email).map(r -> check(r.getDateOfBirth().toString()));
+  }
+
+  private Optional<AgeAttestationEntity> latest(String email) {
+    if (email == null || email.isBlank()) {
+      return Optional.empty();
+    }
+    return attestations.findLatestByEmail(email).stream()
+        .filter(r -> r.getDateOfBirth() != null)
+        .findFirst();
   }
 
   private void save(String email, String dob, int age, String status) {

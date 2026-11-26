@@ -49,6 +49,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class SubmitChallengeEntryController {
 
+  /** Entry fields never sent to the parent site (data minimisation). */
+  static final java.util.List<String> UPSTREAM_WITHHELD = java.util.List.of(
+      "guardian_address", "guardian_mobile", "guardian_relationship", "date_of_birth");
+
   private static final Logger log = LoggerFactory.getLogger(SubmitChallengeEntryController.class);
 
   private static final Set<String> CHILD_DIVISIONS = Set.of("children", "teens");
@@ -271,9 +275,11 @@ public class SubmitChallengeEntryController {
                 + "through the payment step."));
       }
     } catch (Exception e) {
-      // Fee lookup unavailable: treated as free here, and upstream validates
-      // it again before accepting the entry.
-      log.warn("Entry fee lookup failed for {} — continuing as free: {}", challengeId, e.toString());
+      // Fails closed: when the fee cannot be read, a paid challenge must not
+      // be entered for free through this path.
+      log.warn("Entry fee lookup failed for {}: {}", challengeId, e.toString());
+      return ResponseEntity.status(503).body(Map.of("error",
+          "We couldn't check this challenge's entry fee just now. Please try again in a minute."));
     }
 
     if (hasAlreadyEntered(challengeId, email)) {
@@ -332,9 +338,20 @@ public class SubmitChallengeEntryController {
     // is_minor:false and skip guardian consent entirely. The body can still
     // make someone a minor — a stricter answer is always safe — but it can no
     // longer make them an adult.
-    double attestedAge = onRecord
-        .map(a -> a.getAgeYears() == null ? 0d : a.getAgeYears())
-        .orElse(0d);
+    // Age from the date of birth on record, as of today (the stored age goes
+    // stale). An account refused as under 16 cannot enter until it is 16:
+    // younger children take part through a parent or guardian's account.
+    java.util.Optional<com.fiftythree.challenges.misc.AgeAttestationService.Result> standing =
+        ages.onRecord(email);
+    if (standing.isPresent() && standing.get().blocked()) {
+      return ResponseEntity.status(403).body(Map.of(
+          "error", com.fiftythree.challenges.misc.AgeAttestationService.UNDERAGE_MESSAGE,
+          "blocked", true));
+    }
+    double attestedAge = standing.filter(r -> !r.invalid()).map(r -> (double) r.age())
+        .orElse(onRecord
+            .map(a -> a.getAgeYears() == null ? 0d : a.getAgeYears())
+            .orElse(0d));
     double derivedAge = toDouble(entry.get("derived_age"));
     boolean isMinor = (attestedAge > 0 && attestedAge < ADULT_AGE)
         || truthy(entry.get("is_minor"))
@@ -385,6 +402,13 @@ public class SubmitChallengeEntryController {
 
     // Upstream challenge: push the entry there, forwarding the same token.
     Map<String, Object> payload = new LinkedHashMap<>(entry);
+    // Only what the parent's entry API takes (see its field contract): it uses
+    // the guardian's name and email for consent, and is_minor below. The
+    // guardian's home address, mobile and relationship, and the entrant's
+    // date of birth, are not part of its contract and stay here.
+    for (String privateField : UPSTREAM_WITHHELD) {
+      payload.remove(privateField);
+    }
     if (termsDocumentId != null) {
       payload.put("terms_accepted_at", now.toString());
       payload.put("terms_document_id", termsDocumentId);
@@ -429,11 +453,10 @@ public class SubmitChallengeEntryController {
       // verified, unconsumed and unexpired — so a rejection here means the
       // two sides disagree about a token upstream itself issued, and the
       // response text is the only evidence of why.
+      // No part of the token is logged: even a prefix narrows a credential.
       log.warn("submit_entry rejected upstream for {} on challenge {}: \"{}\""
-          + " (token {}..., local row verified_at={} expires_at={})",
+          + " (local row verified_at={} expires_at={})",
           email, challengeId, relayed,
-          str(request.get("verification_token")).length() >= 8
-              ? str(request.get("verification_token")).substring(0, 8) : "short",
           verificationRow == null ? "none" : String.valueOf(verificationRow.getVerifiedAt()),
           verificationRow == null ? "none" : String.valueOf(verificationRow.getExpiresAt()));
       Map<String, Object> out = new LinkedHashMap<>();
@@ -456,9 +479,8 @@ public class SubmitChallengeEntryController {
     if (upstreamId.isEmpty()) {
       List<String> keys = new ArrayList<>();
       result.fieldNames().forEachRemaining(keys::add);
-      log.warn("submit_entry for {} on challenge {} returned no entry id; upstream body keys={} body={}",
-          email, challengeId, keys, result.toString().length() > 600
-              ? result.toString().substring(0, 600) + "…" : result.toString());
+      log.warn("submit_entry for {} on challenge {} returned no entry id; upstream body keys={} (body not logged: it can hold personal details)",
+          email, challengeId, keys);
       return ResponseEntity.status(502).body(Map.of(
           "error", "The main 53 Challenges site accepted the request but did not confirm the entry."
               + " Nothing has been submitted — please try again, or contact us if this repeats."));

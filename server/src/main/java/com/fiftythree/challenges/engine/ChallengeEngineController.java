@@ -220,11 +220,15 @@ public class ChallengeEngineController {
     out.put("challenge_title", nz(e.getChallengeTitle()));
     out.put("title", nz(e.getTitle()));
     out.put("description", nz(e.getDescription()));
-    out.put("creator_name", nz(e.getCreatorName()));
+    // A child's entry shows a first name only and no city.
+    boolean child = isChild(e);
+    out.put("creator_name", child
+        ? com.fiftythree.challenges.support.PublicEntryView.firstNameOnly(e.getCreatorName())
+        : nz(e.getCreatorName()));
     out.put("category", nz(e.getCategory()));
     out.put("division", nz(e.getDivision()));
     out.put("state", nz(e.getState()));
-    out.put("city", nz(e.getCity()));
+    out.put("city", child ? "" : nz(e.getCity()));
     out.put("work_type", nz(e.getWorkType()));
     out.put("work_text", nz(e.getWorkText()));
     out.put("work_link", nz(e.getWorkLink()));

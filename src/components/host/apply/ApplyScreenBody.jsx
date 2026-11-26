@@ -1,5 +1,6 @@
 /** Renders the body for one wizard screen key (see src/lib/applyWizardModel.js). */
 import QuestionTiles from '@/components/host/QuestionTiles';
+import { setHostGuestProof } from '@/lib/hostPortalClient';
 import AddonPicker from '@/components/host/AddonPicker';
 import OrganisationStep from '@/components/host/apply/OrganisationStep';
 import WinnerPolicyStep from '@/components/host/apply/WinnerPolicyStep';
@@ -63,7 +64,7 @@ export default function ApplyScreenBody({
         <EmailVerifyStep
           email={verifyEmail}
           verified={!!answers.email_verified && answers.verified_email === verifyEmail}
-          onVerified={() => { set('email_verified', true); set('verified_email', verifyEmail); }}
+          onVerified={(token) => { setHostGuestProof(verifyEmail, token); set('email_verified', true); set('verified_email', verifyEmail); }}
           onAdvance={onAdvance}
         />
       );

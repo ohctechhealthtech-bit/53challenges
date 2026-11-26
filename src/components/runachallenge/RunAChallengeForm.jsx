@@ -5,6 +5,7 @@ import { addAudienceMember } from '@/lib/marketing';
 import { Section, Field, TextInput, TextArea, Select, MultiSelect, Checkbox } from '@/components/runachallenge/FormControls';
 import { orderedTaxonomy } from '@/lib/taxonomy';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
+import { uploadFile } from '@/lib/uploadFile';
 
 /** Submits through sponsorApplication; refusals come back as {error} rather than a throw. */
 async function submitSponsorEnquiry(payload) {
@@ -152,7 +153,7 @@ export default function RunAChallengeForm({ onSuccess }) {
       let attachment_url = '';
       if (fileRef.current?.files?.[0]) {
         try {
-          const up = await base44.integrations.Core.UploadFile({ file: fileRef.current.files[0] });
+          const up = await uploadFile(fileRef.current.files[0]);
           attachment_url = up.file_url || '';
         } catch { /* attachment is optional */ }
       }

@@ -24,7 +24,7 @@ public interface PartnerProspectQueryRepository
    * organisation. The button disables itself after one click, but that is a
    * client-side guard and a refresh or a second tab undoes it.
    */
-  @Query("select p from PartnerInquiryEntity p where lower(p.companyName) = :name "
+  @Query("select p from PartnerInquiryEntity p where p.companyName = :name "
       + "and p.howHeard = :source order by p.createdDate desc, p.id asc")
   List<PartnerInquiryEntity> findProspectByName(
       @Param("name") String name, @Param("source") String source);

@@ -215,9 +215,14 @@ public class EntityApiController {
       return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
     }
 
+    Map<String, Object> fields = new LinkedHashMap<>(body == null ? Map.of() : body);
+    String refused = limitForNonAdmin(resolved.name(), fields, who.admin());
+    if (refused != null) {
+      return ResponseEntity.status(403).body(Map.of("error", refused));
+    }
     Object row;
     try {
-      row = mapper.convertValue(body == null ? Map.of() : body, resolved.type());
+      row = mapper.convertValue(fields, resolved.type());
     } catch (IllegalArgumentException e) {
       return ResponseEntity.status(400).body(Map.of("error", "Invalid field in request body"));
     }
@@ -261,8 +266,13 @@ public class EntityApiController {
       return forbidden();
     }
 
+    Map<String, Object> patch = new LinkedHashMap<>(body == null ? Map.of() : body);
+    String refused = limitForNonAdmin(resolved.name(), patch, who.admin());
+    if (refused != null) {
+      return ResponseEntity.status(403).body(Map.of("error", refused));
+    }
     try {
-      apply(row, resolved, body == null ? Map.of() : body);
+      apply(row, resolved, patch);
     } catch (IllegalArgumentException e) {
       return ResponseEntity.status(400).body(Map.of("error", e.getMessage()));
     }
@@ -444,6 +454,56 @@ public class EntityApiController {
     }
     throw new IllegalArgumentException(
         "Unknown field '" + field + "' on " + resolved.name());
+  }
+
+  /**
+   * Fields a non-admin may never set, per entity: review decisions, approval
+   * locks, publication and template flags. Before this the API let a draft's
+   * owner approve their own proposal (bypassing the admin-only approval) and
+   * a message's recipient rewrite who sent it and what it said.
+   */
+  static final Map<String, Set<String>> ADMIN_ONLY_FIELDS = Map.of(
+      "ChallengeDraft", Set.of("adminFeedback", "declineReason", "isTemplate", "templateStatus",
+          "publishedAt", "publishedBy", "archivedAt", "archivedBy", "archiveReason",
+          "approvedBrandPack", "approvedBy", "approvedAt", "approvalLocked", "adminBrandAdjustments",
+          "supersededById", "supersededAt", "supersededByUser", "complianceFlags", "challengeId",
+          "lockMap", "templateAuditLog", "origin"),
+      "EntryComment", Set.of("entryId", "challengeId"));
+
+  /** For these, a non-admin may write ONLY the listed fields. */
+  static final Map<String, Set<String>> NON_ADMIN_WRITABLE_ONLY = Map.of(
+      "Message", Set.of("read"));
+
+  /** Review states a host may move their own draft into (the rest are admin decisions). */
+  static final Set<String> HOST_REVIEW_STATUSES = Set.of("draft", "submitted_for_review");
+
+  /**
+   * Removes what a non-admin may not write. Returns an error message when the
+   * request tries to set a review decision, else null.
+   */
+  static String limitForNonAdmin(String entity, Map<String, Object> body, boolean admin) {
+    if (admin || body == null) {
+      return null;
+    }
+    Set<String> blocked = ADMIN_ONLY_FIELDS.getOrDefault(entity, Set.of());
+    Set<String> only = NON_ADMIN_WRITABLE_ONLY.get(entity);
+    String error = null;
+    for (java.util.Iterator<Map.Entry<String, Object>> it = body.entrySet().iterator(); it.hasNext(); ) {
+      Map.Entry<String, Object> field = it.next();
+      String attribute = Entities.toAttribute(field.getKey());
+      if (RESERVED.contains(attribute)) {
+        continue;
+      }
+      if (blocked.contains(attribute) || (only != null && !only.contains(attribute))) {
+        it.remove();
+        continue;
+      }
+      if ("ChallengeDraft".equals(entity) && "reviewStatus".equals(attribute)
+          && !HOST_REVIEW_STATUSES.contains(String.valueOf(field.getValue()))) {
+        error = "Only an admin can set that review status.";
+      }
+    }
+    return error;
   }
 
   /** Copies the patch onto the row, skipping unknown and reserved columns. */

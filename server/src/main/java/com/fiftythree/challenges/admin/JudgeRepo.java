@@ -11,7 +11,7 @@ public interface JudgeRepo extends JpaRepository<JudgeProfileEntity, String> {
       + "order by j.createdDate desc, j.id asc")
   List<JudgeProfileEntity> findByStatus(@Param("status") String status);
 /** A person's own judge applications, newest first. */
-  @Query("select j from JudgeProfileEntity j where lower(j.email) = :email "
+  @Query("select j from JudgeProfileEntity j where j.email = :email "
       + "order by j.createdDate desc, j.id asc")
   List<JudgeProfileEntity> findByEmail(
       @Param("email") String email, org.springframework.data.domain.Limit limit);

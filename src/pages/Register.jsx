@@ -13,6 +13,7 @@ import { canSelfRegister } from "@/lib/ageGate";
 import { challengeApi } from "@/lib/challengeApi";
 import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { useAuth } from "@/lib/AuthContext";
+import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 
 export default function Register() {
   // Keep the destination through the email-verification step.
@@ -56,7 +57,7 @@ export default function Register() {
     setLoading(true);
     try {
       // Our own server records the sign-up and emails the code (through SES).
-      const res = await challengeApi.register({ email, password });
+      const res = await challengeApi.register({ email, password, date_of_birth: dob });
       if (!res?.success) {
         setError(res?.error || "Registration failed");
         return;
@@ -76,7 +77,7 @@ export default function Register() {
     try {
       // The password goes with the code: the server only confirms the
       // password the code was requested with (see LocalAccountService.verify).
-      const session = await challengeApi.verifyRegistration({ email, code: otpCode, password });
+      const session = await challengeApi.verifyRegistration({ email, code: otpCode, password, date_of_birth: dob });
       if (!session?.success || !session?.user || !session?.session_token) {
         setError(session?.error || "Invalid verification code");
         return;
@@ -284,6 +285,7 @@ export default function Register() {
           )}
         </Button>
       </form>
+      <GoogleSignInButton />
       <p className="mt-4 text-center text-sm text-muted-foreground">
         Under 16? <Link to="/guardian" className="text-primary font-medium hover:underline">A parent or guardian must register you</Link>
       </p>

@@ -14,7 +14,7 @@ public interface GuardianChildQueryRepository extends JpaRepository<GuardianChil
   }
 
   @Query("select c from GuardianChildEntity c where c.guardianId = :guardianId "
-      + "and lower(c.childEmail) = :childEmail order by c.createdDate desc, c.id asc")
+      + "and c.childEmail = :childEmail order by c.createdDate desc, c.id asc")
   List<GuardianChildEntity> findByGuardianAndChild(
       @Param("guardianId") String guardianId,
       @Param("childEmail") String childEmail,

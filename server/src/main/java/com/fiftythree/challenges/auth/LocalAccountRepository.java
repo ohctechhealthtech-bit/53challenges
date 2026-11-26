@@ -9,4 +9,11 @@ public interface LocalAccountRepository extends JpaRepository<LocalAccountEntity
   Optional<LocalAccountEntity> findByEmail(String email);
 
   Optional<LocalAccountEntity> findByResetTokenHash(String resetTokenHash);
+
+  /** Retention: sign-ups never confirmed (an email and a password hash nobody uses). */
+  @org.springframework.data.jpa.repository.Modifying
+  @org.springframework.transaction.annotation.Transactional
+  @org.springframework.data.jpa.repository.Query(
+      "delete from LocalAccountEntity a where a.emailVerified = false and a.createdDate < :cutoff")
+  int deleteUnconfirmedOlderThan(@org.springframework.data.repository.query.Param("cutoff") java.time.Instant cutoff);
 }

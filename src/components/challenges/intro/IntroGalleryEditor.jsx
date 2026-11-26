@@ -3,6 +3,7 @@ import { Upload, Loader2, X, Plus } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { uploadFile } from '@/lib/uploadFile';
 
 // Edits intro.gallery: an array of image URLs, uploaded or pasted.
 export default function IntroGalleryEditor({ value = [], onChange, disabled }) {
@@ -17,7 +18,7 @@ export default function IntroGalleryEditor({ value = [], onChange, disabled }) {
     try {
       const urls = [];
       for (const file of files) {
-        const { file_url } = await base44.integrations.Core.UploadFile({ file });
+        const { file_url } = await uploadFile(file);
         urls.push(file_url);
       }
       onChange([...value, ...urls]);

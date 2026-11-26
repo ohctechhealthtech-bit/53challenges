@@ -9,14 +9,18 @@ import org.springframework.data.repository.query.Param;
 public interface UserRepository extends JpaRepository<UserEntity, String> {
 
   /** Email comparison is case-insensitive: addresses are normalised to lower case on write. */
-  @Query("select u.role from UserEntity u where lower(u.email) = lower(:email)")
+  // Email lookups compare the column directly (no lower()): every table is
+  // utf8mb4_unicode_ci, which already compares text case-insensitively, and
+  // a function around the column would stop MariaDB using its index. This
+  // one runs on every signed-in request.
+  @Query("select u.role from UserEntity u where u.email = :email")
   Optional<String> findRoleByEmail(@Param("email") String email);
 
   /**
    * The caller's record id, for audit entries that carry both id and email.
    * Empty when the email belongs to no local user.
    */
-  @Query("select u.id from UserEntity u where lower(u.email) = lower(:email)")
+  @Query("select u.id from UserEntity u where u.email = :email")
   Optional<String> findIdByEmail(@Param("email") String email);
 
   /** Admin addresses, for the alerts that go to whoever is on duty. */
@@ -25,10 +29,10 @@ public interface UserRepository extends JpaRepository<UserEntity, String> {
   List<String> findAdminEmails(org.springframework.data.domain.Limit limit);
 
   /** Every row for an address (the table has no unique key on email). */
-  @Query("select u from UserEntity u where lower(u.email) = lower(:email)")
+  @Query("select u from UserEntity u where u.email = :email")
   List<UserEntity> findAllByEmail(@Param("email") String email);
 
   /** Whether any row for this address is suspended. */
-  @Query("select count(u) > 0 from UserEntity u where lower(u.email) = lower(:email) and u.disabled = true")
+  @Query("select count(u) > 0 from UserEntity u where u.email = :email and u.disabled = true")
   boolean isSuspended(@Param("email") String email);
 }

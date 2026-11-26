@@ -101,6 +101,19 @@ public class HostQuoteService {
       notes = notes.substring(0, 4000);
     }
 
+    // A quote that has in fact been paid must never be marked superseded (the
+    // applicant would have paid and the record would say otherwise). Check the
+    // open ones with Stripe first; a paid one stops a new quote being sent.
+    for (HostQuoteEntity open : quotes.findByRequestIdAndStatus(requestId, "pending")) {
+      if (open.getStripeSessionId() != null && !open.getStripeSessionId().isBlank()) {
+        refresh(open);
+        if ("paid".equals(open.getStatus())) {
+          return Reply.error(409, "The applicant has already paid the previous quote. "
+              + "It is now recorded as paid; check it before sending another.");
+        }
+      }
+    }
+
     Instant now = clock.instant();
     Instant expires = now.plus(LINK_TTL);
     String id = UUID.randomUUID().toString().replace("-", "").substring(0, 24);

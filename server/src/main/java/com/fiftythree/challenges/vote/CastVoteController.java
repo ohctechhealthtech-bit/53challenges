@@ -142,13 +142,24 @@ public class CastVoteController {
       vote.setCreatedDate(Instant.now());
       vote.setUpdatedDate(Instant.now());
       vote.setIsSample(false);
-      votes.save(vote);
+      try {
+        votes.saveAndFlush(vote);
+      } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
+        // Two clicks raced past the check above; the unique index (db/012)
+        // let only one in.
+        return ResponseEntity.ok(Map.of(
+            "success", false,
+            "duplicate", true,
+            "error", "You already voted for this entry.",
+            "votes", votes.countValidForEntry(entryId)));
+      }
 
-      // The denormalised counter on the entry is kept roughly in step, but the
-      // number returned is counted from the vote table — that is the source of
-      // truth every other endpoint reads.
+      // The denormalised counter is set from the vote table (the source of
+      // truth), not incremented: two votes at once each read the old value
+      // and the second increment was lost.
+      long counted = votes.countValidForEntry(entryId);
       entries.findById(entryId).ifPresent(e -> {
-        e.setVoteCount((e.getVoteCount() == null ? 0 : e.getVoteCount()) + 1);
+        e.setVoteCount((double) counted);
         entries.save(e);
       });
 

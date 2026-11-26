@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
 import AnimatedSection from '@/components/animations/AnimatedSection';
 import { FadeUp, Letters, Stagger, StaggerItem } from '@/components/animations/entrance';
+import { uploadFile } from '@/lib/uploadFile';
 
 export default function BecomeJudge() {
   const [form, setForm] = useState({
@@ -71,7 +72,7 @@ export default function BecomeJudge() {
     setUploading(true);
     try {
       for (const file of files) {
-        const { file_url } = await base44.integrations.Core.UploadFile({ file });
+        const { file_url } = await uploadFile(file);
         setUploads((u) => [...u, { name: file.name, url: file_url, size: file.size, type: file.type }]);
       }
     } catch {

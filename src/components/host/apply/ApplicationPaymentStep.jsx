@@ -9,6 +9,7 @@ import { Loader2, Lock, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { hostPortal } from '@/lib/hostPortalClient';
 import { formatAud } from '@/lib/hostDeposit';
+import PaymentDisclosure from '@/components/PaymentDisclosure';
 
 function PayForm({ amount, invoiceId, clientSecret, onPaid }) {
   const stripe = useStripe();
@@ -53,6 +54,7 @@ function PayForm({ amount, invoiceId, clientSecret, onPaid }) {
     <form onSubmit={pay} className="space-y-4">
       <div className="rounded-2xl border border-border bg-card p-4">
         <PaymentElement />
+        <PaymentDisclosure kind="host" />
       </div>
       {message && (
         <p className="flex items-center gap-1 text-sm text-destructive">

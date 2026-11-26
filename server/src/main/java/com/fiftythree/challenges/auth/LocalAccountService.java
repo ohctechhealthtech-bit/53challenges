@@ -51,7 +51,10 @@ public class LocalAccountService {
   static final String RESET_PREFIX = "la_";
 
   private static final SecureRandom RANDOM = new SecureRandom();
-  private static final BCryptPasswordEncoder BCRYPT = new BCryptPasswordEncoder();
+  // Cost 12 for new hashes; existing cost-10 hashes still verify.
+  private static final BCryptPasswordEncoder BCRYPT = new BCryptPasswordEncoder(12);
+  /** BCrypt reads at most 72 bytes; a cap also stops huge inputs being hashed. */
+  static final int MAX_PASSWORD = 128;
   /**
    * Compared against when there is no account, so a wrong address takes as
    * long to refuse as a wrong password and response time does not reveal
@@ -100,6 +103,9 @@ public class LocalAccountService {
     }
     if (password == null || password.length() < MIN_PASSWORD) {
       return Outcome.fail(400, "Password must be at least " + MIN_PASSWORD + " characters.");
+    }
+    if (password.length() > MAX_PASSWORD) {
+      return Outcome.fail(400, "Password must be at most " + MAX_PASSWORD + " characters.");
     }
 
     Optional<LocalAccountEntity> existing = accounts.findByEmail(email);
@@ -206,6 +212,54 @@ public class LocalAccountService {
     boolean matches = BCRYPT.matches(password,
         account.map(LocalAccountEntity::getPasswordHash).orElse(DUMMY_HASH));
     return matches && account.isPresent() ? Optional.of(identity(account.get())) : Optional.empty();
+  }
+
+  /**
+   * Sign-in with an address Google has verified (see GoogleIdTokenVerifier).
+   *
+   * <p>A confirmed account is simply signed in. An unfinished sign-up is
+   * confirmed, since Google has just proved the person owns the address;
+   * the password typed at that unfinished sign-up is discarded (it may have
+   * been set by someone else). A new person gets an account with a
+   * random password nobody knows; "Forgot password" sets one if they ever
+   * want to sign in without Google.
+   */
+  public Optional<UpstreamAuthClient.AuthenticatedUser> signInWithVerifiedEmail(String rawEmail, String fullName) {
+    String email = norm(rawEmail);
+    if (!EMAIL.matcher(email).matches()) {
+      return Optional.empty();
+    }
+    Instant now = clock.instant();
+    LocalAccountEntity account = accounts.findByEmail(email).orElseGet(() -> {
+      LocalAccountEntity fresh = new LocalAccountEntity();
+      fresh.setId(UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+      fresh.setEmail(email);
+      fresh.setCreatedDate(now);
+      byte[] secret = new byte[32];
+      RANDOM.nextBytes(secret);
+      fresh.setPasswordHash(BCRYPT.encode(java.util.Base64.getEncoder().encodeToString(secret)));
+      return fresh;
+    });
+    if (fullName != null && !fullName.isBlank() && (account.getFullName() == null || account.getFullName().isBlank())) {
+      account.setFullName(fullName.trim());
+    }
+    if (!account.isEmailVerified()) {
+      // Never verified means nobody has proved they own this address — so a
+      // password set on it may be someone else's (register with a victim's
+      // email, wait for them to use Google). Throw that password away.
+      byte[] reset = new byte[32];
+      RANDOM.nextBytes(reset);
+      account.setPasswordHash(BCRYPT.encode(java.util.Base64.getEncoder().encodeToString(reset)));
+      account.setEmailVerified(true);
+      account.setVerifiedAt(now);
+      account.setCodeHash(null);
+      account.setCodeExpiresAt(null);
+      account.setCodeAttempts(0);
+    }
+    account.setUpdatedDate(now);
+    accounts.save(account);
+    log.info("Signed in with Google: {}", email);
+    return Optional.of(identity(account));
   }
 
   // ─────────────────────── accounts made for people ───────────────────────
@@ -326,6 +380,9 @@ public class LocalAccountService {
     if (newPassword == null || newPassword.length() < MIN_PASSWORD) {
       return Outcome.fail(400, "Password must be at least " + MIN_PASSWORD + " characters.");
     }
+    if (newPassword.length() > MAX_PASSWORD) {
+      return Outcome.fail(400, "Password must be at most " + MAX_PASSWORD + " characters.");
+    }
     Optional<LocalAccountEntity> found = usableReset(token);
     if (found.isEmpty()) {
       return Outcome.fail(410, "This password reset link has expired or was already used. Please request a new one.");
@@ -337,8 +394,20 @@ public class LocalAccountService {
     account.setResetExpiresAt(null);
     account.setUpdatedDate(now);
     accounts.save(account);
+    // A new password signs the account out everywhere: whoever prompted the
+    // reset may be holding a stolen session.
+    if (revocations != null) {
+      revocations.revokeAll(account.getEmail());
+    }
     log.info("Local account password reset: {}", account.getEmail());
     return Outcome.ok();
+  }
+
+  private com.fiftythree.challenges.security.SessionRevocations revocations;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setRevocations(com.fiftythree.challenges.security.SessionRevocations revocations) {
+    this.revocations = revocations;
   }
 
   private Optional<LocalAccountEntity> usableReset(String token) {

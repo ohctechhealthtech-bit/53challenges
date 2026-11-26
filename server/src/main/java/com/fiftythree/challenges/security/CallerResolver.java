@@ -35,19 +35,35 @@ public class CallerResolver {
     this.users = users;
   }
 
+  private SessionRevocations revocations;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setRevocations(SessionRevocations revocations) {
+    this.revocations = revocations;
+  }
+
   /**
    * The caller's email, from the JWT if the filter authenticated one, otherwise
    * from the legacy session token. Null when neither is present or valid.
    */
   public String email(String sessionToken) {
     String found = null;
+    java.time.Instant issuedAt = null;
     var auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth != null && auth.isAuthenticated() && auth.getPrincipal() instanceof String email
         && !email.isBlank() && !"anonymousUser".equals(email)) {
       found = email.toLowerCase().trim();
+      if (auth.getDetails() instanceof io.jsonwebtoken.Claims claims && claims.getIssuedAt() != null) {
+        issuedAt = claims.getIssuedAt().toInstant();
+      }
     } else {
       CustomSessionVerifier.Session session = customSession.verify(sessionToken);
       found = session == null ? null : session.email();
+      issuedAt = session == null ? null : session.issuedAt();
+    }
+    // Signed out everywhere (or password reset) after this session was issued.
+    if (found != null && revocations != null && !revocations.stillValid(found, issuedAt)) {
+      return null;
     }
     // A suspended account is treated as signed out everywhere, including
     // sessions issued before it was suspended.

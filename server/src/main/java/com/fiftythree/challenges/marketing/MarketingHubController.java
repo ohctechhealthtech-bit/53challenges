@@ -145,7 +145,9 @@ public class MarketingHubController {
 
     try {
       return switch (action) {
-        case "addAudience" -> requireSignedIn(email, () -> addAudience(p));
+        // Your own address only; an admin may add someone else.
+        case "addAudience" -> requireSignedIn(email, () -> addAudience(
+            caller.isAdmin(sessionToken) ? p : withEmail(p, email)));
         case "sendLifecycle" -> sendLifecycle(p, email, sessionToken);
         case "mySponsorProfile" -> requireSignedIn(email, () -> mySponsorProfile(email));
         case "applyAsSponsor" -> requireSignedIn(email, () -> applyAsSponsor(p, email));
@@ -1045,4 +1047,11 @@ public class MarketingHubController {
   private static String newId() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 24);
   }
+
+  private static Map<String, Object> withEmail(Map<String, Object> p, String email) {
+    Map<String, Object> copy = new java.util.LinkedHashMap<>(p);
+    copy.put("email", email);
+    return copy;
+  }
+
 }

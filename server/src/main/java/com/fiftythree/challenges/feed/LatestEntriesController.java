@@ -131,7 +131,9 @@ public class LatestEntriesController {
           if (isUnapprovedChild(e)) {
             continue;
           }
-          Map<String, Object> row = toMap(e);
+          Map<String, Object> row = toMap(e instanceof com.fasterxml.jackson.databind.node.ObjectNode o
+              ? com.fiftythree.challenges.support.PublicEntryView.sanitize(o.deepCopy())
+              : e);
           row.put("challenge_id", challengeId);
           row.put("challenge_title", challengeTitle);
           row.put("challenge_voting_ends_at", votingEnds);

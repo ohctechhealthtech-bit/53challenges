@@ -96,36 +96,59 @@ function RotatingPhrase({ phrases, still }) {
 }
 
 /** A real challenge as a small floating card. */
-function MiniCard({ c, onPlay, className, style }) {
+function MiniCard({ c, onPlay, className = '', style }) {
   const cat = categoryMeta(c.category);
   const [label, cls] = STATUS[c.phase] || ['', ''];
   const video = isVideoFile(c.intro?.video_url) ? c.intro.video_url : '';
+  const name = c.theme || c.title;
+  // A compact chip that is clickable all over: picture, status and title open
+  // the challenge; the play button (when it has a video) previews it here.
   return (
-    <div className={`absolute z-0 w-40 transition-transform duration-300 hover:z-30 sm:w-48 ${className}`} style={style}>
-      <TiltCard max={8}>
-        <div className="group overflow-hidden rounded-2xl bg-white shadow-[0_22px_44px_-18px_rgba(23,32,68,0.55)] ring-1 ring-brand-indigo/5">
-          <ChallengeLink challengeId={c.id} className="relative block h-24 overflow-hidden sm:h-28" style={{ backgroundColor: cat.color }} aria-label={`${c.theme || c.title}: open challenge`}>
-            {c.cover_image
-              ? <SmartImg width={200} src={c.cover_image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
-              : <span className="grid h-full place-items-center text-4xl" aria-hidden="true">{cat.icon}</span>}
-            {label && <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${cls}`}>{label}</span>}
+    <div className={`absolute z-20 w-[230px] ${className}`} style={style}>
+      <TiltCard max={6}>
+        <div className="group flex items-center gap-2.5 rounded-2xl bg-white p-2 pr-2.5 shadow-[0_18px_40px_-16px_rgba(23,32,68,0.55)] ring-1 ring-brand-indigo/5 transition hover:-translate-y-0.5">
+          <ChallengeLink challengeId={c.id} className="flex min-w-0 flex-1 items-center gap-2.5" aria-label={`Open challenge: ${name}`}>
+            <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl" style={{ backgroundColor: cat.color }}>
+              {c.cover_image
+                ? <SmartImg width={120} src={c.cover_image} alt="" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                : <span className="grid h-full place-items-center text-xl" aria-hidden="true">{cat.icon}</span>}
+            </span>
+            <span className="min-w-0">
+              {label && <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold ${cls}`}>{label}</span>}
+              <span className="mt-0.5 block truncate text-xs font-extrabold text-brand-indigo group-hover:underline">{name}</span>
+            </span>
           </ChallengeLink>
-          <div className="flex items-center gap-2 px-3 py-2">
-            <ChallengeLink challengeId={c.id} className="line-clamp-1 flex-1 text-xs font-extrabold text-brand-indigo hover:underline">{c.theme || c.title}</ChallengeLink>
-            {video ? (
-              <button type="button" onClick={() => onPlay(video)} className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-pink text-white" aria-label={`Play the ${c.theme || c.title} preview`}><Play className="ml-0.5 h-3.5 w-3.5" /></button>
-            ) : (
-              <ChallengeLink challengeId={c.id} className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand-blue text-white" aria-label={`Explore ${c.theme || c.title}`}><Compass className="h-3.5 w-3.5" /></ChallengeLink>
-            )}
-          </div>
+          {video ? (
+            <button type="button" onClick={() => onPlay(video)} className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-pink text-white" aria-label={`Play the ${name} preview`}><Play className="ml-0.5 h-3.5 w-3.5" /></button>
+          ) : (
+            <ChallengeLink challengeId={c.id} className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-blue text-white" aria-label={`Explore ${name}`} tabIndex={-1}><Compass className="h-3.5 w-3.5" /></ChallengeLink>
+          )}
         </div>
       </TiltCard>
     </div>
   );
 }
 
+/**
+ * The poster as a link: a challenge's photo opens that challenge; an admin
+ * photo opens the challenge list. A visible label says so.
+ */
+function PosterLink({ challenge, children }) {
+  const label = challenge ? `View challenge: ${challenge.theme || challenge.title}` : 'Explore all challenges';
+  const chip = (
+    <span className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-extrabold text-brand-indigo shadow-lg transition group-hover:bg-brand-pink group-hover:text-white">
+      {challenge ? 'View challenge' : 'Explore challenges'} <ArrowRight className="h-3.5 w-3.5" />
+    </span>
+  );
+  return challenge ? (
+    <ChallengeLink challengeId={challenge.id} className="group absolute inset-0 block" aria-label={label}>{children}{chip}</ChallengeLink>
+  ) : (
+    <Link to="/challenges" className="group absolute inset-0 block" aria-label={label}>{children}{chip}</Link>
+  );
+}
+
 /** The cinematic frame: gradient border, video with play/pause, sound and full screen. */
-function VideoFrame({ src, poster, captions, autoplay, loop, still, title }) {
+function VideoFrame({ src, poster, posterChallenge, captions, autoplay, loop, still, title }) {
   const box = useRef(null);
   const vid = useRef(null);
   const [playing, setPlaying] = useState(false);
@@ -183,9 +206,13 @@ function VideoFrame({ src, poster, captions, autoplay, loop, still, title }) {
             {captions && <track kind="captions" src={captions} srcLang="en" label="English" default />}
           </video>
         ) : poster ? (
-          <SmartImg width={960} loading="eager" src={poster} alt={title} className={`h-full w-full object-cover ${still ? '' : 'c53-kenburns'}`} />
+          <PosterLink challenge={posterChallenge}>
+          <SmartImg width={960} loading="eager" src={poster} alt={posterChallenge ? (posterChallenge.theme || posterChallenge.title) : title} className={`h-full w-full object-cover ${still ? '' : 'c53-kenburns'}`} />
+          </PosterLink>
         ) : (
-          <div className="grid h-full place-items-center bg-gradient-to-br from-brand-blue via-brand-violet to-brand-pink" aria-hidden="true"><Trophy className="h-32 w-32" /></div>
+          <PosterLink challenge={posterChallenge}>
+            <span className="grid h-full place-items-center bg-gradient-to-br from-brand-blue via-brand-violet to-brand-pink" aria-hidden="true"><Trophy className="h-32 w-32" /></span>
+          </PosterLink>
         )}
         <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-brand-indigo/70 to-transparent" />
         {src && (
@@ -232,7 +259,9 @@ export default function HeroVideo({ settings, challenges }) {
 
   const [override, setOverride] = useState('');
   const src = override || (small && settings.videoMobile) || settings.video || settings.videoMobile || challengeVideo;
-  const poster = settings.image || cards[0]?.cover_image || '';
+  // The poster is the first featured challenge that has a photo (and links to it).
+  const posterChallenge = settings.image ? null : (cards.find((c) => c.cover_image) || challenges.find((c) => c.cover_image && (c.phase === 'submit' || c.phase === 'vote')) || cards[0] || null);
+  const poster = settings.image || posterChallenge?.cover_image || '';
   const active = challenges.filter(isOpen).length;
 
   const BENEFITS = [
@@ -295,10 +324,10 @@ export default function HeroVideo({ settings, challenges }) {
         </div>
 
         {/* Video stage. Fixed aspect: nothing shifts while the video loads. */}
-        <div className="relative mx-auto w-full max-w-[620px] lg:max-w-none">
+        <div className="relative mx-auto w-full max-w-[620px] lg:max-w-none lg:pb-8 lg:pt-12">
           <div className="relative aspect-video">
             <div className="c53-parallax absolute inset-0 z-10" data-depth="6">
-              <VideoFrame src={src} poster={poster} captions={settings.captions} autoplay={settings.autoplay} loop={settings.loop} still={still} title="53 Challenges: people playing, laughing and celebrating" />
+              <VideoFrame src={src} poster={poster} posterChallenge={posterChallenge} captions={settings.captions} autoplay={settings.autoplay} loop={settings.loop} still={still} title="53 Challenges: people playing, laughing and celebrating" />
             </div>
             {effects && (
               <>
@@ -310,16 +339,17 @@ export default function HeroVideo({ settings, challenges }) {
                 <Bubble className="c53-bob absolute right-[18%] -top-5 z-20 hidden sm:grid" style={{ animationDelay: '-2.4s' }}>🎉</Bubble>
               </>
             )}
-            {/* Real challenges peeking out from BEHIND the video, so they never
-                cover it (or anyone's face in it); hovering one brings it forward. */}
-            {!small && cards[0] && <MiniCard c={cards[0]} onPlay={setOverride} className={`-left-16 -top-14 hidden xl:block ${still ? '' : 'c53-bob'}`} style={{ '--r': '-7deg' }} />}
-            {!small && cards[1] && <MiniCard c={cards[1]} onPlay={setOverride} className={`-right-10 -top-16 hidden lg:block ${still ? '' : 'c53-bob'}`} style={{ '--r': '6deg', animationDelay: '-2s' }} />}
-            {!small && cards[2] && <MiniCard c={cards[2]} onPlay={setOverride} className={`-bottom-14 -left-14 hidden 2xl:block ${still ? '' : 'c53-bob'}`} style={{ '--r': '4deg', animationDelay: '-3.5s' }} />}
+            {/* Real challenges as compact chips at the frame's corners: fully
+                clickable, touching only the edge of the picture, clear of the
+                video controls. */}
+            {!small && cards[1] && <MiniCard c={cards[1]} onPlay={setOverride} className={`-left-8 -top-5 hidden lg:block ${still ? '' : 'c53-bob'}`} style={{ '--r': '-3deg' }} />}
+            {!small && cards[2] && <MiniCard c={cards[2]} onPlay={setOverride} className={`-right-6 -top-6 hidden xl:block ${still ? '' : 'c53-bob'}`} style={{ '--r': '3deg', animationDelay: '-2s' }} />}
+            {!small && cards[0] && <MiniCard c={cards[0]} onPlay={setOverride} className={`-bottom-9 -left-10 hidden 2xl:block ${still ? '' : 'c53-bob'}`} style={{ '--r': '2deg', animationDelay: '-3.5s' }} />}
           </div>
           {/* On smaller screens the cards sit in a row beneath, never over the video. */}
           {cards.length > 0 && (
-            <div className="mt-5 flex justify-center gap-3 lg:hidden">
-              {cards.slice(0, small ? 2 : 3).map((c) => <MiniCard key={c.id} c={c} onPlay={setOverride} className="!static" />)}
+            <div className="mt-5 flex flex-col items-center gap-2 sm:flex-row sm:flex-wrap sm:justify-center lg:hidden">
+              {cards.slice(0, 3).map((c) => <MiniCard key={c.id} c={c} onPlay={setOverride} className="!static !w-full max-w-sm" />)}
             </div>
           )}
         </div>

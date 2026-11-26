@@ -18,7 +18,7 @@ public interface EmailVerificationQueryRepository extends JpaRepository<EmailVer
    * {@code consumed = false} alone would match nothing for those rows and every
    * verification would appear invalid.
    */
-  @Query("select v from EmailVerificationEntity v where lower(v.email) = :email "
+  @Query("select v from EmailVerificationEntity v where v.email = :email "
       + "and v.purpose = :purpose and v.token = :token "
       + "and v.verified = true and (v.consumed is null or v.consumed = false) "
       + "order by v.createdDate desc, v.id asc")
@@ -32,8 +32,14 @@ public interface EmailVerificationQueryRepository extends JpaRepository<EmailVer
     return findByEmailAndPurpose(email, purpose, Limit.of(10));
   }
 
-  @Query("select v from EmailVerificationEntity v where lower(v.email) = :email "
+  @Query("select v from EmailVerificationEntity v where v.email = :email "
       + "and v.purpose = :purpose order by v.createdDate desc, v.id asc")
   List<EmailVerificationEntity> findByEmailAndPurpose(
       @Param("email") String email, @Param("purpose") String purpose, Limit limit);
+
+  /** Retention: verification codes and tokens are only useful for minutes. */
+  @org.springframework.data.jpa.repository.Modifying
+  @org.springframework.transaction.annotation.Transactional
+  @Query("delete from EmailVerificationEntity v where v.createdDate < :cutoff")
+  int deleteOlderThan(@Param("cutoff") java.time.Instant cutoff);
 }

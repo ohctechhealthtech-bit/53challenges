@@ -42,7 +42,7 @@ public interface VoteRepository extends JpaRepository<VoteEntity, String> {
    */
   @Query("select v.entryId from VoteEntity v "
       + "where v.challengeId = :challengeId and (v.excluded is null or v.excluded = false) "
-      + "and lower(v.userEmail) = :email")
+      + "and v.userEmail = :email")
   List<String> votedEntryIds(
       @Param("challengeId") String challengeId, @Param("email") String email);
 
@@ -71,12 +71,12 @@ public interface VoteRepository extends JpaRepository<VoteEntity, String> {
       + "group by v.entryId")
   List<Object[]> countsByEntryIds(@Param("entryIds") Collection<String> entryIds);
 /** Every vote cast by one person, newest first. */
-  @Query("select v from VoteEntity v where lower(v.userEmail) = :email "
+  @Query("select v from VoteEntity v where v.userEmail = :email "
       + "order by v.createdDate desc, v.id asc")
   List<VoteEntity> findByUserEmail(@Param("email") String email);
 /** Has this person already voted on this entry? One vote per person per entry. */
   @Query("select v from VoteEntity v where v.entryId = :entryId "
-      + "and lower(v.userEmail) = :email")
+      + "and v.userEmail = :email")
   List<VoteEntity> findByEntryAndVoter(
       @Param("entryId") String entryId, @Param("email") String email);
 

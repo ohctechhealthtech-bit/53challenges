@@ -13,7 +13,7 @@ public interface AudienceQueryRepository extends JpaRepository<AudienceMemberEnt
   @Query("select m from AudienceMemberEntity m order by m.createdDate desc, m.id asc")
   List<AudienceMemberEntity> findAllNewestFirst(Limit limit);
 
-  @Query("select m from AudienceMemberEntity m where lower(m.email) = lower(:email)")
+  @Query("select m from AudienceMemberEntity m where m.email = :email")
   List<AudienceMemberEntity> findByEmail(@Param("email") String email);
 
   @Query("select m from AudienceMemberEntity m where m.organisationId = :organisationId "

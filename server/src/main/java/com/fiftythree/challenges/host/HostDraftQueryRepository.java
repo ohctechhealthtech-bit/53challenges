@@ -17,7 +17,7 @@ public interface HostDraftQueryRepository
    * can be audited, but must never be handed back as the one in progress.
    */
   @Query("select d from HostApplicationDraftEntity d "
-      + "where lower(d.ownerEmail) = lower(:email) and d.status = 'active' "
+      + "where d.ownerEmail = :email and d.status = 'active' "
       + "order by d.createdDate desc, d.id asc")
   List<HostApplicationDraftEntity> findActiveFor(@Param("email") String email);
 }

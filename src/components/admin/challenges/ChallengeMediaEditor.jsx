@@ -3,6 +3,7 @@ import { Check, ChevronDown, Film, ImagePlus, Loader2, Plus, Trash2, Upload } fr
 import { base44 } from '@/api/base44Client';
 import { challengeMediaApi } from '@/lib/challengeMediaApi';
 import { cropTo, loadImage, uploadBlob } from '@/lib/imageCrop';
+import { uploadFile as uploadClean } from '@/lib/uploadFile';
 
 const IMG_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 const VID_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
@@ -24,7 +25,7 @@ async function uploadFile(file, { kind, size }) {
   } else if (kind === 'captions' && !/\.vtt$/i.test(file.name)) {
     throw new Error('Captions must be a .vtt file.');
   }
-  const res = await base44.integrations.Core.UploadFile({ file });
+  const res = await uploadClean(file);
   const url = res?.file_url || res?.data?.file_url;
   if (!url) throw new Error('Upload failed.');
   return url;

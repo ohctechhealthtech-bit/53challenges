@@ -119,7 +119,13 @@ public class FunctionFallbackController {
         }
         Enumeration<String> values = request.getHeaders(name);
         while (values.hasMoreElements()) {
-          builder.header(name, values.nextElement());
+          String value = values.nextElement();
+          // A bearer token THIS server issued means nothing to Base44, and
+          // passing it on would hand a third party a credential for our API.
+          if ("authorization".equalsIgnoreCase(name) && isOurToken(value)) {
+            continue;
+          }
+          builder.header(name, value);
         }
       }
 
@@ -159,4 +165,23 @@ public class FunctionFallbackController {
           .body(message.getBytes(StandardCharsets.UTF_8));
     }
   }
+
+  private com.fiftythree.challenges.security.JwtService ourTokens;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setOurTokens(com.fiftythree.challenges.security.JwtService ourTokens) {
+    this.ourTokens = ourTokens;
+  }
+
+  private boolean isOurToken(String header) {
+    if (ourTokens == null || header == null || !header.startsWith("Bearer ")) {
+      return false;
+    }
+    try {
+      return ourTokens.verify(header.substring(7)) != null;
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
 }

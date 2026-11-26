@@ -74,9 +74,13 @@ public class PlanChallengeController {
 
     String sessionToken = str(request.get("session_token"));
     String email = caller.email(sessionToken);
-    // No user means the workflow called it. A user who is not an admin is a
-    // person who should not be here.
-    if (email != null && !caller.isAdmin(sessionToken)) {
+    // Admins only. It used to let callers with no session through ("the
+    // workflow called it"), which meant anyone on the internet could run the
+    // LLM on a confidential proposal and overwrite its plan.
+    if (email == null) {
+      return ResponseEntity.status(401).body(Map.of("error", "You must be signed in."));
+    }
+    if (!caller.isAdmin(sessionToken)) {
       return ResponseEntity.status(403).body(Map.of("error", "Forbidden"));
     }
 

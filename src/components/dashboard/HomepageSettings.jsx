@@ -6,6 +6,7 @@ import { HOME_DEFAULTS, HOME_KEYS, HOME_SECTIONS, parseSections, resolveHomepage
 import { challengeApi } from '@/lib/challengeApi';
 import { challengePhase } from '@/lib/challenges-data';
 import HeroVideo from '@/components/landing/HeroVideo';
+import { uploadFile } from '@/lib/uploadFile';
 
 const TEXT_KEYS = ['label', 'sentence', 'phrases', 'image', 'video', 'videoMobile', 'captions', 'challengeVideo', 'autoplay', 'loop', 'cards', 'effects', 'announcement', 'announcementLink'];
 const isVideoFile = (u) => /^https:\/\/.+\.(mp4|webm|mov|m4v)(\?|$)/i.test(String(u || ''));
@@ -27,7 +28,7 @@ function MediaField({ label, hint, value, onChange, accept, maxMb }) {
     if (maxMb && file.size > maxMb * 1024 * 1024) { setErr(`That file is ${Math.round(file.size / 1048576)} MB. Please compress it to under ${maxMb} MB (web-optimised MP4 or WebM).`); return; }
     setBusy(true);
     try {
-      const res = await base44.integrations.Core.UploadFile({ file });
+      const res = await uploadFile(file);
       const url = res?.file_url || res?.data?.file_url;
       if (!url) throw new Error('Upload failed.');
       onChange(url);

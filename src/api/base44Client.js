@@ -36,5 +36,8 @@ export const base44 = createClient({
   functionsVersion,
   serverUrl: '',
   requiresAuth: false,
+  // No visit measurement from the main client: it starts only after the
+  // visitor agrees (src/lib/consent.js, ConsentBanner).
+  analytics: { enabled: false },
   appBaseUrl: sameOriginAuthBaseUrl(appBaseUrl)
 });

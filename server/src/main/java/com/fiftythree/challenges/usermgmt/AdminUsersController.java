@@ -156,6 +156,8 @@ public class AdminUsersController {
     directory.invalidate();
     log.info("Admin {} {} {}{}", me, suspend ? "suspended" : "reactivated", email,
         suspend && !reason.isBlank() ? " (" + reason + ")" : "");
+    trail(suspend ? "admin_user_suspended" : "admin_user_reactivated", me,
+        (suspend ? "Suspended " : "Reactivated ") + email + (reason.isBlank() ? "" : ": " + reason));
     return ResponseEntity.ok(Map.of("ok", true));
   }
 
@@ -184,6 +186,8 @@ public class AdminUsersController {
     }
     directory.invalidate();
     log.info("Admin {} {} admin access for {}", me, admin ? "granted" : "removed", email);
+    trail(admin ? "admin_role_granted" : "admin_role_removed", me,
+        (admin ? "Granted" : "Removed") + " admin access for " + email);
     return ResponseEntity.ok(Map.of("ok", true));
   }
 
@@ -226,4 +230,27 @@ public class AdminUsersController {
   private static String str(Object v) {
     return v == null ? "" : String.valueOf(v);
   }
+
+  /**
+   * Admin actions on people go on the compliance audit trail (who, what, when),
+   * not only the application log, which is rotated away.
+   */
+  private void trail(String type, String admin, String detail) {
+    if (audit == null) {
+      return;
+    }
+    try {
+      audit.event(type, "", "", admin, detail);
+    } catch (Exception e) {
+      log.warn("Could not record admin action on the audit trail: {}", e.toString());
+    }
+  }
+
+  private com.fiftythree.challenges.compliance.ComplianceAuditService audit;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAudit(com.fiftythree.challenges.compliance.ComplianceAuditService audit) {
+    this.audit = audit;
+  }
+
 }

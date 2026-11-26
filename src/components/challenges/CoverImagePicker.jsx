@@ -3,6 +3,7 @@ import { Upload, Loader2, ImageIcon, X } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { uploadFile } from '@/lib/uploadFile';
 
 // A preview, an upload button, and the URL itself — editable, so an image
 // hosted elsewhere can still be pasted in. Uploads go through the same
@@ -16,7 +17,7 @@ export default function CoverImagePicker({ value, onChange, disabled }) {
     if (!file) return;
     setUploading(true);
     try {
-      const { file_url } = await base44.integrations.Core.UploadFile({ file });
+      const { file_url } = await uploadFile(file);
       onChange(file_url);
       toast.success('Image uploaded');
     } catch (err) {

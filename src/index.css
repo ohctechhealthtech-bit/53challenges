@@ -112,8 +112,34 @@
     color-scheme: light;
     @apply bg-background text-foreground;
   }
-  .host-light .c53-input {
+  .host-light .c53-input,
+  .theme-light .c53-input {
     @apply bg-white;
+  }
+  /* Light surface for forms, applications, account pages and dashboards
+     (turned on per route in Layout.jsx, and by the sign-in pages): Cloud
+     White page, white cards, Deep Indigo text, Electric Blue actions.
+     Every shadcn component reads these tokens, so they follow at once. */
+  .theme-light {
+    --background: 228 100% 99%;
+    --foreground: 228 50% 18%;
+    --card: 0 0% 100%;
+    --card-foreground: 228 50% 18%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 228 50% 18%;
+    --primary: 223 72% 49%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 228 60% 96%;
+    --secondary-foreground: 228 50% 18%;
+    --muted: 228 45% 96%;
+    --muted-foreground: 228 14% 42%;
+    --accent: 262 72% 56%;
+    --accent-foreground: 0 0% 100%;
+    --border: 228 30% 88%;
+    --input: 228 30% 85%;
+    --ring: 223 72% 49%;
+    color-scheme: light;
+    @apply bg-background text-foreground;
   }
   .c53-input {
     @apply w-full rounded-xl border border-input bg-white/5 px-4 py-2.5 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--ring];
@@ -613,3 +639,18 @@ html.c53-motion-off .c53-success-toast, html.c53-motion-off .c53-success-toast p
   .c53-mesh { animation-duration: 60s; }
 }
 html.c53-motion-off .c53-mesh, html.c53-motion-off .c53-frame-border, html.c53-motion-off .c53-sparkle, html.c53-motion-off .c53-kenburns { animation: none !important; }
+
+/* Light pages: colours that were chosen for dark backgrounds (pale text,
+   see-through white panels) are swapped for readable ones on white. */
+.theme-light .text-emerald-200, .theme-light .text-emerald-300 { color: rgb(4 120 87); }
+.theme-light .text-emerald-400 { color: rgb(5 150 105); }
+.theme-light .text-amber-200, .theme-light .text-amber-300 { color: rgb(180 83 9); }
+.theme-light .text-amber-400 { color: rgb(217 119 6); }
+.theme-light .text-violet-200, .theme-light .text-violet-300, .theme-light .text-purple-300 { color: rgb(109 40 217); }
+.theme-light .text-sky-300, .theme-light .text-blue-300 { color: rgb(3 105 161); }
+.theme-light .text-red-300, .theme-light .text-rose-300 { color: rgb(190 18 60); }
+.theme-light .text-yellow-300 { color: rgb(161 98 7); }
+.theme-light .bg-white\/5, .theme-light .bg-white\/\[0\.03\], .theme-light .bg-white\/\[0\.04\] { background-color: hsl(var(--secondary)); }
+.theme-light .bg-white\/10 { background-color: hsl(var(--muted)); }
+.theme-light .border-white\/5, .theme-light .border-white\/10, .theme-light .border-white\/15 { border-color: hsl(var(--border)); }
+.theme-light .shadow-purple-900\/40 { --tw-shadow-color: rgb(35 87 217 / .25); }

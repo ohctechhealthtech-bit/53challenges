@@ -81,9 +81,9 @@ public class PricingCalculatorController {
       return switch (action) {
         case "get_active_rate_card" -> activeRateCard();
         case "save_quote" -> saveQuote(request, email);
-        case "get_saved_quote" -> getQuote(request);
-        case "link_quote_to_intake" -> linkToIntake(request);
-        case "get_quote_for_intake" -> quoteForIntake(request);
+        case "get_saved_quote" -> getQuote(request, email, isAdmin);
+        case "link_quote_to_intake" -> linkToIntake(request, email, isAdmin);
+        case "get_quote_for_intake" -> quoteForIntake(request, email, isAdmin);
         case "list_rate_cards" -> isAdmin
             ? ResponseEntity.ok(Map.of("rate_cards", rateCards.findAllNewestVersionFirst()))
             : adminOnly();
@@ -130,7 +130,12 @@ public class PricingCalculatorController {
     q.setGst(toDouble(request.get("gst")));
     q.setTotal(toDouble(request.get("total")));
     q.setIsEnterprise(truthy(request.get("is_enterprise")));
-    q.setCreatedFor(firstNonBlank(str(request.get("created_for")), email));
+    // Who it is for is the signed-in person (an admin may quote for someone
+    // else); who made it is always recorded. The totals are the calculator's
+    // estimate for the person's own reference; nothing is charged from them.
+    q.setCreatedFor(caller.isAdmin(str(request.get("session_token")))
+        ? firstNonBlank(str(request.get("created_for")), email) : email);
+    q.setCreatedById(email);
     q.setIntakeResponseId("");
     q.setCreatedDate(now);
     q.setUpdatedDate(now);
@@ -138,13 +143,19 @@ public class PricingCalculatorController {
     return ResponseEntity.ok(Map.of("saved_quote", quotes.save(q)));
   }
 
-  private ResponseEntity<?> getQuote(Map<String, Object> request) {
+  /** Admins, or the person the quote was made by or for. */
+  private static boolean mayUse(SavedQuoteEntity q, String email, boolean isAdmin) {
+    return isAdmin || email.equalsIgnoreCase(nz(q.getCreatedById()))
+        || email.equalsIgnoreCase(nz(q.getCreatedFor()));
+  }
+
+  private ResponseEntity<?> getQuote(Map<String, Object> request, String email, boolean isAdmin) {
     String id = str(request.get("saved_quote_id"));
     if (id.isEmpty()) {
       return ResponseEntity.badRequest().body(Map.of("error", "saved_quote_id required"));
     }
     SavedQuoteEntity q = quotes.findById(id).orElse(null);
-    if (q == null) {
+    if (q == null || !mayUse(q, email, isAdmin)) {
       return ResponseEntity.status(404).body(Map.of("error", "Saved quote not found"));
     }
     Map<String, Object> out = new LinkedHashMap<>();
@@ -155,7 +166,7 @@ public class PricingCalculatorController {
     return ResponseEntity.ok(out);
   }
 
-  private ResponseEntity<?> linkToIntake(Map<String, Object> request) {
+  private ResponseEntity<?> linkToIntake(Map<String, Object> request, String email, boolean isAdmin) {
     String quoteId = str(request.get("saved_quote_id"));
     String intakeId = str(request.get("intake_response_id"));
     if (quoteId.isEmpty() || intakeId.isEmpty()) {
@@ -163,7 +174,7 @@ public class PricingCalculatorController {
           .body(Map.of("error", "saved_quote_id and intake_response_id required"));
     }
     SavedQuoteEntity q = quotes.findById(quoteId).orElse(null);
-    if (q == null) {
+    if (q == null || !mayUse(q, email, isAdmin)) {
       return ResponseEntity.status(404).body(Map.of("error", "Saved quote not found"));
     }
     q.setIntakeResponseId(intakeId);
@@ -172,13 +183,14 @@ public class PricingCalculatorController {
     return ResponseEntity.ok(Map.of("ok", true));
   }
 
-  private ResponseEntity<?> quoteForIntake(Map<String, Object> request) {
+  private ResponseEntity<?> quoteForIntake(Map<String, Object> request, String email, boolean isAdmin) {
     String intakeId = str(request.get("intake_response_id"));
     if (intakeId.isEmpty()) {
       return ResponseEntity.badRequest().body(Map.of("error", "intake_response_id required"));
     }
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("saved_quote", quotes.findForIntake(intakeId).stream().findFirst().orElse(null));
+    out.put("saved_quote", quotes.findForIntake(intakeId).stream()
+        .filter(q -> mayUse(q, email, isAdmin)).findFirst().orElse(null));
     return ResponseEntity.ok(out);
   }
 

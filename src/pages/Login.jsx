@@ -2,8 +2,9 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Mail, Lock, Loader2, ArrowRight, Sparkles } from "lucide-react";
-import Logo from "@/components/Logo";
+import { Mail, Lock, Loader2, ArrowRight, LogIn } from "lucide-react";
+import AuthLayout from "@/components/AuthLayout";
+import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import { safeReturnTo, rememberReturnTo, resumeReturnTo } from "@/lib/authReturnTo";
 import { challengeApi } from "@/lib/challengeApi";
 import { setSessionToken, setAccessToken } from "@/lib/customSession";
@@ -59,53 +60,22 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-background text-foreground">
-      {/* Brand panel */}
-      <div className="relative hidden lg:flex flex-col justify-between overflow-hidden gradient-hero p-12 xl:p-16">
-        <div className="absolute -inset-20 -z-10 bg-purple-600/20 blur-3xl" />
-        <Link to="/" className="flex items-center gap-2.5">
-          <Logo className="h-14 w-auto" />
-        </Link>
-
-        <div>
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.16em] text-[--accent]">
-            <Sparkles className="h-4 w-4" /> Australia's Creative Competition Platform
-          </p>
-          <h1 className="mt-5 font-heading text-5xl font-extrabold leading-[1.05] tracking-tight">
-            Post. Compete.<br /><span className="grad-text">Get Voted.</span>
-          </h1>
-          <p className="mt-5 max-w-md text-muted-foreground">
-            Log in to submit entries, track your submissions, and vote for the creators who move you.
-          </p>
-          <ul className="mt-8 space-y-3 text-sm text-muted-foreground">
-            <li className="flex items-center gap-3">
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/5 text-primary font-bold">1</span>
-              Join live challenges across Australia
-            </li>
-            <li className="flex items-center gap-3">
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/5 text-primary font-bold">2</span>
-              Submit your work and track review status
-            </li>
-            <li className="flex items-center gap-3">
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/5 text-primary font-bold">3</span>
-              Vote and climb the leaderboard
-            </li>
-          </ul>
-        </div>
-
-        <p className="text-xs text-muted-foreground">© {new Date().getFullYear()} 53 Challenges</p>
-      </div>
-
-      {/* Form panel */}
-      <div className="flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-md">
-          <div className="lg:hidden mb-8">
-            <Logo className="h-14 w-auto" />
-          </div>
-
-          <h2 className="font-heading text-3xl font-extrabold">Welcome back</h2>
-          <p className="mt-2 mb-7 text-muted-foreground">Log in to your account to continue.</p>
-
+    <AuthLayout
+      icon={LogIn}
+      title="Welcome back"
+      subtitle="Log in to enter challenges, vote and track your entries."
+      footer={
+        <>
+          Don't have an account?{" "}
+            <Link
+              to={"/register" + (returnTo !== "/" ? "?returnTo=" + encodeURIComponent(returnTo) : "")}
+              className="text-primary font-medium hover:underline"
+            >
+              Create one
+            </Link>
+        </>
+      }
+    >
           {error && (
             <div className="mb-4 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">{error}</div>
           )}
@@ -159,18 +129,7 @@ export default function Login() {
               )}
             </button>
           </form>
-
-          <p className="mt-7 text-center text-sm text-muted-foreground">
-            Don't have an account?{" "}
-            <Link
-              to={"/register" + (returnTo !== "/" ? "?returnTo=" + encodeURIComponent(returnTo) : "")}
-              className="text-primary font-medium hover:underline"
-            >
-              Create one
-            </Link>
-          </p>
-        </div>
-      </div>
-    </div>
+          <GoogleSignInButton />
+    </AuthLayout>
   );
 }

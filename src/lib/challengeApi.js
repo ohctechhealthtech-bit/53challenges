@@ -296,7 +296,11 @@ export const challengeApi = {
   // Per-entry vote counts + the entries the current user has already voted.
   async getChallengeVotes(challenge_id, user_email) {
     return cachedCall(`votes:${challenge_id}:${user_email || ''}`, READ_TTL_MS, async () => {
-      const res = await base44.functions.invoke('challengeVotes', { challenge_id, user_email: user_email || null });
+      const res = await base44.functions.invoke('challengeVotes', {
+        challenge_id,
+        // The server reads whose votes these are from the session, not the email.
+        session_token: user_email ? getSessionToken() : null,
+      });
       return res.data;
     });
   },
@@ -314,7 +318,7 @@ export const challengeApi = {
     });
   },
   async checkEmail(challenge_id, email) {
-    return call({ action: 'check_email', challenge_id, email });
+    return call({ action: 'check_email', challenge_id, email, session_token: getSessionToken() });
   },
   // Public running classes (live, approved) from the upstream Classes API.
   async listClasses(limit = 50) {
@@ -323,7 +327,7 @@ export const challengeApi = {
   },
   // Classes the given student email has booked/enrolled in.
   async myClasses(email) {
-    const data = await call({ action: 'my_classes', email });
+    const data = await call({ action: 'my_classes', email, session_token: getSessionToken() });
     return data.classes || [];
   },
   async login({ email, password }) {
@@ -331,11 +335,11 @@ export const challengeApi = {
   },
   // "Create account": the server emails a code (through SES), then confirms
   // it. verifyRegistration answers exactly like login on success.
-  async register({ email, password }) {
-    return call({ action: 'register', email, password });
+  async register({ email, password, date_of_birth }) {
+    return call({ action: 'register', email, password, date_of_birth });
   },
-  async verifyRegistration({ email, code, password }) {
-    return call({ action: 'verify_registration', email, code, password });
+  async verifyRegistration({ email, code, password, date_of_birth }) {
+    return call({ action: 'verify_registration', email, code, password, date_of_birth });
   },
   async resendRegistration(email) {
     return call({ action: 'resend_registration', email });

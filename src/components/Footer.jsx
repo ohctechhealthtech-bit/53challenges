@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Instagram, Facebook, Youtube } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { SITE_CONFIG, TRUST_PAGES } from '@/lib/siteConfig';
+import { reopenConsent } from '@/lib/consent';
 import SiteLogo from '@/components/SiteLogo';
 import AnimatedSection from '@/components/animations/AnimatedSection';
 
@@ -55,6 +56,7 @@ export default function Footer() {
               <motion.a href={SITE_CONFIG.social.youtube} target="_blank" rel="noopener noreferrer" aria-label="YouTube" whileHover={{ y: -3 }} className="grid h-9 w-9 place-items-center rounded-full border border-border bg-white/5 text-muted-foreground transition-colors hover:border-primary hover:text-primary"><Youtube className="h-4 w-4" /></motion.a>
             </div>
             <p className="flex items-center gap-2 font-semibold text-foreground">🇦🇺 Proudly Australian</p>
+            <button type="button" onClick={reopenConsent} className="underline-offset-2 hover:text-primary hover:underline">Privacy choices</button>
             <p>© {new Date().getFullYear()} {SITE_CONFIG.brand}</p>
           </div>
         </div>

@@ -39,7 +39,9 @@ class LlmDegradationTest {
   void setUp() {
     inquiries = mock(PartnerInquiryRepository.class);
     caller = mock(CallerResolver.class);
-    when(caller.email(any())).thenReturn(null);
+    // An admin by default: the planner is admin-only.
+    when(caller.email(any())).thenReturn("admin@example.com");
+    when(caller.isAdmin(any())).thenReturn(true);
   }
 
   private PlanChallengeController controllerWith(LlmClient llm) {
@@ -114,5 +116,12 @@ class LlmDegradationTest {
     assertEquals(403, response.getStatusCode().value());
     verify(inquiries, never()).findById(any());
     verify(llm, never()).invoke(any(), any());
+  }
+
+  @Test
+  void anAnonymousCallerIsRefusedBeforeAnythingRuns() {
+    when(caller.email(any())).thenReturn(null);
+    var response = controllerWith(unconfigured()).handle(Map.of("inquiry_id", "inq-1"));
+    org.junit.jupiter.api.Assertions.assertEquals(401, response.getStatusCode().value());
   }
 }

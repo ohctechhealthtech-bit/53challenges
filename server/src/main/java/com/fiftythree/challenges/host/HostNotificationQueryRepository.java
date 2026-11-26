@@ -12,7 +12,7 @@ public interface HostNotificationQueryRepository
     extends JpaRepository<HostNotificationEntity, String> {
 
   @Query("select n from HostNotificationEntity n "
-      + "where lower(n.recipientEmail) = lower(:email) "
+      + "where n.recipientEmail = :email "
       + "order by n.createdDate desc, n.id asc")
   List<HostNotificationEntity> findFor(@Param("email") String email, Limit limit);
 }

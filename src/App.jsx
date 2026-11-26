@@ -1,4 +1,5 @@
 import { Toaster } from "@/components/ui/toaster"
+import ConsentBanner from "@/components/ConsentBanner"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
@@ -248,6 +249,7 @@ function App() {
               <AuthenticatedApp />
             </KeyedErrorBoundary>
           </AnimationProvider>
+          <ConsentBanner />
         </Router>
         <Toaster />
         <SonnerToaster />

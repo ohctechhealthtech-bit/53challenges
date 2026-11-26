@@ -152,7 +152,7 @@ public class ImageResizeController {
       if (hop == 0 ? !allowed(current) : !publicHttps(current)) throw new IllegalStateException("host not allowed");
       HttpResponse<byte[]> res = http.send(
           HttpRequest.newBuilder(current).timeout(Duration.ofSeconds(15)).GET().build(),
-          HttpResponse.BodyHandlers.ofByteArray());
+          com.fiftythree.challenges.support.CappedBody.upTo(MAX_SOURCE_BYTES, true));
       int s = res.statusCode();
       if (s >= 300 && s < 400) {
         current = current.resolve(res.headers().firstValue("location").orElseThrow());

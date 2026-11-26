@@ -87,7 +87,7 @@ public class JudgesMasterController {
 
       if ("save_host_judges".equals(action)) {
         return ResponseEntity.ok(Map.of(
-            "success", true, "judges", upsertHostJudges(request.get("judges"))));
+            "success", true, "judges", upsertHostJudges(request.get("judges"), isAdmin)));
       }
 
       return ResponseEntity.badRequest().body(Map.of("error", "Unknown action: " + action));
@@ -204,7 +204,13 @@ public class JudgesMasterController {
   }
 
   /** Saves host-nominated judges into the register and returns their ids. */
-  private List<Map<String, Object>> upsertHostJudges(Object raw) {
+  /**
+   * Adds the judges a host names to the register. A host may only ADD people:
+   * someone already on the register is returned as they are, never renamed,
+   * re-disciplined or re-activated — that is an admin's job (it used to be
+   * open to any signed-in account).
+   */
+  private List<Map<String, Object>> upsertHostJudges(Object raw, boolean isAdmin) {
     List<?> list = raw instanceof List<?> l ? l : List.of();
     List<Map<String, Object>> saved = new ArrayList<>();
 
@@ -225,6 +231,25 @@ public class JudgesMasterController {
         disciplines.addAll(d);
       } else if (!str(j.get("expertise")).isEmpty()) {
         disciplines.add(str(j.get("expertise")));
+      }
+
+      if (!isAdmin) {
+        var lookup = upstream.getFrom(upstream.sibling("judgesMasterApi"), "judge",
+            Map.of("email", email));
+        if (lookup.status() >= 500) {
+          log.warn("Judge lookup failed (HTTP {}); not adding {}", lookup.status(), email);
+          continue;
+        }
+        JsonNode found = lookup.body();
+        JsonNode existing = found.path("judge");
+        if (!existing.path("id").asText("").isEmpty()) {
+          saved.add(Map.of(
+              "id", existing.path("id").asText(""),
+              "name", existing.path("name").asText(""),
+              "email", existing.path("email").asText(""),
+              "created", false));
+          continue;
+        }
       }
 
       Map<String, Object> payload = new LinkedHashMap<>();

@@ -152,7 +152,11 @@ public class ChallengeFundsController {
     metadata.put("email", email);
     metadata.put("user_id", userId);
 
-    JsonNode intent = stripe.createPaymentIntent(amount, "aud", null, null, metadata);
+    // One intent per person, challenge, division and fee per day: reloading
+    // the payment page returns the same intent rather than a second charge.
+    String key = "entry-" + sha256(email.toLowerCase(Locale.ROOT) + "|" + challengeId + "|"
+        + divisionId + "|" + amount + "|" + java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+    JsonNode intent = stripe.createPaymentIntent(amount, "aud", null, null, metadata, key);
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("client_secret", intent.path("client_secret").asText(""));
@@ -198,7 +202,13 @@ public class ChallengeFundsController {
     }
 
     JsonNode metadata = intent.path("metadata");
-    if (!userId.equals(metadata.path("user_id").asText(""))) {
+    // The payer is matched on the email recorded at payment AND the user id:
+    // two accounts without a local user row both have the id "", so the id
+    // alone let one claim the other's payment.
+    String paidBy = metadata.path("email").asText("").toLowerCase(Locale.ROOT).trim();
+    boolean samePayer = !paidBy.isEmpty() && paidBy.equals(sessionEmail)
+        && userId.equals(metadata.path("user_id").asText(""));
+    if (!samePayer) {
       return ResponseEntity.status(403).body(Map.of(
           "error", "This payment does not belong to your account."));
     }
@@ -390,6 +400,15 @@ public class ChallengeFundsController {
   @SuppressWarnings("unchecked")
   private static Map<String, Object> castMap(Map<?, ?> supplied) {
     return (Map<String, Object>) supplied;
+  }
+
+  private static String sha256(String text) {
+    try {
+      return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+          .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static String orEmpty(String value) {

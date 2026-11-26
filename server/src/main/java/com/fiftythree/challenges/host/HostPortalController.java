@@ -204,6 +204,11 @@ public class HostPortalController {
     }
 
     if (identity.anonymousGuest()) {
+      if (Set.of("start_application_payment", "confirm_payment", "submit_application").contains(action)) {
+        return ResponseEntity.status(401).body(Map.of(
+            "error", "Please sign in or verify your email address to continue.",
+            "needs_verification", true));
+      }
       if ("get_application_draft".equals(action)) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("draft", null);
@@ -300,13 +305,29 @@ public class HostPortalController {
     if (!GUEST_ACTIONS.contains(action)) {
       return new Identity("", "", false, false);
     }
-    Map<String, Object> answers = answersOf(request);
-    String guestEmail = firstNonBlank(
-        str(request.get("email")),
-        str(answers.get("contact_email")),
-        str(answers.get("verified_email")));
-    return new Identity("", guestEmail.isEmpty()
-        ? "guest" : guestEmail.toLowerCase(Locale.ROOT), false, true);
+    // Without a session, an email address counts only when it comes with the
+    // token from the wizard's "verify your email" code. An address typed into
+    // the request proves nothing: trusting it let anyone open, change, pay
+    // against and submit someone else's application.
+    String guestEmail = orEmpty(str(request.get("guest_email"))).trim().toLowerCase(Locale.ROOT);
+    String token = orEmpty(str(request.get("guest_verification_token"))).trim();
+    if (!guestEmail.isEmpty() && !token.isEmpty() && emailVerification != null) {
+      try {
+        emailVerification.check(guestEmail, "host_application", token);
+        return new Identity("", guestEmail, false, true);
+      } catch (IllegalStateException refused) {
+        // Falls through to an anonymous guest.
+      }
+    }
+    return new Identity("", "guest", false, true);
+  }
+
+  /** Proves a guest's email (see resolveIdentity); optional so tests can build without it. */
+  private com.fiftythree.challenges.verification.EmailVerificationService emailVerification;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setEmailVerification(com.fiftythree.challenges.verification.EmailVerificationService emailVerification) {
+    this.emailVerification = emailVerification;
   }
 
   // --------------------------------------------------------------- drafts
@@ -495,8 +516,33 @@ public class HostPortalController {
     metadata.put("owner_email", identity.email());
     metadata.put("main_app_invoice_id", parentInvoiceId);
 
+    // Same draft, amount and parent invoice -> the same Stripe intent (and the
+    // same invoice row), however often the payment screen is opened.
+    String idempotencyKey = "host-app-" + (draft == null ? identity.email() : draft.getId())
+        + "-" + cents + "-" + parentInvoiceId + "-" + Integer.toHexString(label.hashCode())
+        + "-" + Integer.toHexString(identity.email().hashCode());
     JsonNode intent = stripe.createPaymentIntent(cents, "aud",
-        identity.email().contains("@") ? identity.email() : null, label, metadata);
+        identity.email().contains("@") ? identity.email() : null, label, metadata, idempotencyKey);
+
+    String intentId = intent.path("id").asText("");
+    HostInvoiceEntity existing = intentId.isEmpty()
+        ? null : invoices.findByStripeIntent(intentId).stream().findFirst().orElse(null);
+    if (existing != null) {
+      if ("paid".equals(nz(existing.getStatus()))) {
+        return ResponseEntity.status(409).body(Map.of(
+            "error", "This application has already been paid.",
+            "invoice_id", existing.getId(), "already_paid", true));
+      }
+      Map<String, Object> again = new LinkedHashMap<>();
+      again.put("client_secret", intent.path("client_secret").asText(""));
+      again.put("publishable_key", stripe.publishableKey());
+      again.put("invoice_id", existing.getId());
+      again.put("amount", cents);
+      again.put("label", label);
+      again.put("main_app_invoice_id", parentInvoiceId);
+      again.put("main_app_price", parentPrice);
+      return ResponseEntity.ok(again);
+    }
 
     Instant now = Instant.now();
     HostInvoiceEntity invoice = new HostInvoiceEntity();
@@ -577,11 +623,10 @@ public class HostPortalController {
     // A guest is allowed here — the wizard calls this with only an invoice id
     // — but they must still own it, or hold an admin session.
     boolean owns = identity.email().equalsIgnoreCase(nz(invoice.getOwnerEmail()));
-    if (!owns && !identity.admin() && !identity.guest()) {
+    if (!owns && !identity.admin()) {
       return ResponseEntity.status(404).body(Map.of("error", "Invoice not found"));
     }
 
-    boolean justPaid = false;
     if (!"paid".equals(nz(invoice.getStatus()))) {
       if (!stripe.isConfigured()) {
         return ResponseEntity.status(500).body(Map.of("error", "Stripe keys not configured"));
@@ -591,8 +636,61 @@ public class HostPortalController {
         return ResponseEntity.status(409).body(Map.of(
             "error", "Payment has not completed yet"));
       }
+      if (!settle(invoice, intent, identity.email())) {
+        return ResponseEntity.status(409).body(Map.of(
+            "error", "The payment does not match this invoice. Please contact us."));
+      }
+    } else {
+      // Already paid (perhaps by the webhook): re-tell the parent site, which
+      // is safe to repeat, but never send the tax invoice twice.
+      afterPaid(invoice, identity.email(), false);
+    }
+    return ResponseEntity.ok(Map.of("ok", true, "invoice", invoiceJson(
+        invoices.findById(invoice.getId()).orElse(invoice))));
+  }
+
+  /**
+   * Called by the Stripe webhook for a succeeded payment intent: settles the
+   * invoice raised for it, exactly as the browser's confirm would — so a host
+   * who closes the tab after paying is still recorded as paid.
+   *
+   * @return false when no invoice belongs to this intent
+   */
+  public boolean settleFromWebhook(JsonNode intent) {
+    String intentId = intent.path("id").asText("");
+    HostInvoiceEntity invoice = intentId.isEmpty()
+        ? null : invoices.findByStripeIntent(intentId).stream().findFirst().orElse(null);
+    if (invoice == null) {
+      return false;
+    }
+    if (!"paid".equals(nz(invoice.getStatus()))) {
+      settle(invoice, intent, nz(invoice.getOwnerEmail()));
+    }
+    return true;
+  }
+
+  /**
+   * Marks an invoice paid for a succeeded intent (once), then sends the tax
+   * invoice and tells the parent site. Refuses an intent whose amount or
+   * currency differs from the invoice. Serialised per invoice so a webhook
+   * and a browser confirm arriving together cannot both send the invoice.
+   */
+  private boolean settle(HostInvoiceEntity stale, JsonNode intent, String actingEmail) {
+    synchronized (("host-invoice-" + stale.getId()).intern()) {
+      HostInvoiceEntity invoice = invoices.findById(stale.getId()).orElse(stale);
+      if ("paid".equals(nz(invoice.getStatus()))) {
+        return true;
+      }
+      long expected = invoice.getAmount() == null ? -1 : Math.round(invoice.getAmount());
+      long received = intent.has("amount_received") && !intent.path("amount_received").isNull()
+          ? intent.path("amount_received").asLong(-2) : intent.path("amount").asLong(-2);
+      String currency = intent.path("currency").asText("").toLowerCase(Locale.ROOT);
+      if (received != expected || !currency.equals(nz(invoice.getCurrency()).toLowerCase(Locale.ROOT))) {
+        log.error("Invoice {} not settled: intent {} took {} {} but invoice is {} {}", invoice.getId(),
+            intent.path("id").asText(""), received, currency, expected, invoice.getCurrency());
+        return false;
+      }
       invoice.setStatus("paid");
-      justPaid = true;
       invoice.setPaidAt(Instant.now());
       invoice.setUpdatedDate(Instant.now());
       invoices.save(invoice);
@@ -601,25 +699,31 @@ public class HostPortalController {
           String.format("We've received your payment of A$%,.2f. Thank you!",
               (invoice.getAmount() == null ? 0 : invoice.getAmount()) / 100d),
           nz(invoice.getProposalId()));
+      afterPaid(invoice, actingEmail, true);
+      return true;
     }
+  }
+
+  private void afterPaid(HostInvoiceEntity invoice, String actingEmail, boolean sendTaxInvoice) {
 
     // Looked up directly rather than through ownDraft: the guest identity has
     // no email to match on, and ownership was already established above.
     HostApplicationDraftEntity draft = nz(invoice.getDraftId()).isEmpty()
         ? null : drafts.findById(invoice.getDraftId()).orElse(null);
     Map<String, Object> answers = draft == null ? Map.of() : readMap(draft.getAnswers());
-    String parentInvoiceId = firstNonBlank(
-        str(answers.get("main_app_invoice_id")), str(request.get("main_app_invoice_id")));
+    // Only the id the server cached on the draft: an id from the request could
+    // point the parent's payment confirmation at somebody else's invoice.
+    String parentInvoiceId = orEmpty(str(answers.get("main_app_invoice_id")));
     String confirmEmail = firstNonBlank(
         draft == null ? null : draft.getOwnerEmail(),
         invoice.getOwnerEmail(),
-        identity.email()).toLowerCase(Locale.ROOT);
+        actingEmail).toLowerCase(Locale.ROOT);
 
     // The invoice goes out once, on the transition to paid that Stripe has
     // just confirmed. Before this the host got an in-app note and nothing in
     // their inbox; the admin copy gives the exact charged amount to the team
     // instead of whatever figure the parent writes into its request notes.
-    if (justPaid) {
+    if (sendTaxInvoice) {
       String hostName = firstNonBlank(str(answers.get("contact_name")), str(answers.get("name")));
       String org = firstNonBlank(str(answers.get("organisation_name")), str(answers.get("org_name")));
       taxInvoice.send(invoice, confirmEmail, hostName, org);
@@ -631,8 +735,6 @@ public class HostPortalController {
       push.confirmPayment(parentInvoiceId, invoice.getStripePaymentIntentId(), confirmEmail,
           invoice.getAmount() == null ? 0L : Math.round(invoice.getAmount()));
     }
-
-    return ResponseEntity.ok(Map.of("ok", true, "invoice", invoiceJson(invoice)));
   }
 
   // ----------------------------------------------------------- submission
@@ -660,10 +762,16 @@ public class HostPortalController {
     if (paymentRequired) {
       String invoiceId = str(request.get("invoice_id"));
       invoice = invoiceId == null ? null : invoices.findById(invoiceId).orElse(null);
+      // One paid invoice pays for one application: the payer's own, for this
+      // draft, not already used by a different application.
+      String draftProposal = draft == null ? "" : nz(draft.getProposalId());
       boolean usable = invoice != null
           && "paid".equals(nz(invoice.getStatus()))
-          && (identity.guest()
-              || identity.email().equalsIgnoreCase(nz(invoice.getOwnerEmail())));
+          && identity.email().equalsIgnoreCase(nz(invoice.getOwnerEmail()))
+          && (nz(invoice.getDraftId()).isEmpty() || draft == null
+              || invoice.getDraftId().equals(draft.getId()))
+          && (nz(invoice.getProposalId()).isEmpty()
+              || invoice.getProposalId().equals(draftProposal));
       if (!usable) {
         return ResponseEntity.status(402).body(Map.of(
             "error", "Payment is required before submitting this application"));

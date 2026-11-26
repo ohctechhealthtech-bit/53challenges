@@ -357,7 +357,9 @@ public class PathwaysController {
     if ("invitational".equals(pathway.getType())) {
       // Falls back to the session's own address, so someone cannot claim an
       // invited address that is not theirs by typing it into the form.
-      String email = normaliseEmail(strOr(request.get("email"), callerEmail));
+      // The signed-in address only. An address from the request let anyone
+      // claim someone else's invitation by typing it in.
+      String email = normaliseEmail(callerEmail == null ? "" : callerEmail);
       List<String> invited = json.stringList(pathway.getInvitedEmails()).stream()
           .map(PathwaysController::normaliseEmail)
           .toList();

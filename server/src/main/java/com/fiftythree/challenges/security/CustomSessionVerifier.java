@@ -45,7 +45,35 @@ public class CustomSessionVerifier {
   private final byte[] key;
 
   public CustomSessionVerifier(@Value("${app.upstream.api-key}") String apiKey) {
-    this.key = ("c53-custom-session:" + apiKey).getBytes(StandardCharsets.UTF_8);
+    this(apiKey, "");
+  }
+
+  /**
+   * The signing key. With SESSION_SECRET set (32+ characters) it is that,
+   * and nothing else. Without it, the legacy key derived from the parent API
+   * key, which anyone holding that key could use to mint a session for any
+   * email, so setting SESSION_SECRET is strongly recommended (everyone is
+   * signed out once when it is first set).
+   */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CustomSessionVerifier(
+      @Value("${app.upstream.api-key}") String apiKey,
+      @Value("${app.session.secret:}") String sessionSecret) {
+    String secret = sessionSecret == null ? "" : sessionSecret.trim();
+    if (!secret.isEmpty()) {
+      if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+        throw new IllegalStateException("SESSION_SECRET must be at least 32 characters");
+      }
+      this.key = ("c53-session:" + secret).getBytes(StandardCharsets.UTF_8);
+    } else {
+      if (apiKey == null || apiKey.isBlank()) {
+        throw new IllegalStateException(
+            "Set SESSION_SECRET (or CHALLENGE_API_KEY): sessions cannot be signed with an empty key");
+      }
+      org.slf4j.LoggerFactory.getLogger(CustomSessionVerifier.class).warn(
+          "SESSION_SECRET is not set; sessions are signed with a key derived from CHALLENGE_API_KEY.");
+      this.key = ("c53-custom-session:" + apiKey).getBytes(StandardCharsets.UTF_8);
+    }
   }
 
   /**
@@ -115,7 +143,8 @@ public class CustomSessionVerifier {
       if (email.isEmpty() || exp <= 0 || Instant.now().getEpochSecond() >= exp) {
         return null;
       }
-      return new Session(email, json.path("name").asText(""), json.path("uid").asText(""));
+      return new Session(email, json.path("name").asText(""), json.path("uid").asText(""),
+          java.time.Instant.ofEpochSecond(exp - TTL_SECONDS));
     } catch (IllegalArgumentException e) {
       // Not base64url — a malformed token, not a server problem.
       return null;
@@ -125,5 +154,5 @@ public class CustomSessionVerifier {
     }
   }
 
-  public record Session(String email, String name, String uid) {}
+  public record Session(String email, String name, String uid, java.time.Instant issuedAt) {}
 }

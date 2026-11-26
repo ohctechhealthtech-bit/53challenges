@@ -101,6 +101,9 @@ public class HostChallengeRequestController {
     this.mapper = mapper;
   }
 
+  private static final com.fiftythree.challenges.support.RateLimiter SUGGEST_LIMIT =
+      new com.fiftythree.challenges.support.RateLimiter(20, java.time.Duration.ofHours(1));
+
   @PostMapping("/api/apps/{appId}/functions/hostChallengeRequest")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -110,7 +113,15 @@ public class HostChallengeRequestController {
       return switch (action) {
         case "submit_idea" -> submitIdea(request);
         case "my_ideas" -> myIdeas(request);
-        case "suggest_description" -> suggestDescription(request);
+        // An AI call anyone can make: capped per person (and shared for
+        // visitors who are not signed in) so it cannot be used to run up cost.
+        case "suggest_description" -> {
+          String who = caller.email(str(request.get("session_token")));
+          yield SUGGEST_LIMIT.allow(who == null ? "anonymous" : who)
+              ? suggestDescription(request)
+              : ResponseEntity.status(429).body(Map.of(
+                  "error", "Too many suggestions just now. Please try again later."));
+        }
         case "list_idea_templates" -> listTemplates();
         default -> submitApplication(request);
       };

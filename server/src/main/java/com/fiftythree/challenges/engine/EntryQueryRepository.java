@@ -62,7 +62,7 @@ public interface EntryQueryRepository extends JpaRepository<EntryEntity, String>
       + "order by e.finalistWeek desc, e.id asc")
   List<EntryEntity> findFinalists(org.springframework.data.domain.Limit limit);
 /** Entries a person submitted, newest first. */
-  @Query("select e from EntryEntity e where lower(e.creatorEmail) = :email "
+  @Query("select e from EntryEntity e where e.creatorEmail = :email "
       + "order by e.createdDate desc, e.id asc")
   List<EntryEntity> findByCreatorEmail(@Param("email") String email);
 
@@ -70,7 +70,7 @@ public interface EntryQueryRepository extends JpaRepository<EntryEntity, String>
   List<EntryEntity> findByIdIn(java.util.Collection<String> ids);
 /** Whether this person already entered this challenge — the duplicate guard. */
   @Query("select e from EntryEntity e where e.challengeId = :challengeId "
-      + "and lower(e.creatorEmail) = :email order by e.createdDate desc, e.id asc")
+      + "and e.creatorEmail = :email order by e.createdDate desc, e.id asc")
   List<EntryEntity> findByChallengeAndCreator(
       @Param("challengeId") String challengeId, @Param("email") String email);
 /** Entries in one moderation state, newest first. */

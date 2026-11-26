@@ -20,7 +20,7 @@ public interface AgeAttestationQueryRepository extends JpaRepository<AgeAttestat
     return findByEmailOrderByCreatedDateDescIdAsc(email, Limit.of(1));
   }
 
-  @Query("select a from AgeAttestationEntity a where lower(a.email) = :email "
+  @Query("select a from AgeAttestationEntity a where a.email = :email "
       + "order by a.createdDate desc, a.id asc")
   List<AgeAttestationEntity> findByEmailOrderByCreatedDateDescIdAsc(
       @Param("email") String email, Limit limit);

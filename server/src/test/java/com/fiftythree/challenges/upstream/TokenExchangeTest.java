@@ -142,14 +142,42 @@ class TokenExchangeTest {
     verifyNoInteractions(platform);
   }
 
+  /** A real age service over an empty record, for the sign-up tests. */
+  private void realAges() {
+    controller.setAgeAttestationService(new com.fiftythree.challenges.misc.AgeAttestationService(
+        mock(com.fiftythree.challenges.misc.AgeAttestationQueryRepository.class)));
+  }
+
+  @Test
+  void signUpNeedsADateOfBirthOnTheServer() {
+    realAges();
+    ResponseEntity<?> response = exchange(Map.of(
+        "action", "register", "email", "a@b.com", "password", "secret-pass"));
+    assertEquals(400, response.getStatusCode().value());
+    assertEquals(true, body(response).get("needs_age_confirmation"));
+    org.mockito.Mockito.verify(localAccounts, org.mockito.Mockito.never()).register(any(), any(), any());
+  }
+
+  @Test
+  void anUnderSixteenSignUpIsRefusedBeforeAnyAccountExists() {
+    realAges();
+    String dob = java.time.LocalDate.now().minusYears(12).toString();
+    ResponseEntity<?> response = exchange(Map.of(
+        "action", "register", "email", "a@b.com", "password", "secret-pass", "date_of_birth", dob));
+    assertEquals(403, response.getStatusCode().value());
+    assertEquals(true, body(response).get("underage"));
+    org.mockito.Mockito.verify(localAccounts, org.mockito.Mockito.never()).register(any(), any(), any());
+  }
+
   @Test
   void aVerifiedSignUpReturnsTheSameSessionALoginDoes() {
+    realAges();
     when(localAccounts.verify("a@b.com", "123456", "secret-pass")).thenReturn(
         new LocalAccountService.Outcome(200, null,
             new UpstreamAuthClient.AuthenticatedUser("a@b.com", "A", "acc-2")));
 
     ResponseEntity<?> response = exchange(Map.of("action", "verify_registration",
-        "email", "a@b.com", "code", "123456", "password", "secret-pass"));
+        "email", "a@b.com", "code", "123456", "password", "secret-pass", "date_of_birth", "1990-05-01"));
 
     assertEquals(200, response.getStatusCode().value());
     assertEquals(true, body(response).get("success"));
@@ -160,22 +188,82 @@ class TokenExchangeTest {
 
   @Test
   void aFailedSignUpStepReportsItsOwnStatusAndMessage() {
+    realAges();
     when(localAccounts.register("a@b.com", "short", "")).thenReturn(
         new LocalAccountService.Outcome(400, "Password must be at least 8 characters.", null));
 
     ResponseEntity<?> response = exchange(Map.of(
-        "action", "register", "email", "a@b.com", "password", "short"));
+        "action", "register", "email", "a@b.com", "password", "short", "date_of_birth", "1990-05-01"));
 
     assertEquals(400, response.getStatusCode().value());
     assertEquals("Password must be at least 8 characters.", body(response).get("error"));
     assertNull(body(response).get("session_token"));
   }
 
-  @Test
-  void googleSignInIsRefusedHereAndNeverForwarded() {
-    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "access_token", "t"));
+  // ---- Google sign-up age gate -------------------------------------------
 
-    assertEquals(410, response.getStatusCode().value());
+  private com.fiftythree.challenges.misc.AgeAttestationService googleReady(String email, boolean confirmedHere) {
+    com.fiftythree.challenges.auth.GoogleIdTokenVerifier verifier = mock(com.fiftythree.challenges.auth.GoogleIdTokenVerifier.class);
+    when(verifier.enabled()).thenReturn(true);
+    when(verifier.verify("cred")).thenReturn(java.util.Optional.of(
+        new com.fiftythree.challenges.auth.GoogleIdTokenVerifier.GoogleUser(email, "Kim", "sub-1")));
+    controller.setGoogleVerifier(verifier);
+    com.fiftythree.challenges.misc.AgeAttestationService ages = mock(com.fiftythree.challenges.misc.AgeAttestationService.class);
+    controller.setAgeAttestationService(ages);
+    when(localAccounts.hasConfirmedAccount(email)).thenReturn(confirmedHere);
+    when(localAccounts.signInWithVerifiedEmail(email, "Kim"))
+        .thenReturn(java.util.Optional.of(new UpstreamAuthClient.AuthenticatedUser(email, "Kim", "local-1")));
+    return ages;
+  }
+
+  @Test
+  void aNewGoogleAccountMustGiveADateOfBirthFirst() {
+    googleReady("kim@example.com", false);
+    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "cred"));
+    assertEquals(409, response.getStatusCode().value());
+    assertEquals(true, body(response).get("needs_age_confirmation"));
+    org.mockito.Mockito.verify(localAccounts, org.mockito.Mockito.never()).signInWithVerifiedEmail(any(), any());
+  }
+
+  @Test
+  void anUnderSixteenGoogleSignUpIsRefusedAndNothingIsCreated() {
+    var ages = googleReady("kid@example.com", false);
+    when(ages.record("kid@example.com", "2015-03-01"))
+        .thenReturn(new com.fiftythree.challenges.misc.AgeAttestationService.Result(11, true));
+    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "cred", "date_of_birth", "2015-03-01"));
+    assertEquals(403, response.getStatusCode().value());
+    assertEquals(true, body(response).get("underage"));
+    org.mockito.Mockito.verify(localAccounts, org.mockito.Mockito.never()).signInWithVerifiedEmail(any(), any());
+  }
+
+  @Test
+  void anAdultGoogleSignUpIsSignedIn() {
+    var ages = googleReady("kim@example.com", false);
+    when(ages.record("kim@example.com", "1990-05-05"))
+        .thenReturn(new com.fiftythree.challenges.misc.AgeAttestationService.Result(36, false));
+    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "cred", "date_of_birth", "1990-05-05"));
+    assertEquals(200, response.getStatusCode().value());
+    assertNotNull(body(response).get("session_token"));
+  }
+
+  @Test
+  void anExistingAccountSignsInWithGoogleWithoutTheAgeStep() {
+    var ages = googleReady("kim@example.com", true);
+    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "cred"));
+    assertEquals(200, response.getStatusCode().value());
+    assertNotNull(body(response).get("session_token"));
+    verifyNoInteractions(ages);
+  }
+
+  @Test
+  void googleSignInIsAnsweredHereAndNeverForwarded() {
+    // Without GOOGLE_CLIENT_ID Google sign-in is off: refused, and never
+    // passed to the parent, whose own Google sign-in would accept it.
+    ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "t"));
+    assertEquals(503, response.getStatusCode().value());
+
+    ResponseEntity<?> config = exchange(Map.of("action", "google_config"));
+    assertEquals(false, body(config).get("enabled"));
     verifyNoInteractions(upstream);
   }
 
