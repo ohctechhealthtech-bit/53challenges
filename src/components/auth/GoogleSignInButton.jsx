@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { resumeReturnTo } from "@/lib/authReturnTo";
 import { useAuth } from "@/lib/AuthContext";
 
@@ -65,8 +64,7 @@ export default function GoogleSignInButton({ divider = "or" }) {
     const { status, data } = await api({ action: "google_login", credential: cred, ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}) });
     setBusy(false);
     if (status === 200 && data?.success && data.user) {
-      setSessionToken(data.session_token);
-      setAccessToken(data.access_token);
+      // The server has set the HttpOnly session cookie with this reply.
       setChallengeApiSession(data.user);
       const dest = resumeReturnTo();
       window.location.href = dest !== "/" ? dest : "/my-dashboard";

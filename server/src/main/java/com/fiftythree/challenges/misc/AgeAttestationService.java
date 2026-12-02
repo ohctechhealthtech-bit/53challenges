@@ -80,6 +80,11 @@ public class AgeAttestationService {
   }
 
   /** The person's current standing from the date on record, if there is one. */
+  /** The date of birth on record for this email (yyyy-mm-dd), for the person's own forms. */
+  public Optional<String> dateOfBirthOnRecord(String email) {
+    return latest(email).map(r -> r.getDateOfBirth().toString());
+  }
+
   public Optional<Result> onRecord(String email) {
     return latest(email).map(r -> check(r.getDateOfBirth().toString()));
   }

@@ -4,7 +4,6 @@
  */
 import { useRef, useState } from 'react';
 import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
 import { Image } from '@/components/ui/image';
 import { uploadFile } from '@/lib/uploadFile';
 
@@ -22,7 +21,10 @@ export default function ChallengeBannerUpload({ value, onChange }) {
     }
     setUploading(true);
     try {
-      const { file_url } = await uploadFile(file);
+      // Held as a draft upload: viewable for the preview, made the
+      // challenge's own when the application is submitted, and deleted
+      // after 30 days if it never is.
+      const { file_url } = await uploadFile(file, { purpose: 'draft' });
       onChange(file_url);
     } catch {
       setError("That image didn't upload — please try again.");

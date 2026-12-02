@@ -2,7 +2,6 @@ package com.fiftythree.challenges.misc;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fiftythree.challenges.entity.EmailVerificationEntity;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.verification.EmailVerificationService;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.util.LinkedHashMap;
@@ -34,17 +33,17 @@ public class SponsorApplicationController {
       "organisation_name", "contact_name", "contact_email",
       "challenge_title", "challenge_description");
 
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.sponsor.SponsorStore sponsorStore;
   private final EmailVerificationService verification;
 
   private final com.fiftythree.challenges.sponsor.SponsorPipeline pipeline;
   private final com.fiftythree.challenges.security.CallerResolver caller;
 
   public SponsorApplicationController(
-      ChallengeApiClient upstream, EmailVerificationService verification,
+      com.fiftythree.challenges.sponsor.SponsorStore sponsorStore, EmailVerificationService verification,
       com.fiftythree.challenges.sponsor.SponsorPipeline pipeline,
       com.fiftythree.challenges.security.CallerResolver caller) {
-    this.upstream = upstream;
+    this.sponsorStore = sponsorStore;
     this.verification = verification;
     this.pipeline = pipeline;
     this.caller = caller;
@@ -68,7 +67,7 @@ public class SponsorApplicationController {
     String email = str(request.get("contact_email"));
 
     // Checked, not consumed, until the enquiry has actually been accepted
-    // upstream — otherwise a failure there leaves the sponsor unable to retry
+    // — otherwise a failure there leaves the sponsor unable to retry
     // and unable to request a new code.
     EmailVerificationEntity token;
     try {
@@ -78,51 +77,62 @@ public class SponsorApplicationController {
     }
 
     try {
-      Map<String, Object> params = new LinkedHashMap<>();
-      params.put("action", "submit_sponsor_application");
-      params.put("organisation_type",
-          firstNonBlank(str(request.get("organisation_type")), "Sponsor / Brand"));
-      params.put("organisation_name", str(request.get("organisation_name")));
-      params.put("contact_name", str(request.get("contact_name")));
-      params.put("contact_email", email);
-      params.put("phone", str(request.get("phone")));
-      params.put("website", str(request.get("website")));
-      params.put("geographic_scope",
-          firstNonBlank(str(request.get("geographic_scope")), "National"));
-      params.put("challenge_title", str(request.get("challenge_title")));
-      params.put("challenge_description", str(request.get("challenge_description")));
-      params.put("audience", str(request.get("audience")));
-      params.put("audience_size", str(request.get("audience_size")));
-      params.put("estimated_budget", str(request.get("estimated_budget")));
-      params.put("launch_timing", str(request.get("launch_timing")));
-      // The main site checks the email itself, against the same one-use
-      // token (its emailOtp issued it). Leaving it out made every enquiry
-      // fail with "Email verification required" after a successful verify.
-      params.put("verification_token", str(request.get("verification_token")));
-
-      JsonNode result = upstream.postTo(upstream.sibling("publicChallengeApi"), params).body();
-
-      String error = result.path("error").asText("");
-      if (!error.isEmpty()) {
-        boolean duplicate = result.path("duplicate").asBoolean(false);
-        // A duplicate is 409 rather than 400: nothing is wrong with the
-        // submission, it has simply already been sent.
-        return ResponseEntity.status(duplicate ? 409 : 400)
-            .body(Map.of("error", error, "duplicate", duplicate));
+      if (sponsorStore.pendingFrom(email).isPresent()) {
+        return ResponseEntity.status(409).body(Map.of(
+            "error", "We already have an application from this email waiting for a decision.",
+            "duplicate", true));
       }
+      com.fasterxml.jackson.databind.node.ObjectNode app = sponsorStore.node();
+      app.put("organisation_type", firstNonBlank(str(request.get("organisation_type")), "Sponsor / Brand"));
+      for (String f : java.util.List.of("organisation_name", "contact_name", "phone", "website",
+          "challenge_title", "challenge_description", "audience", "audience_size", "estimated_budget",
+          "launch_timing", "suggested_tier", "attachment_url")) {
+        app.put(f, str(request.get(f)).trim());
+      }
+      app.put("contact_email", email.trim().toLowerCase(java.util.Locale.ROOT));
+      app.put("geographic_scope", firstNonBlank(str(request.get("geographic_scope")), "National"));
+      app.put("status", "new");
+      app.put("is_read", false);
+      app.put("submitted_at", java.time.Instant.now().toString());
+      app = sponsorStore.saveApplication(app, email);
 
       verification.consume(token);
+      claimFiles(app.path("attachment_url").asText(""));
       // Account for a new applicant, confirmation email, alert to the admins.
       pipeline.afterApplication(email, str(request.get("contact_name")),
           str(request.get("organisation_name")), str(request.get("challenge_title")),
           caller.email(str(request.get("session_token"))));
       return ResponseEntity.ok(Map.of(
           "success", true,
-          "application_id", firstNonBlank(
-              result.path("application_id").asText(""), result.path("id").asText(""))));
+          "application_id", app.path("id").asText("")));
     } catch (Exception e) {
       log.error("sponsorApplication failed", e);
       return ApiErrors.internal(e);
+    }
+  }
+
+  private com.fiftythree.challenges.media.MediaStorage mediaStorage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setMediaStorage(com.fiftythree.challenges.media.MediaStorage s) {
+    this.mediaStorage = s;
+  }
+
+  /** Makes the form's uploaded files public now that it has been submitted. */
+  private void claimFiles(Object... urls) {
+    if (mediaStorage == null) return;
+    for (Object u : urls) {
+      if (u instanceof java.util.Collection<?> c) {
+        for (Object item : c) {
+          if (item instanceof Map<?, ?> m) {
+            claimFiles(m.get("url"), m.get("file_url"));
+          } else {
+            claimFiles(item);
+          }
+        }
+      } else if (u != null) {
+        mediaStorage.claim(String.valueOf(u));
+      }
     }
   }
 

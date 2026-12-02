@@ -137,8 +137,12 @@ public class ScoringService {
     rows.sort(Comparator.comparingDouble(Row::combinedScore).reversed());
     List<Row> ranked = new ArrayList<>(rows.size());
     Map<String, Row> byEntry = new LinkedHashMap<>();
+    // Equal scores share a rank (1, 1, 3), compared at two decimals: list
+    // order never separates a tie. Breaking ties is the ResultsEngine's job.
+    int[] ranks = com.fiftythree.challenges.results.ResultsEngine.competitionRanks(
+        rows.stream().map(Row::combinedScore).toList());
     for (int i = 0; i < rows.size(); i++) {
-      Row r = rows.get(i).withRank(i + 1);
+      Row r = rows.get(i).withRank(ranks[i]);
       ranked.add(r);
       byEntry.put(r.entryId(), r);
     }

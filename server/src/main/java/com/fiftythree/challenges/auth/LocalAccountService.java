@@ -88,9 +88,9 @@ public class LocalAccountService {
   }
 
   /** What a sign-up step produced: a person, or an error to show them, with its status. */
-  public record Outcome(int status, String error, UpstreamAuthClient.AuthenticatedUser user) {
+  public record Outcome(int status, String error, com.fiftythree.challenges.auth.AuthenticatedUser user) {
     static Outcome ok() { return new Outcome(200, null, null); }
-    static Outcome signedIn(UpstreamAuthClient.AuthenticatedUser user) { return new Outcome(200, null, user); }
+    static Outcome signedIn(com.fiftythree.challenges.auth.AuthenticatedUser user) { return new Outcome(200, null, user); }
     static Outcome fail(int status, String error) { return new Outcome(status, error, null); }
     public boolean succeeded() { return error == null; }
   }
@@ -203,7 +203,7 @@ public class LocalAccountService {
   }
 
   /** A confirmed account whose password matches, or empty. */
-  public Optional<UpstreamAuthClient.AuthenticatedUser> login(String rawEmail, String password) {
+  public Optional<com.fiftythree.challenges.auth.AuthenticatedUser> login(String rawEmail, String password) {
     if (password == null || password.isEmpty()) {
       return Optional.empty();
     }
@@ -224,7 +224,7 @@ public class LocalAccountService {
    * random password nobody knows; "Forgot password" sets one if they ever
    * want to sign in without Google.
    */
-  public Optional<UpstreamAuthClient.AuthenticatedUser> signInWithVerifiedEmail(String rawEmail, String fullName) {
+  public Optional<com.fiftythree.challenges.auth.AuthenticatedUser> signInWithVerifiedEmail(String rawEmail, String fullName) {
     String email = norm(rawEmail);
     if (!EMAIL.matcher(email).matches()) {
       return Optional.empty();
@@ -311,6 +311,72 @@ public class LocalAccountService {
     return Optional.of(temporary);
   }
 
+  /** How long an invitation link (a login made for someone) stays usable. */
+  static final Duration INVITE_TTL = Duration.ofDays(7);
+
+  /**
+   * Makes a login for someone who used the site without one (an adult
+   * entrant, a judge applicant, a host) and emails them a link to set their
+   * password. Using the link confirms the email; until then the login cannot
+   * be signed in to. Does nothing for an address that already has a login.
+   * Never call it for someone under 16 (accounts for them are made by a
+   * parent or guardian).
+   *
+   * @return true when a login was made and the email went out
+   */
+  public boolean inviteContact(String rawEmail, String fullName) {
+    String email = norm(rawEmail);
+    if (!EMAIL.matcher(email).matches() || accounts.findByEmail(email).isPresent()) {
+      return false;
+    }
+    if (!mail.isConfigured()) {
+      log.warn("No login made for {}: outbound mail is not configured", email);
+      return false;
+    }
+    Instant now = clock.instant();
+    LocalAccountEntity account = new LocalAccountEntity();
+    account.setId(UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+    account.setEmail(email);
+    account.setCreatedDate(now);
+    byte[] secret = new byte[32];
+    RANDOM.nextBytes(secret);
+    account.setPasswordHash(BCRYPT.encode(java.util.Base64.getEncoder().encodeToString(secret)));
+    if (fullName != null && !fullName.isBlank()) {
+      account.setFullName(fullName.trim());
+    }
+    account.setEmailVerified(false);
+    byte[] raw = new byte[32];
+    RANDOM.nextBytes(raw);
+    String token = RESET_PREFIX + HexFormat.of().formatHex(raw);
+    account.setResetTokenHash(sha256(token));
+    account.setResetExpiresAt(now.plus(INVITE_TTL));
+    account.setUpdatedDate(now);
+    accounts.save(account);
+
+    String name = fullName == null || fullName.isBlank() ? "there" : fullName.trim();
+    boolean sent = mail.send(email, "Your 53 Challenges login is ready",
+        "Hi " + name + ",\n\n"
+            + "You've taken part in 53 Challenges, so we've made a login for you with this email "
+            + "address. Choose your password here to start using it (the link works once, for "
+            + INVITE_TTL.toDays() + " days):\n"
+            + siteUrl + "/reset-password?token=" + token + "\n\n"
+            + "With a login you can follow your entries, votes and applications in one place. "
+            + "If the link has expired, use \"Forgot password\" on " + siteUrl + "/login.\n\n"
+            + "— The 53 Challenges team");
+    if (!sent) {
+      log.warn("Login made for {} but the invitation email did not go out", email);
+      return false;
+    }
+    log.info("Login made for {}; invitation sent", email);
+    return true;
+  }
+
+  /** The name given when the account was made, if any. */
+  public Optional<String> fullNameOf(String rawEmail) {
+    return accounts.findByEmail(norm(rawEmail)).map(LocalAccountEntity::getFullName)
+        .filter(n -> n != null && !n.isBlank()).map(String::trim);
+  }
+
   /** Whether this address has a confirmed account on this site. */
   public boolean hasConfirmedAccount(String rawEmail) {
     return ownsAccount(rawEmail);
@@ -328,16 +394,51 @@ public class LocalAccountService {
     return token != null && token.trim().startsWith(RESET_PREFIX);
   }
 
+  /** The reply to a reset request for an address with no account. */
+  public static final String NO_ACCOUNT =
+      "No account was found with this email address. Please create a new account.";
+
   /**
    * Emails a reset link for a confirmed account. Replaces any earlier link.
    * An address over its limit gets nothing and is told nothing different, so
    * the form cannot be used to flood an inbox.
    */
   public Outcome requestReset(String rawEmail) {
+    return requestReset(rawEmail, false);
+  }
+
+  /**
+   * As {@link #requestReset(String)}; {@code byAdmin} when an admin sends it
+   * from user management to someone listed there without a login (an
+   * entrant, sponsor, judge, enquirer or host): the link lets them set a
+   * password, which makes the login. The admin vouches for the person, so
+   * the user-table check that limits the public form does not apply.
+   */
+  public Outcome requestReset(String rawEmail, boolean byAdmin) {
+    String email = norm(rawEmail);
     Optional<LocalAccountEntity> found =
-        accounts.findByEmail(norm(rawEmail)).filter(LocalAccountEntity::isEmailVerified);
+        accounts.findByEmail(email).filter(LocalAccountEntity::isEmailVerified);
+    if (found.isEmpty() && email.contains("@") && (byAdmin || isExistingMember(email))) {
+      // Someone who joined before sign-in moved here (their password stayed
+      // on the old platform): the emailed link lets them set one. Limited to
+      // addresses already in this site's user table, so it is not a way
+      // round the age check at sign-up.
+      found = Optional.of(accounts.findByEmail(email).orElseGet(() -> {
+        LocalAccountEntity fresh = new LocalAccountEntity();
+        fresh.setId(UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+        fresh.setEmail(email);
+        fresh.setCreatedDate(clock.instant());
+        byte[] secret = new byte[32];
+        RANDOM.nextBytes(secret);
+        fresh.setPasswordHash(BCRYPT.encode(java.util.Base64.getEncoder().encodeToString(secret)));
+        return fresh;
+      }));
+    }
     if (found.isEmpty()) {
-      return Outcome.ok(); // never says whether the address has an account
+      // Said plainly, so someone without an account is sent to sign up
+      // rather than waiting for an email that never comes. Lookups are
+      // limited per IP address by the caller.
+      return Outcome.fail(404, NO_ACCOUNT);
     }
     LocalAccountEntity account = found.get();
     if (!mail.isConfigured()) {
@@ -390,6 +491,15 @@ public class LocalAccountService {
     LocalAccountEntity account = found.get();
     Instant now = clock.instant();
     account.setPasswordHash(BCRYPT.encode(newPassword));
+    if (!account.isEmailVerified()) {
+      // A member claiming their account: the link proved the address. Any
+      // half-finished sign-up code on it is discarded.
+      account.setEmailVerified(true);
+      account.setVerifiedAt(now);
+      account.setCodeHash(null);
+      account.setCodeExpiresAt(null);
+      account.setCodeAttempts(0);
+    }
     account.setResetTokenHash(null);
     account.setResetExpiresAt(null);
     account.setUpdatedDate(now);
@@ -404,6 +514,22 @@ public class LocalAccountService {
   }
 
   private com.fiftythree.challenges.security.SessionRevocations revocations;
+  private com.fiftythree.challenges.user.UserRepository members;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setMembers(com.fiftythree.challenges.user.UserRepository members) {
+    this.members = members;
+  }
+
+  /** Whether this address belongs to someone already in this site's user table. */
+  private boolean isExistingMember(String email) {
+    try {
+      return members != null && members.findIdByEmail(email).isPresent();
+    } catch (Exception e) {
+      log.warn("Member lookup failed: {}", e.toString());
+      return false;
+    }
+  }
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setRevocations(com.fiftythree.challenges.security.SessionRevocations revocations) {
@@ -415,8 +541,9 @@ public class LocalAccountService {
       return Optional.empty();
     }
     Instant now = clock.instant();
+    // Not filtered on isEmailVerified: a reset link only ever goes to the
+    // account's address, so using it proves the address (see completeReset).
     return accounts.findByResetTokenHash(sha256(token.trim()))
-        .filter(LocalAccountEntity::isEmailVerified)
         .filter(a -> a.getResetExpiresAt() != null && a.getResetExpiresAt().isAfter(now));
   }
 
@@ -460,12 +587,12 @@ public class LocalAccountService {
     return Outcome.ok();
   }
 
-  private static UpstreamAuthClient.AuthenticatedUser identity(LocalAccountEntity account) {
+  private static com.fiftythree.challenges.auth.AuthenticatedUser identity(LocalAccountEntity account) {
     String email = account.getEmail();
     String name = account.getFullName() == null || account.getFullName().isBlank()
         ? email.substring(0, email.indexOf('@'))
         : account.getFullName();
-    return new UpstreamAuthClient.AuthenticatedUser(email, name, account.getId());
+    return new com.fiftythree.challenges.auth.AuthenticatedUser(email, name, account.getId());
   }
 
   static String codeHash(String email, String code) {

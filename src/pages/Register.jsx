@@ -11,7 +11,6 @@ import { toast } from "@/components/ui/use-toast";
 import { safeReturnTo, rememberReturnTo, resumeReturnTo } from "@/lib/authReturnTo";
 import { canSelfRegister } from "@/lib/ageGate";
 import { challengeApi } from "@/lib/challengeApi";
-import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { useAuth } from "@/lib/AuthContext";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 
@@ -19,6 +18,7 @@ export default function Register() {
   // Keep the destination through the email-verification step.
   useEffect(() => { rememberReturnTo(); }, []);
   const { setChallengeApiSession } = useAuth();
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -49,6 +49,10 @@ export default function Register() {
       setError("Passwords do not match");
       return;
     }
+    if (!fullName.trim()) {
+      setError("Please enter your full name.");
+      return;
+    }
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
       return;
@@ -57,7 +61,7 @@ export default function Register() {
     setLoading(true);
     try {
       // Our own server records the sign-up and emails the code (through SES).
-      const res = await challengeApi.register({ email, password, date_of_birth: dob });
+      const res = await challengeApi.register({ email, password, date_of_birth: dob, full_name: fullName.trim() });
       if (!res?.success) {
         setError(res?.error || "Registration failed");
         return;
@@ -78,19 +82,14 @@ export default function Register() {
       // The password goes with the code: the server only confirms the
       // password the code was requested with (see LocalAccountService.verify).
       const session = await challengeApi.verifyRegistration({ email, code: otpCode, password, date_of_birth: dob });
-      if (!session?.success || !session?.user || !session?.session_token) {
+      if (!session?.success || !session?.user) {
         setError(session?.error || "Invalid verification code");
         return;
       }
-      // The same session Login stores; without it the person lands signed out.
-      setSessionToken(session.session_token);
-      setAccessToken(session.access_token);
+      // The server has set the session cookie with this reply.
       setChallengeApiSession(session.user);
       try {
-        await base44.functions.invoke("recordAgeGate", {
-          date_of_birth: dob,
-          session_token: session.session_token,
-        });
+        await base44.functions.invoke("recordAgeGate", { date_of_birth: dob });
       } catch {}
       // Hard redirect so AuthProvider re-reads the new session from storage.
       const dest = resumeReturnTo();
@@ -199,6 +198,21 @@ export default function Register() {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
+          <Label htmlFor="fullName">Full name</Label>
+          <Input
+            id="fullName"
+            type="text"
+            autoComplete="name"
+            autoFocus
+            placeholder="Your full name"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            className="h-12"
+            required
+            maxLength={120}
+          />
+        </div>
+        <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
           <div className="relative">
             <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" aria-hidden="true" />
@@ -206,7 +220,6 @@ export default function Register() {
               id="email"
               type="email"
               autoComplete="email"
-              autoFocus
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}

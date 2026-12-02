@@ -8,6 +8,8 @@ import ChallengeAiSuggestButton from '@/components/admin/challenges/ChallengeAiS
 import { statusLabel, titleCase, toLocalDT, dtToIso, weightsLocked } from '@/components/admin/challenges/challengeMeta';
 import EntryTypeCards from '@/components/admin/challenges/EntryTypeCards';
 import CoverImagePicker from '@/components/challenges/CoverImagePicker';
+import JudgePicker, { inviteJudges } from '@/components/admin/challenges/JudgePicker';
+import CompetitionRulesFields, { normaliseRules, rulesProblems } from '@/components/challenges/rules/CompetitionRulesFields';
 import ChallengeIntroFields from '@/components/challenges/intro/ChallengeIntroFields';
 import HideOnSiteNotice from '@/components/admin/challenges/HideOnSiteNotice';
 import ChallengeMediaEditor from '@/components/admin/challenges/ChallengeMediaEditor';
@@ -38,7 +40,10 @@ const initial = (c, categories) => ({
   start_date: toLocalDT(c?.start_date),
   end_date: toLocalDT(c?.end_date),
   voting_end_date: toLocalDT(c?.voting_end_date),
+  // Voting opens when the challenge starts unless an admin picks another time.
+  voting_start_date: toLocalDT(c?.voting_start_date || c?.start_date),
   cover_image: c?.cover_image || '',
+  cover_video: c?.cover_video || '',
   entry_fee: c?.entry_fee ?? 0,
   accepted_entry_types: c?.accepted_entry_types || [],
   age_divisions: c?.age_divisions || [],
@@ -48,6 +53,8 @@ const initial = (c, categories) => ({
   content_type: normalizeContentType(c?.content_type),
   capacity_limit: c?.capacity_limit ?? 0,
   intro: c?.intro && typeof c.intro === 'object' ? c.intro : {},
+  // How winners are decided; locked once the challenge is published.
+  results_rules: normaliseRules(c?.results_rules),
 });
 
 export default function ChallengeFormDialog({
@@ -64,6 +71,8 @@ export default function ChallengeFormDialog({
   const [full, setFull] = useState(challenge);
   const [archived, setArchived] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Judges chosen in this form, invited once the challenge is saved.
+  const [judgeEmails, setJudgeEmails] = useState([]);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
 
@@ -98,10 +107,21 @@ export default function ChallengeFormDialog({
     setError('');
   }, [skipFetch, challenge?.id]);
 
-  const set = (k, v) => setValues((p) => ({ ...p, [k]: v }));
+  const set = (k, v) => setValues((p) => {
+    const next = { ...p, [k]: v };
+    // Voting opens with the challenge by default: while "Voting opens" still
+    // matches the start (or is empty), it follows the start time.
+    if (k === 'start_date' && (!p.voting_start_date || p.voting_start_date === p.start_date)) {
+      next.voting_start_date = v;
+    }
+    return next;
+  });
   const locked = weightsLocked(full);
-  const readOnly = archived;
-  const missing = !values.theme.trim() || !values.description.trim() || !values.start_date || !values.end_date;
+  // Never lock the form: archived-season challenges stay editable here. If the
+  // platform refuses a save, its message is shown below the form.
+  const readOnly = false;
+  const missing = !values.theme.trim() || !values.description.trim() || !values.start_date || !values.end_date
+    || (!full?.rules_locked && rulesProblems(values.results_rules).length > 0);
 
   const save = async () => {
     // A ref, not the `saving` state: the button is only re-rendered disabled
@@ -135,13 +155,16 @@ export default function ChallengeFormDialog({
         addIfChanged('start_date', (v) => dtToIso(v));
         addIfChanged('end_date', (v) => dtToIso(v));
         addIfChanged('voting_end_date', (v) => (v ? dtToIso(v) : null));
+        addIfChanged('voting_start_date', (v) => (v ? dtToIso(v) : null));
         addIfChanged('cover_image', (v) => v.trim());
+        addIfChanged('cover_video', (v) => (v || '').trim());
         addIfChanged('entry_fee', (v) => Number(v) || 0);
         addIfChanged('accepted_entry_types');
         addIfChanged('age_divisions');
         addIfChanged('content_type');
         addIfChanged('capacity_limit', (v) => Math.max(0, Number(v) || 0));
         addIfChanged('intro');
+        if (!full?.rules_locked) addIfChanged('results_rules');
         // Weight fields are only writable while the challenge is still in Draft.
         if (!locked) {
           addIfChanged('judge_weight', (v) => Number(v));
@@ -162,7 +185,9 @@ export default function ChallengeFormDialog({
           start_date: dtToIso(values.start_date),
           end_date: dtToIso(values.end_date),
           ...(values.voting_end_date ? { voting_end_date: dtToIso(values.voting_end_date) } : {}),
+          ...(values.voting_start_date ? { voting_start_date: dtToIso(values.voting_start_date) } : {}),
           cover_image: values.cover_image.trim(),
+          cover_video: (values.cover_video || '').trim(),
           entry_fee: Number(values.entry_fee) || 0,
           accepted_entry_types: values.accepted_entry_types,
           age_divisions: values.age_divisions,
@@ -170,6 +195,7 @@ export default function ChallengeFormDialog({
           content_type: values.content_type,
           capacity_limit: Math.max(0, Number(values.capacity_limit) || 0),
           intro: values.intro,
+          results_rules: values.results_rules,
           ...(locked ? {} : {
             judge_weight: Number(values.judge_weight),
             public_weight: Number(values.public_weight),
@@ -200,8 +226,20 @@ export default function ChallengeFormDialog({
       }
 
       if (onSubmit) await onSubmit(payload);
-      else if (editing) await adminChallengeApi.updateChallenge({ id: challenge.id, challenge: payload });
-      else await adminChallengeApi.createChallenge({ challenge: payload });
+      else {
+        let savedId = challenge?.id;
+        if (editing) await adminChallengeApi.updateChallenge({ id: challenge.id, challenge: payload });
+        else savedId = (await adminChallengeApi.createChallenge({ challenge: payload }))?.id;
+        if (savedId && judgeEmails.length) {
+          const failed = await inviteJudges(savedId, judgeEmails);
+          // The challenge is saved either way; the form closes so a second
+          // save cannot create it twice. Failed invitations are said once.
+          if (failed.length) {
+            window.alert(`The challenge was saved, but some judges could not be invited:\n\n${failed.join('\n')}\n\n`
+              + 'Add them from the challenge list ("Add judges") or the Judge panel tab.');
+          }
+        }
+      }
       onSaved?.();
       onOpenChange(false);
     } catch (e) {
@@ -221,7 +259,7 @@ export default function ChallengeFormDialog({
 
         {intro && <p className="text-sm text-muted-foreground">{intro}</p>}
 
-        {readOnly && <HideOnSiteNotice challenge={full || challenge} />}
+        {archived && <HideOnSiteNotice challenge={full || challenge} />}
 
         <div className="space-y-4">
           {!readOnly && (
@@ -288,19 +326,20 @@ export default function ChallengeFormDialog({
             </Wrap>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Text id="start_date" label="Start date & time" type="datetime-local" required value={values.start_date} disabled={readOnly} onChange={set} />
             <Text id="end_date" label="Submission deadline" type="datetime-local" required value={values.end_date} disabled={readOnly} onChange={set} />
+            <Text id="voting_start_date" label="Voting opens" type="datetime-local" value={values.voting_start_date} disabled={readOnly} onChange={set} />
             <Text id="voting_end_date" label="Voting closes" type="datetime-local" value={values.voting_end_date} disabled={readOnly} onChange={set} />
           </div>
           <p className="-mt-1 text-xs text-muted-foreground">
             Times are in your own timezone ({Intl.DateTimeFormat().resolvedOptions().timeZone}); visitors see them converted to theirs, with the zone shown.
-            Entries open at the start time and close at the submission deadline. Voting then runs until "Voting closes", after which the challenge shows as finished and results can be published.
+            Entries open at the start time and close at the submission deadline. Voting runs from "Voting opens" (the start time unless you change it) until "Voting closes", after which the challenge shows as finished and results can be published. The vote buttons stay hidden until voting opens.
             While the status is Draft the page stays private{editing && challenge?.id ? <>: <a href={`/challenges/${challenge.id}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">preview the public page ↗</a></> : '.'}
           </p>
 
-          <Wrap id="cover_image" label="Cover image">
-            <CoverImagePicker value={values.cover_image} disabled={readOnly} onChange={(v) => set('cover_image', v)} />
+          <Wrap id="cover_image" label="Cover image or video">
+            <CoverImagePicker value={values.cover_image} video={values.cover_video} disabled={readOnly} onChange={(v) => set('cover_image', v)} onVideoChange={(v) => set('cover_video', v)} />
           </Wrap>
 
           <Wrap id="accepted_entry_types" label="Entry types accepted">
@@ -326,6 +365,23 @@ export default function ChallengeFormDialog({
             <Text id="public_weight" label="Public weight" type="number" value={values.public_weight} disabled={readOnly || locked} onChange={set} />
             <Text id="judges_required" label="Judges required" type="number" value={values.judges_required} disabled={readOnly || locked} onChange={set} />
           </div>
+
+          <CompetitionRulesFields
+            value={values.results_rules}
+            onChange={(v) => set('results_rules', v)}
+            locked={!!full?.rules_locked || readOnly}
+            version={full?.rules_version}
+          />
+
+          {!onSubmit && (
+            <JudgePicker
+              challengeId={editing ? challenge.id : null}
+              required={values.judges_required}
+              selected={judgeEmails}
+              onChange={setJudgeEmails}
+              disabled={readOnly}
+            />
+          )}
 
           {Number(values.judge_weight) + Number(values.public_weight) !== 100 && !readOnly && !locked && (
             <p className="text-xs text-destructive">Judge and public weights must add up to 100.</p>

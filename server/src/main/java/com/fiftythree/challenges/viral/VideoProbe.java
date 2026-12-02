@@ -40,7 +40,7 @@ public class VideoProbe {
       .connectTimeout(Duration.ofSeconds(8))
       .build();
 
-  public VideoProbe(@Value("${viral.video-hosts:media.base44.com,base44.app,base44.com}") String hosts) {
+  public VideoProbe(@Value("${viral.video-hosts:53challenges.com,media.base44.com,base44.app,base44.com}") String hosts) {
     this.allowedHosts = Arrays.stream(hosts.split(",")).map(String::trim).filter(s -> !s.isEmpty())
         .map(s -> s.toLowerCase(Locale.ROOT)).toList();
   }

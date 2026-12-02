@@ -60,6 +60,20 @@ public class CastVoteController {
     this.caller = caller;
   }
 
+  private com.fiftythree.challenges.operations.ExclusionService exclusionService;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setExclusionService(com.fiftythree.challenges.operations.ExclusionService s) {
+    this.exclusionService = s;
+  }
+
+  private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
+    this.catalog = catalog;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/castVote")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -87,7 +101,15 @@ public class CastVoteController {
       // Take back your own vote, while voting is still open. Only the voter's
       // own rows are touched; there is nothing here that removes anyone else's.
       if ("remove".equals(str(request.get("action")))) {
-        if (gates.isVoteBlocked(challengeId)) {
+        // The window that counts is the entry's own challenge's, not whichever
+        // challenge the request names: otherwise a vote could be taken back
+        // after its challenge closed by naming an open one.
+        String entryChallenge = entries.findById(entryId).map(e -> e.getChallengeId()).orElse(null);
+        if (entryChallenge == null || !entryChallenge.equals(challengeId)) {
+          return ResponseEntity.status(403).body(Map.of("error", "Voting on this challenge is not open."));
+        }
+        if (gates.isVoteBlocked(challengeId)
+            || (catalog != null && catalog.votingClosedReason(challengeId) != null)) {
           return ResponseEntity.status(403).body(Map.of("error", "Voting on this challenge is not open."));
         }
         List<VoteEntity> mine = votes.findByEntryAndVoter(entryId, email);
@@ -109,6 +131,17 @@ public class CastVoteController {
       ResponseEntity<?> refusal = verifyEntry(entryId, challengeId, email);
       if (refusal != null) {
         return refusal;
+      }
+
+      // The voting window an admin set (Admin > All challenges): from
+      // "Voting opens" until "Voting closes", while the challenge is open.
+      if (exclusionService != null && exclusionService.isExcluded(email)) {
+        return ResponseEntity.status(403).body(Map.of("error", "This account cannot vote in this season."));
+      }
+      String closed = catalog == null ? null : catalog.votingClosedReason(challengeId);
+      if (closed != null) {
+        audit.participationDenied(challengeId, "", email, "castVote rejected: " + closed);
+        return ResponseEntity.status(403).body(Map.of("error", closed));
       }
 
       if (gates.isVoteBlocked(challengeId)) {

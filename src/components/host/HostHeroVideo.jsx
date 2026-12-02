@@ -1,6 +1,6 @@
 import { Sparkles } from 'lucide-react';
 
-const VIDEO_URL = 'https://media.base44.com/videos/public/6a683318ec3c2cc96e77b420/64e339d30_Banner_Video.mp4';
+const VIDEO_URL = '/media/64e339d30_Banner_Video.mp4';
 
 /** Hero-side video card — the film plays fully visible, with a caption below. */
 export default function HostHeroVideo() {

@@ -105,7 +105,7 @@ export function getChallengeSubdomain() {
   const hostname = window.location.hostname;
   if (!hostname) return null;
   // Skip localhost, IP addresses, and the Base44 preview domain
-  if (hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.endsWith('.base44.app')) return null;
+  if (hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)) return null;
   const parts = hostname.split('.');
   if (parts.length < 3) return null;
   const sub = parts[0].toLowerCase();

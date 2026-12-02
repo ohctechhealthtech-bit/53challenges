@@ -7,6 +7,7 @@ import { mainSiteUrl } from '@/lib/subdomainValidation';
 import AnimatedSection from '@/components/animations/AnimatedSection';
 import { WordFade } from '@/components/animations/entrance';
 import { Magnetic } from '@/components/animations/interactive';
+import CoverMedia, { coverVideoOf } from '@/components/challenges/CoverMedia';
 
 const fmt = (d) => { try { return format(new Date(d), 'd MMM yyyy'); } catch { return ''; } };
 
@@ -22,7 +23,7 @@ export default function IntroHero({
 
   return (
     <div className="relative overflow-hidden" style={{ backgroundColor: cat.color }}>
-      {hero && <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover opacity-45" />}
+      <CoverMedia image={hero} video={coverVideoOf(challenge)} eager loading="eager" className="absolute inset-0 h-full w-full object-cover opacity-45" />
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/60 to-black/40" />
       <AnimatedSection page="challenge" tone="dark" flare as="div">
       <div className="container-tight relative py-14 text-white sm:py-16">

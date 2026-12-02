@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gavel, Loader2, CheckCircle2, ShieldCheck, Users, UploadCloud, X, FileText, Film, Image as ImageIcon } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
 import { challengeApi } from '@/lib/challengeApi';
 import {
   JUDGE_APPLICATION_CATEGORIES, JUDGE_STATES, JUDGE_AVAILABILITY,
@@ -69,24 +68,35 @@ export default function BecomeJudge() {
       return;
     }
     setErrors((er) => ({ ...er, uploads: undefined }));
-    setUploading(true);
-    try {
-      for (const file of files) {
-        const { file_url } = await uploadFile(file);
-        setUploads((u) => [...u, { name: file.name, url: file_url, size: file.size, type: file.type }]);
-      }
-    } catch {
-      setErrors((er) => ({ ...er, uploads: 'Upload failed. Please try again.' }));
-    } finally {
-      setUploading(false);
-    }
+    // Kept in this browser until the application is submitted; nothing is
+    // sent to the server for an application that is never completed.
+    setUploads((u) => [...u, ...files.map((file) => ({
+      id: `${file.name}:${file.size}:${file.lastModified}:${Math.random().toString(36).slice(2)}`,
+      name: file.name, size: file.size, type: file.type, file, url: '',
+    }))]);
   };
 
-  const removeUpload = (url) => setUploads((u) => u.filter((f) => f.url !== url));
+  const removeUpload = (id) => setUploads((u) => u.filter((f) => f.id !== id));
+
+  /**
+   * Uploads the attached files at submit. The server keeps them private until
+   * the application is accepted (and deletes them after a day if it is not);
+   * a retry reuses files already sent.
+   */
+  const uploadAll = async () => {
+    const done = [];
+    for (const f of uploads) {
+      if (f.url) { done.push(f); continue; }
+      const { file_url } = await uploadFile(f.file, { purpose: 'pending' });
+      const sent = { ...f, url: file_url };
+      done.push(sent);
+      setUploads((u) => u.map((x) => (x.id === f.id ? sent : x)));
+    }
+    return done;
+  };
 
   const submit = async (e) => {
     e.preventDefault();
-    if (uploading) { setError('Please wait for file uploads to finish.'); return; }
     setError('');
     const errs = {};
     if (!form.name.trim()) errs.name = 'Full name is required.';
@@ -107,6 +117,18 @@ export default function BecomeJudge() {
       return;
     }
     setSubmitting(true);
+    let sentFiles;
+    setUploading(true);
+    try {
+      sentFiles = await uploadAll();
+    } catch {
+      setErrors((er) => ({ ...er, uploads: 'Your files could not be uploaded. Please check your connection and try again.' }));
+      setError('Your files could not be uploaded. Please try again.');
+      setSubmitting(false);
+      return;
+    } finally {
+      setUploading(false);
+    }
     try {
       // 1. Submit to the external Challenge API — sends confirmation email,
       //    enforces one-open-application-per-email, and returns application_id.
@@ -125,9 +147,9 @@ export default function BecomeJudge() {
         portfolio_url: form.portfolio_url.trim(),
         conflict_of_interest: form.conflict_of_interest.trim(),
         supporting_links: form.supporting_links.trim(),
-        supporting_files: uploads.map((f) => ({ name: f.name, url: f.url })),
+        supporting_files: sentFiles.map((f) => ({ name: f.name, url: f.url })),
         // Attached supporting material is submitted as the applicant's works.
-        works: uploads.map((f) => ({
+        works: sentFiles.map((f) => ({
           name: f.name,
           title: f.name,
           url: f.url,
@@ -138,8 +160,8 @@ export default function BecomeJudge() {
             : (f.type || '').indexOf('image/') === 0 ? 'image' : 'document',
           description: 'Supporting material submitted with judge application',
         })),
-        // The main site checks the email itself and refuses the application
-        // without this one-use token ("Email verification required").
+        // The server refuses the application without this one-use token from
+        // the emailed code ("Email verification required").
         verification_token: emailToken,
       });
       if (!result.success) {
@@ -150,23 +172,7 @@ export default function BecomeJudge() {
         }
         return;
       }
-      // 2. Also create a local JudgeProfile so the admin dashboard can track
-      //    the applicant alongside existing internal workflows.
-      try {
-        await base44.entities.JudgeProfile.create({
-          name: form.name.trim(),
-          email: form.email.trim().toLowerCase(),
-          state: form.state,
-          applied_categories: form.categories,
-          approved_categories: [],
-          experience: form.experience.trim(),
-          availability: form.availability.join(', '),
-          wwcc_status: 'none',
-          agreement_signed: false,
-          conflict_of_interest: form.conflict_of_interest ? [form.conflict_of_interest.trim()] : [],
-          status: 'applicant',
-        });
-      } catch { /* local record is secondary — API already succeeded */ }
+      // The server records the application on the judges register itself.
       setDone(true);
     } catch (err) {
       setError(err?.message || 'Something went wrong. Please try again.');
@@ -321,18 +327,18 @@ export default function BecomeJudge() {
             <p className="mb-2 text-xs text-muted-foreground">Attach at least one file (up to 5) — video, images or documents (max 100MB each). These are submitted as your work.</p>
             <label className={'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-white/5 px-6 py-8 text-center transition hover:border-primary/60 hover:bg-primary/5 ' + (uploading ? 'pointer-events-none opacity-60' : '')}>
               <UploadCloud className="h-8 w-8 text-primary" />
-              <span className="text-sm font-semibold">{uploading ? 'Uploading…' : 'Click to upload a video, image or document'}</span>
+              <span className="text-sm font-semibold">{uploading ? 'Uploading…' : 'Click to add a video, image or document'}</span>
               <span className="text-xs text-muted-foreground">MP4, MOV, JPG, PNG, PDF, DOC, PPT — up to 100MB each</span>
               <input type="file" multiple className="hidden" accept="video/*,image/*,audio/*,.pdf,.doc,.docx,.ppt,.pptx,.txt,.rtf" onChange={handleFiles} disabled={uploading} />
             </label>
             {uploads.length > 0 && (
               <ul className="mt-3 space-y-2">
                 {uploads.map((f) => (
-                  <li key={f.url} className="flex items-center gap-3 rounded-xl border border-border bg-white/5 px-4 py-2.5 text-sm">
+                  <li key={f.id} className="flex items-center gap-3 rounded-xl border border-border bg-white/5 px-4 py-2.5 text-sm">
                     {f.type && f.type.indexOf('video/') === 0 ? <Film className="h-4 w-4 shrink-0 text-primary" /> : f.type && f.type.indexOf('image/') === 0 ? <ImageIcon className="h-4 w-4 shrink-0 text-primary" /> : <FileText className="h-4 w-4 shrink-0 text-primary" />}
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
-                    <button type="button" onClick={() => removeUpload(f.url)} className="shrink-0 text-muted-foreground transition hover:text-destructive" aria-label={'Remove ' + f.name}>
+                    <button type="button" onClick={() => removeUpload(f.id)} className="shrink-0 text-muted-foreground transition hover:text-destructive" aria-label={'Remove ' + f.name}>
                       <X className="h-4 w-4" />
                     </button>
                   </li>
@@ -410,7 +416,7 @@ export default function BecomeJudge() {
           {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error}</p>}
 
           <Button type="submit" disabled={submitting || uploading} className="w-full grad-bg text-white">
-            {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Submitting…</> : 'Submit application'}
+            {uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading files…</> : submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Submitting…</> : 'Submit application'}
           </Button>
         </form>
       </div>

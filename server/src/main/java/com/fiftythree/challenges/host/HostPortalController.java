@@ -3,7 +3,6 @@ package com.fiftythree.challenges.host;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.admin.DraftRepo;
 import com.fiftythree.challenges.engine.EntryQueryRepository;
 import com.fiftythree.challenges.entity.ChallengeDraftEntity;
@@ -168,6 +167,19 @@ public class HostPortalController {
     }
   }
 
+  private com.fiftythree.challenges.judging.local.JudgingStore judgingStore;
+  private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
+    this.catalog = catalog;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setJudgingStore(com.fiftythree.challenges.judging.local.JudgingStore s) {
+    this.judgingStore = s;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/hostPortal")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -194,13 +206,32 @@ public class HostPortalController {
     // The body is passed through unchanged; the client dedupes and reads
     // `judges` and `judge` exactly as it did from the parent.
     if ("judge_panel".equals(action) || "judge_details".equals(action)) {
-      Map<String, Object> forwarded = new LinkedHashMap<>();
-      forwarded.put("action", action);
-      if (request.get("judge_id") != null) {
-        forwarded.put("judge_id", request.get("judge_id"));
+      // From this site's judges register (Phase 4): active judges only, and
+      // never an email address — this is shown to visitors.
+      if ("judge_panel".equals(action)) {
+        List<Map<String, Object>> panel = new java.util.ArrayList<>();
+        for (var j : judgingStore.register()) {
+          if ("active".equals(j.getStatus())) {
+            Map<String, Object> m = judgingStore.judgeJson(j, false);
+            m.put("works_count", judgingStore.works(j).size());
+            panel.add(m);
+          }
+        }
+        return ResponseEntity.ok(Map.of("judges", panel));
       }
-      UpstreamResponse res = upstream.postTo(upstream.sibling("hostPortal"), forwarded);
-      return ResponseEntity.status(res.status()).body(res.body());
+      var judge = judgingStore.judge(str(request.get("judge_id")))
+          .filter(j -> "active".equals(j.getStatus())).orElse(null);
+      if (judge == null) {
+        return ResponseEntity.status(404).body(Map.of("error", "Judge not found"));
+      }
+      Map<String, Object> details = judgingStore.judgeJson(judge, false);
+      details.put("availability", java.util.Arrays.stream(String.valueOf(
+          judge.getAvailability() == null ? "" : judge.getAvailability()).split(","))
+          .map(String::trim).filter(x -> !x.isEmpty()).toList());
+      long judged = judgingStore.invitationsForJudge(judge).stream()
+          .filter(a -> "accepted".equals(a.getStatus())).count();
+      details.put("challenges_judged", judged);
+      return ResponseEntity.ok(Map.of("judge", details, "works", judgingStore.works(judge)));
     }
 
     if (identity.anonymousGuest()) {
@@ -771,7 +802,11 @@ public class HostPortalController {
           && (nz(invoice.getDraftId()).isEmpty() || draft == null
               || invoice.getDraftId().equals(draft.getId()))
           && (nz(invoice.getProposalId()).isEmpty()
-              || invoice.getProposalId().equals(draftProposal));
+              || invoice.getProposalId().equals(draftProposal))
+          // And it must cover this application's price: a cheap invoice
+          // with no draft attached must not pay for an expensive one.
+          && invoice.getAmount() != null
+          && Math.round(invoice.getAmount()) >= (parentTotal > 0 ? parentTotal : local.totalAmount());
       if (!usable) {
         return ResponseEntity.status(402).body(Map.of(
             "error", "Payment is required before submitting this application"));
@@ -877,12 +912,61 @@ public class HostPortalController {
         return ResponseEntity.status(502).body(out);
       }
     }
+    // Listed in Admin > Host requests from now on, with the final answers.
+    push.markSubmitted(requestId, proposalAnswers);
+    // The banner was held as a draft upload; it is the challenge's now.
+    claimFiles(proposalAnswers.get("cover_image"));
+    inviteToLogin(firstNonBlank(identity.email(), str(proposalAnswers.get("contact_email")),
+        str(proposalAnswers.get("host_email"))),
+        firstNonBlank(str(proposalAnswers.get("contact_name")), str(proposalAnswers.get("name"))));
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("ok", true);
     out.put("proposal_id", proposal.getId());
     out.put("request_id", requestId);
     return ResponseEntity.ok(out);
+  }
+
+  private com.fiftythree.challenges.auth.LocalAccountService loginInvites;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLoginInvites(com.fiftythree.challenges.auth.LocalAccountService s) {
+    this.loginInvites = s;
+  }
+
+  /** A login for someone who has just used a form without one (never fails the form). */
+  private void inviteToLogin(String email, String name) {
+    if (loginInvites == null || email == null || email.isBlank()) return;
+    try {
+      loginInvites.inviteContact(email, name);
+    } catch (Exception e) {
+      org.slf4j.LoggerFactory.getLogger(getClass()).warn("Login invitation for {} failed: {}", email, e.toString());
+    }
+  }
+
+  private com.fiftythree.challenges.media.MediaStorage mediaStorage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setMediaStorage(com.fiftythree.challenges.media.MediaStorage s) {
+    this.mediaStorage = s;
+  }
+
+  /** Makes the form's uploaded files public now that it has been submitted. */
+  private void claimFiles(Object... urls) {
+    if (mediaStorage == null) return;
+    for (Object u : urls) {
+      if (u instanceof java.util.Collection<?> c) {
+        for (Object item : c) {
+          if (item instanceof Map<?, ?> m) {
+            claimFiles(m.get("url"), m.get("file_url"));
+          } else {
+            claimFiles(item);
+          }
+        }
+      } else if (u != null) {
+        mediaStorage.claim(String.valueOf(u));
+      }
+    }
   }
 
   // ------------------------------------------------------------ workspace
@@ -1356,6 +1440,17 @@ public class HostPortalController {
     challenge.setUpdatedDate(now);
     challenge.setIsSample(false);
     challenges.save(challenge);
+
+    // The host's winner rules from their application (winners, awards,
+    // tie-breaks, joint winners). Invalid rules fall back to the defaults.
+    Map<String, Object> hostAnswers = readMap(proposal.getAnswers());
+    if (hostAnswers.get("results_rules") instanceof Map<?, ?> rules && catalog != null) {
+      try {
+        catalog.setRules(challenge.getId(), new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(rules), "host");
+      } catch (IllegalArgumentException bad) {
+        log.warn("Host rules for challenge {} were invalid ({}); defaults apply", challenge.getId(), bad.getMessage());
+      }
+    }
 
     proposal.setChallengeId(challenge.getId());
     proposal.setReviewStatus("approved");

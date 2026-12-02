@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fiftythree.challenges.entity.ChallengeDraftEntity;
 import com.fiftythree.challenges.entity.ChallengeDraftRepository;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -31,13 +30,14 @@ public class HostRequestLookup {
   public record Applicant(String source, String email, String name, String title, String convertedChallengeId) {}
 
   private final ChallengeDraftRepository drafts;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.host.HostRequestStore store;
   private final ObjectMapper mapper;
 
   public HostRequestLookup(
-      ChallengeDraftRepository drafts, ChallengeApiClient upstream, ObjectMapper mapper) {
+      ChallengeDraftRepository drafts, com.fiftythree.challenges.host.HostRequestStore store,
+      ObjectMapper mapper) {
     this.drafts = drafts;
-    this.upstream = upstream;
+    this.store = store;
     this.mapper = mapper;
   }
 
@@ -59,29 +59,13 @@ public class HostRequestLookup {
     return new Applicant("local", email.toLowerCase().trim(), name, nz(d.getChallengeTitle()), nz(d.getChallengeId()));
   }
 
+  /** A request in Admin > Host requests (enquiry, idea or proposal). */
   private Optional<Applicant> fromMainSite(String requestId, String actingEmail) {
-    try {
-      Map<String, Object> params = new LinkedHashMap<>();
-      params.put("id", requestId);
-      params.put("actingEmail", actingEmail);
-      params.put("acting_email", actingEmail);
-      Map<String, Object> payload = new LinkedHashMap<>();
-      payload.put("action", "hostRequests.get");
-      payload.put("params", params);
-      JsonNode body = upstream.postTo(upstream.sibling("adminChallengeApi"), payload).body();
-      JsonNode request = body.path("data").path("request");
-      if (request.isMissingNode() || request.isNull()) {
-        return Optional.empty();
-      }
-      return Optional.of(new Applicant("parent",
-          text(request, "contact_email").toLowerCase().trim(),
-          text(request, "contact_name"),
-          first(text(request, "working_title"), text(request, "company_name")),
-          first(text(request, "converted_challenge_id"), text(request, "challenge_id"))));
-    } catch (Exception e) {
-      log.warn("Could not read host request {} from the main site: {}", requestId, e.toString());
-      return Optional.empty();
-    }
+    return store.get(requestId).map(request -> new Applicant("request",
+        text(request, "contact_email").toLowerCase().trim(),
+        text(request, "contact_name"),
+        first(text(request, "working_title"), text(request, "company_name")),
+        first(text(request, "converted_challenge_id"), text(request, "challenge_id"))));
   }
 
   private JsonNode readTree(String json) {

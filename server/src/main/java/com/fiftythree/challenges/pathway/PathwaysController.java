@@ -332,8 +332,8 @@ public class PathwaysController {
     // Whether a code is needed, never the code itself — this endpoint is
     // public, and the code is the thing it protects.
     out.put("requires_code", notBlank(pathway.getAccessCode()));
-    out.put("approved_organisations", "private_organisation".equals(pathway.getType())
-        ? json.stringList(pathway.getApprovedOrganisations()) : List.of());
+    // The approved organisations are not listed: they are what the gate
+    // checks, and this endpoint is public.
     return ResponseEntity.ok(out);
   }
 

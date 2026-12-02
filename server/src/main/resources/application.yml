@@ -57,6 +57,13 @@ spring:
       mail.smtp.connectiontimeout: 10000
       mail.smtp.timeout: 20000
       mail.smtp.writetimeout: 20000
+  # Uploads are stored on this server (Phase 7); entry videos can be large.
+  # nginx must allow the same size for /api/apps/*/functions/ (client_max_body_size).
+  servlet:
+    multipart:
+      max-file-size: ${UPLOAD_MAX_FILE_SIZE:500MB}
+      max-request-size: ${UPLOAD_MAX_FILE_SIZE:500MB}
+      file-size-threshold: 2MB
   datasource:
     # characterEncoding takes a JAVA charset name, not a MySQL one. 'utf8mb4'
     # is MySQL's name for it and the driver rejects it outright with
@@ -86,6 +93,9 @@ app:
   # Configured rather than taken from the request: the Origin header is set by
   # the caller, and a link in an email we send must not be.
   site-url: ${SITE_URL:https://53challenges.com}
+  # Where uploaded files are kept (served at /api/apps/<id>/functions/files/).
+  uploads:
+    dir: ${UPLOADS_DIR:${user.home}/53c-uploads}
   billing:
     # Printed on the invoice emailed when a host pays. An Australian tax invoice
     # over A$82.50 must show the supplier's ABN, so the document is titled
@@ -122,9 +132,6 @@ app:
     # the migration, wrong now. Defaults to the local app, matching what the
     # apex domain already does.
     api-proxy-target: ${PLESK_API_PROXY_TARGET:http://127.0.0.1:8081}
-    # Where a subdomain sends the API calls this app has not ported. Removing
-    # this once nothing is left on Base44 is the last step of the migration.
-    api-fallback-target: ${PLESK_API_FALLBACK_TARGET:https://base44.app}
     default-ip: ${PLESK_DEFAULT_IP:}
     service-plan: ${PLESK_SERVICE_PLAN:}
     parent-webspace: ${PLESK_PARENT_WEBSPACE:}
@@ -140,10 +147,14 @@ app:
     publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
     # Signing secret of the Stripe webhook endpoint (whsec_...). Empty = webhook off.
     webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
-  # Signing key for sign-in sessions (32+ characters). Empty = legacy key
-  # derived from CHALLENGE_API_KEY. Setting it signs everyone out once.
+  # Key of the sign-in tokens issued before the move to session cookies, only
+  # so a browser still holding one can swap it for a cookie once (authAdopt).
+  # SESSION_SECRET when set; otherwise derived from CHALLENGE_API_KEY, the old
+  # parent key, kept ONLY for this (nothing calls the parent any more). Remove
+  # both after 30 Dec 2026, when every such token has expired.
   session:
     secret: ${SESSION_SECRET:}
+    legacy-key: ${CHALLENGE_API_KEY:}
   # Language model, replacing Base44 integrations.Core.InvokeLLM. Absent a key
   # the functions that need one refuse with a clear message rather than 500.
   llm:
@@ -160,18 +171,10 @@ app:
     secret: ${JWT_SECRET}
     # 14 days, matching the TTL the Base44 custom session used.
     ttl-seconds: ${JWT_TTL_SECONDS:1209600}
-  upstream:
-    # Most passwords live in the upstream Challenge API; login asks it first.
-    # Accounts made through "Create account" are in local_account instead.
-    base-url: ${CHALLENGE_API_BASE_URL}
-    api-key: ${CHALLENGE_API_KEY}
   base44:
-    # The app id this deployment serves, for the fallback to recognise its own.
-    app-id: ${BASE44_APP_ID:}
-    # Where a function with no local route is forwarded. Every one of the 65 is
-    # now ported, so this is a safety net rather than a path in use — and
-    # pointing it elsewhere, or at nothing, is a setting rather than a rebuild.
-    fallback-url: ${BASE44_FALLBACK_URL:https://base44.app}
+    # The app id in this site's API paths (/api/apps/<id>/functions/...). The
+    # name is historical; it is this site's own id and nothing calls Base44.
+    app-id: ${BASE44_APP_ID:6a683318ec3c2cc96e77b420}
 
 # "Sign in with Google": the OAuth client ID from Google Cloud Console
 # (APIs & Services > Credentials > OAuth client ID, type "Web application").

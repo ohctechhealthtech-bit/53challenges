@@ -12,6 +12,7 @@ import {
   categoryMeta,
   daysLeft,
   isOpenForEntries,
+  isVotingOpen,
 } from '@/lib/challenges-data';
 
 const RED = '#ff3b3b';
@@ -125,14 +126,16 @@ export default function FeaturedChallengesGrid() {
           const badge =
             phase === 'submit'
               ? 'OPEN FOR ENTRIES'
-              : phase === 'vote'
+              : phase === 'vote' && isVotingOpen(c)
               ? 'VOTING NOW'
+              : phase === 'vote'
+              ? 'VOTING SOON'
               : 'COMING SOON';
           const badgeColor = phase === 'upcoming' ? GOLD : TEAL;
 
           const canEnter = isOpenForEntries(c);
           const cta =
-            phase === 'vote'
+            phase === 'vote' && isVotingOpen(c)
               ? { label: 'Watch & Vote', to: `/challenges/${c.id}`, color: TEAL }
               : phase === 'upcoming'
               ? { label: 'Notify Me', to: `/challenges/${c.id}`, color: GOLD }

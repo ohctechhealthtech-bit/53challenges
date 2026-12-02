@@ -10,8 +10,6 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fiftythree.challenges.auth.LocalAccountService;
-import com.fiftythree.challenges.auth.PlatformAuthClient;
-import com.fiftythree.challenges.auth.UpstreamAuthClient;
 import com.fiftythree.challenges.compliance.ComplianceAuditService;
 import com.fiftythree.challenges.lifecycle.LifecycleGateService;
 import com.fiftythree.challenges.security.CustomSessionVerifier;
@@ -38,7 +36,6 @@ class TokenExchangeTest {
   private final ChallengeApiClient upstream = mock(ChallengeApiClient.class);
   private final CustomSessionVerifier sessions = new CustomSessionVerifier(API_KEY);
   private final JwtService jwt = new JwtService(JWT_SECRET, 3600);
-  private final PlatformAuthClient platform = mock(PlatformAuthClient.class);
   private final LocalAccountService localAccounts = mock(LocalAccountService.class);
 
   private final ChallengeApiController controller = new ChallengeApiController(
@@ -48,9 +45,36 @@ class TokenExchangeTest {
       sessions,
       jwt,
       new ObjectMapper(),
-      platform,
       localAccounts,
       mock(com.fiftythree.challenges.security.CallerResolver.class));
+
+  private final org.springframework.mock.web.MockHttpServletResponse servletResponse =
+      new org.springframework.mock.web.MockHttpServletResponse();
+
+  @org.junit.jupiter.api.BeforeEach
+  void bindRequest() {
+    org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+        new org.springframework.web.context.request.ServletRequestAttributes(
+            new org.springframework.mock.web.MockHttpServletRequest(), servletResponse));
+    controller.setSessionCookies(
+        new com.fiftythree.challenges.security.SessionCookies(jwt, true, "app1"));
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindRequest() {
+    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  }
+
+  /** The session token the reply set as the HttpOnly cookie, or null. */
+  private String cookieToken() {
+    for (String h : servletResponse.getHeaders("Set-Cookie")) {
+      if (h.startsWith("c53_session=") && h.contains("Path=/api/apps/app1/functions")) {
+        String v = h.substring("c53_session=".length(), h.indexOf(';'));
+        return v.isEmpty() ? null : v;
+      }
+    }
+    return null;
+  }
 
   private ResponseEntity<?> exchange(Map<String, Object> request) {
     return controller.handle(request);
@@ -61,28 +85,20 @@ class TokenExchangeTest {
     return (Map<String, Object>) response.getBody();
   }
 
+  /**
+   * exchange_token is retired: it minted a fresh credential from an old one
+   * without the revocation and suspension checks, so a stolen token outlived
+   * "sign out everywhere". Every form of it now mints nothing.
+   */
   @Test
-  void aValidSessionIsExchangedForAJwtCarryingTheSameIdentity() {
-    String session = sessions.sign("Person@Example.com", "A Person", "uid-9");
-
-    ResponseEntity<?> response =
-        exchange(Map.of("action", "exchange_token", "session_token", session));
-
-    assertEquals(200, response.getStatusCode().value());
-    Claims claims = jwt.verify((String) body(response).get("access_token"));
-    assertNotNull(claims, "the issued token must verify against the same key the filter uses");
-    // Normalised on the way in, so the entity API's row filters — which match
-    // on the caller's email — see the same address the session recorded.
-    assertEquals("person@example.com", claims.get("email", String.class));
-    assertEquals("uid-9", claims.get("uid", String.class));
-    assertEquals("A Person", claims.get("name", String.class));
+  void theRetiredExchangeMintsNothingForAValidSession() {
+    ResponseEntity<?> response = exchange(Map.of("action", "exchange_token",
+        "session_token", sessions.sign("person@example.com", "A Person", "uid-9")));
+    assertEquals(410, response.getStatusCode().value());
+    assertNull(body(response).get("access_token"));
+    assertNull(cookieToken());
   }
 
-  /**
-   * The exchange must be answered here and never proxied. Forwarding it would
-   * send a live session token to Base44 and return whatever that replied,
-   * which is the opposite of migrating off it.
-   */
   @Test
   void theExchangeNeverReachesUpstream() {
     exchange(Map.of("action", "exchange_token",
@@ -92,54 +108,29 @@ class TokenExchangeTest {
   }
 
   @Test
-  void aTamperedSessionIsRefused() {
-    String session = sessions.sign("person@example.com", "A Person", "uid-9");
-    String other = sessions.sign("attacker@example.com", "Someone Else", "uid-1");
-    // Attacker's payload carrying the victim's signature: the forgery a stolen
-    // token invites, and the one a length check or a naive decode would miss.
-    String forged = other.substring(0, other.indexOf('.') + 1)
-        + session.substring(session.indexOf('.') + 1);
-
-    ResponseEntity<?> response =
-        exchange(Map.of("action", "exchange_token", "session_token", forged));
-
-    assertEquals(401, response.getStatusCode().value());
-    assertNull(body(response).get("access_token"), "a forged session must mint nothing");
+  void theRetiredExchangeMintsNothingForAMissingOrForgedSession() {
+    assertEquals(410, exchange(Map.of("action", "exchange_token")).getStatusCode().value());
+    assertEquals(410, exchange(Map.of("action", "exchange_token", "session_token", "x.y"))
+        .getStatusCode().value());
+    assertNull(cookieToken());
   }
 
-  @Test
-  void aMissingSessionIsRefused() {
-    ResponseEntity<?> response = exchange(Map.of("action", "exchange_token"));
-
-    assertEquals(401, response.getStatusCode().value());
-    assertNull(body(response).get("access_token"));
-  }
+  // ── Sign-in is this site's own (Phase 3) ──
 
   @Test
-  void anEmptySessionIsRefused() {
-    ResponseEntity<?> response =
-        exchange(Map.of("action", "exchange_token", "session_token", "   "));
-
-    assertEquals(401, response.getStatusCode().value());
-  }
-
-  // ── Accounts that are not upstream ──
-
-  @Test
-  void aPasswordUpstreamRefusesIsCheckedAgainstOurOwnAccounts() {
-    ObjectMapper m = new ObjectMapper();
-    when(upstream.postTo(any(), any())).thenReturn(new ChallengeApiClient.UpstreamResponse(401,
-        m.createObjectNode().put("success", false).put("error", "Invalid email or password")));
+  void aPasswordIsCheckedAgainstOurOwnAccounts() {
     when(localAccounts.login("new@example.com", "secret-pass")).thenReturn(java.util.Optional.of(
-        new UpstreamAuthClient.AuthenticatedUser("new@example.com", "New", "acc-1")));
+        new com.fiftythree.challenges.auth.AuthenticatedUser("new@example.com", "New", "acc-1")));
 
     ResponseEntity<?> response = exchange(Map.of(
         "action", "login", "email", "New@Example.com", "password", "secret-pass"));
 
     assertEquals(200, response.getStatusCode().value());
-    assertEquals("new@example.com",
-        sessions.verify((String) body(response).get("session_token")).email());
-    verifyNoInteractions(platform);
+    // The session is the HttpOnly cookie; no token reaches page scripts.
+    assertNull(body(response).get("session_token"));
+    assertNull(body(response).get("access_token"));
+    assertEquals("new@example.com", jwt.verify(cookieToken()).get("email", String.class));
+    verifyNoInteractions(upstream);
   }
 
   /** A real age service over an empty record, for the sign-up tests. */
@@ -174,15 +165,15 @@ class TokenExchangeTest {
     realAges();
     when(localAccounts.verify("a@b.com", "123456", "secret-pass")).thenReturn(
         new LocalAccountService.Outcome(200, null,
-            new UpstreamAuthClient.AuthenticatedUser("a@b.com", "A", "acc-2")));
+            new com.fiftythree.challenges.auth.AuthenticatedUser("a@b.com", "A", "acc-2")));
 
     ResponseEntity<?> response = exchange(Map.of("action", "verify_registration",
         "email", "a@b.com", "code", "123456", "password", "secret-pass", "date_of_birth", "1990-05-01"));
 
     assertEquals(200, response.getStatusCode().value());
     assertEquals(true, body(response).get("success"));
-    assertNotNull(sessions.verify((String) body(response).get("session_token")));
-    assertNotNull(jwt.verify((String) body(response).get("access_token")));
+    assertNull(body(response).get("session_token"));
+    assertNotNull(jwt.verify(cookieToken()));
     verifyNoInteractions(upstream);
   }
 
@@ -212,7 +203,7 @@ class TokenExchangeTest {
     controller.setAgeAttestationService(ages);
     when(localAccounts.hasConfirmedAccount(email)).thenReturn(confirmedHere);
     when(localAccounts.signInWithVerifiedEmail(email, "Kim"))
-        .thenReturn(java.util.Optional.of(new UpstreamAuthClient.AuthenticatedUser(email, "Kim", "local-1")));
+        .thenReturn(java.util.Optional.of(new com.fiftythree.challenges.auth.AuthenticatedUser(email, "Kim", "local-1")));
     return ages;
   }
 
@@ -243,7 +234,7 @@ class TokenExchangeTest {
         .thenReturn(new com.fiftythree.challenges.misc.AgeAttestationService.Result(36, false));
     ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "cred", "date_of_birth", "1990-05-05"));
     assertEquals(200, response.getStatusCode().value());
-    assertNotNull(body(response).get("session_token"));
+    assertNotNull(cookieToken());
   }
 
   @Test
@@ -251,7 +242,7 @@ class TokenExchangeTest {
     var ages = googleReady("kim@example.com", true);
     ResponseEntity<?> response = exchange(Map.of("action", "google_login", "credential", "cred"));
     assertEquals(200, response.getStatusCode().value());
-    assertNotNull(body(response).get("session_token"));
+    assertNotNull(cookieToken());
     verifyNoInteractions(ages);
   }
 
@@ -268,32 +259,17 @@ class TokenExchangeTest {
   }
 
   @Test
-  void aPasswordNeitherUpstreamNorOursAcceptsIsCheckedWithThePlatform() {
-    ObjectMapper m = new ObjectMapper();
-    when(upstream.postTo(any(), any())).thenReturn(new ChallengeApiClient.UpstreamResponse(401,
-        m.createObjectNode().put("success", false).put("error", "Invalid email or password")));
-    when(platform.login("new@example.com", "secret-pass"))
-        .thenReturn(new UpstreamAuthClient.AuthenticatedUser("new@example.com", "New", "p-1"));
-
-    ResponseEntity<?> response = exchange(Map.of(
-        "action", "login", "email", "New@Example.com", "password", "secret-pass"));
-
-    assertEquals(200, response.getStatusCode().value());
-    assertNotNull(sessions.verify((String) body(response).get("session_token")));
-  }
-
-  @Test
-  void aPasswordNeitherAcceptsIsStillRefused() {
-    ObjectMapper m = new ObjectMapper();
-    when(upstream.postTo(any(), any())).thenReturn(new ChallengeApiClient.UpstreamResponse(401,
-        m.createObjectNode().put("success", false).put("error", "Invalid email or password")));
-    when(platform.login(any(), any())).thenReturn(null);
-
+  void aWrongPasswordIsRefusedWithAMessageThatRevealsNothingAndNothingGoesUpstream() {
     ResponseEntity<?> response = exchange(Map.of(
         "action", "login", "email", "a@b.com", "password", "wrong"));
 
     assertEquals(401, response.getStatusCode().value());
-    assertNull(((com.fasterxml.jackson.databind.JsonNode) response.getBody()).get("session_token"));
+    assertNull(body(response).get("session_token"));
+    assertNull(cookieToken());
+    // The same words for unknown addresses and wrong passwords.
+    org.junit.jupiter.api.Assertions.assertTrue(
+        String.valueOf(body(response).get("error")).startsWith("Invalid email or password."));
+    verifyNoInteractions(upstream);
   }
 
   @Test
@@ -308,14 +284,23 @@ class TokenExchangeTest {
   }
 
   @Test
-  void forgotPasswordForAnAddressWeDoNotHoldStillGoesUpstream() {
-    ObjectMapper m = new ObjectMapper();
-    when(upstream.postTo(any(), any())).thenReturn(
-        new ChallengeApiClient.UpstreamResponse(200, m.createObjectNode().put("success", true)));
+  void forgotPasswordIsAlwaysAnsweredHere() {
+    when(localAccounts.requestReset(any())).thenReturn(new LocalAccountService.Outcome(200, null, null));
 
-    exchange(Map.of("action", "forgot_password", "email", "parent-site-user@example.com"));
+    exchange(Map.of("action", "forgot_password", "email", "joined-before@example.com"));
 
-    org.mockito.Mockito.verify(upstream).postTo(any(), any());
-    org.mockito.Mockito.verify(localAccounts, org.mockito.Mockito.never()).requestReset(any());
+    org.mockito.Mockito.verify(localAccounts).requestReset("joined-before@example.com");
+    verifyNoInteractions(upstream);
+  }
+
+  @Test
+  void anOldResetLinkFromTheMainSiteIsRefusedHere() {
+    when(localAccounts.checkReset("parent-token")).thenReturn(
+        new LocalAccountService.Outcome(410, "This password reset link has expired", null));
+
+    ResponseEntity<?> response = exchange(Map.of("action", "verify_reset", "token", "parent-token"));
+
+    assertEquals(false, body(response).get("valid"));
+    verifyNoInteractions(upstream);
   }
 }

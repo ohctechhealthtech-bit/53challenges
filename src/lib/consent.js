@@ -1,8 +1,6 @@
 // Analytics consent. Nothing measures visits until a person says yes, and
 // saying no (or later withdrawing) stops it. The choice is kept in this
 // browser with the version of the notice it answered and when.
-import { createClient } from '@base44/sdk';
-import { appParams } from '@/lib/app-params';
 
 export const CONSENT_VERSION = '2026-11-26';
 const KEY = 'c53_consent';
@@ -30,29 +28,19 @@ export function onConsentChange(fn) {
   return () => listeners.delete(fn);
 }
 
-let analyticsClient = null;
-
-function stopAnalytics() {
-  if (!analyticsClient) return;
-  try { analyticsClient.cleanup(); } catch { /* already stopped */ }
-  analyticsClient = null;
+// Visit measurement ran through Base44's analytics, which this site no longer
+// uses, so nothing is measured even with consent. The consent record is kept
+// so a future first-party measure can honour it. The id the Base44 SDK kept
+// for measurement (and sent with every request, consent or not) is removed.
+function forgetAnalyticsId() {
+  try { localStorage.removeItem('base44_analytics_session_id'); } catch { /* storage unavailable */ }
 }
 
-/**
- * Measures only if the person agreed and this page is not sensitive; called on
- * every page change, so it also stops on the way into a sensitive page.
- */
-export function startAnalyticsIfAllowed(pathname = window.location.pathname) {
+/** Called on every page change; measures nothing (see above). */
+export function startAnalyticsIfAllowed(pathname = typeof window === 'undefined' ? '/' : window.location.pathname) {
   if (!analyticsAllowed() || SENSITIVE.some((re) => re.test(pathname))) {
-    stopAnalytics();
-    return;
+    forgetAnalyticsId();
   }
-  if (analyticsClient) return;
-  const { appId, functionsVersion } = appParams;
-  analyticsClient = createClient({
-    appId, functionsVersion, serverUrl: '', requiresAuth: false,
-    analytics: { enabled: true },
-  });
 }
 
 export function saveConsent(analytics) {

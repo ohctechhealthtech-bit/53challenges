@@ -26,23 +26,14 @@ function normChallenge(c) {
 // gates have actually opened entries or voting.
 const NATIVE_LIVE = ['published', 'entry_open', 'voting_open', 'closed'];
 
-// Hide legacy (main-app) challenges by STATUS only — test challenges are set
-// to Draft in the main app, so no title matching is needed.
-function isJunkLegacy(c) {
-  const t = `${c?.title || ''} ${c?.theme || ''}`;
-  if (!String(t).trim()) return true;
-  const status = String(c?.status || '').toLowerCase();
-  return status === 'draft' || status === 'archived';
-}
-
 function normNative(c) {
   return {
     ...c,
     category: (c.category || '').replace(/_/g, '-'),
-    brief: c.brief || '',
+    brief: c.brief || c.description || '',
     total_votes: c.total_votes || 0,
     submission_count: c.submission_count || 0,
-    is_featured: false,
+    is_featured: c.is_featured === true,
     is_native: true,
     // Enter/Vote follow the challenge's stage. Under-18 entrants go through
     // guardian consent when they enter; a Children/Teens division no longer
@@ -117,22 +108,11 @@ export const challengeApi = {
     return cachedCall(cacheKey, READ_TTL_MS, () => this.assembleChallenges(params));
   },
   async assembleChallenges(params = {}) {
-    const [native, data] = await Promise.all([
-      listNativeChallenges(),
-      call({ action: 'challenges', ...params }),
-    ]);
-    const nativeUpstreamIds = new Set(native.map((c) => c.upstream_id).filter(Boolean));
-    const legacy = (data.challenges || [])
-      .map(normChallenge)
-      .filter((c) => !nativeUpstreamIds.has(c.id))
-      .filter((c) => !isJunkLegacy(c));
-    const statuses = await this.complianceStatuses(legacy.map((c) => c.id).filter(Boolean));
-    // Fail-closed: missing status or launch_blocked hides Enter/Vote on upstream cards.
-    legacy.forEach((c) => {
-      const s = statuses[c.id];
-      c.compliance_blocked = !s || s.launch_blocked !== false;
-    });
-    const challenges = [...native, ...legacy];
+    // Every challenge is this site's own now (migration/REMOVE-BASE44.md):
+    // the parent platform's list is no longer asked.
+    const native = await listNativeChallenges();
+    const limit = Number(params.limit) || 0;
+    const challenges = limit > 0 ? native.slice(0, limit) : [...native];
     // Override total_votes with live counts from this app's Vote entity so
     // cards/hero/grid match the challenge page (which sums the same entity).
     const ids = challenges.map((c) => c.id).filter(Boolean);
@@ -144,7 +124,7 @@ export const challengeApi = {
     }
     return { challenges, count: challenges.length };
   },
-  // Master category list from the live Challenge API.
+  // Category list, from this site's own category table.
   async listCategories(includeInactive = false) {
     const data = await call({ action: 'categories', include_inactive: includeInactive });
     return data.categories || [];
@@ -170,19 +150,8 @@ export const challengeApi = {
         if (totals[id] != null) norm.total_votes = totals[id];
         return norm;
       }
-    } catch { /* not a native challenge — fall through to the legacy API */ }
-    const data = await call({ action: 'challenges', id });
-    const ch = Array.isArray(data.challenges) ? data.challenges[0] : data.challenge;
-    const norm = normChallenge(ch);
-    if (!norm || isJunkLegacy(norm)) return null;
-    if (norm.id) {
-      const statuses = await this.complianceStatuses([norm.id]);
-      const s = statuses[norm.id];
-      norm.compliance_blocked = !s || s.launch_blocked !== false;
-      const totals = await this.liveVoteTotals([norm.id]);
-      if (totals[norm.id] != null) norm.total_votes = totals[norm.id];
-    }
-    return norm;
+    } catch { /* unknown or not public */ }
+    return null;
   },
   // Live vote totals from this app's Vote entity (same source as the challenge
   // page), cached 60s. Returns { [challenge_id]: number }.
@@ -202,21 +171,15 @@ export const challengeApi = {
     });
   },
   async listEntries(challenge_id, params = {}) {
-    let entries;
-    // Native challenges keep their entries in this app.
+    // Entries are this site's own (migration/REMOVE-BASE44.md, Phase 2).
+    let entries = [];
     try {
       const native = await cachedCall(`native:entries:${challenge_id}`, READ_TTL_MS, async () => {
         const res = await base44.functions.invoke('challengeEngine', { action: 'entries', challenge_id });
         return res.data?.entries || res.entries || [];
       });
-      if (native && native.length) {
-        entries = native.map(normEntry).filter(isPubliclyListableEntry);
-      }
-    } catch { /* fall through to the legacy API */ }
-    if (!entries) {
-      const data = await call({ action: 'entries', challenge_id, ...params });
-      entries = (data.entries || []).map(normEntry).filter(isPubliclyListableEntry);
-    }
+      entries = (native || []).map(normEntry).filter(isPubliclyListableEntry);
+    } catch { /* no entries to show */ }
     // Override with live per-entry vote counts from this app's Vote entity
     // (same source as the challenge detail page) so cards, banners, and the
     // detail page all show the same numbers.
@@ -236,9 +199,6 @@ export const challengeApi = {
     }
     return entries || [];
   },
-  async getVotes(challenge_id) {
-    return call({ action: 'votes', challenge_id });
-  },
   // Interim compliance gate (Prompt 13) — read-only block status per
   // external challenge_id. Used to annotate challenges so the UI can hide
   // Enter/Vote buttons for launch-blocked challenges.
@@ -248,14 +208,6 @@ export const challengeApi = {
     } catch {
       return {};
     }
-  },
-  async castVote(payload) {
-    const res = await call({ action: 'cast_vote', ...payload });
-    clearRequestCache('votes:');
-    // The assembled challenge list carries total_votes too, so it has to go
-    // with them or the home banner shows the old count for up to a minute.
-    clearRequestCache('challenges:list');
-    return res;
   },
   // Local vote (this app's Vote entity) — server-enforced one vote per user per entry.
   async castVoteLocal(payload) {
@@ -304,11 +256,6 @@ export const challengeApi = {
       return res.data;
     });
   },
-  async submitEntry(entry) {
-    const res = await call({ action: 'submit_entry', entry });
-    clearRequestCache('native:entries'); // a new entry must show immediately
-    return res;
-  },
   // Most recent entries across ALL challenges (from the external API).
   // Cached briefly and shared: the home page asks from two sections.
   async latestEntries(limit = 40) {
@@ -316,9 +263,6 @@ export const challengeApi = {
       const res = await base44.functions.invoke('latestEntries', { limit });
       return res.data;
     });
-  },
-  async checkEmail(challenge_id, email) {
-    return call({ action: 'check_email', challenge_id, email, session_token: getSessionToken() });
   },
   // Public running classes (live, approved) from the upstream Classes API.
   async listClasses(limit = 50) {
@@ -335,11 +279,17 @@ export const challengeApi = {
   },
   // "Create account": the server emails a code (through SES), then confirms
   // it. verifyRegistration answers exactly like login on success.
-  async register({ email, password, date_of_birth }) {
-    return call({ action: 'register', email, password, date_of_birth });
+  async register({ email, password, date_of_birth, full_name }) {
+    return call({ action: 'register', email, password, date_of_birth, full_name });
   },
   async verifyRegistration({ email, code, password, date_of_birth }) {
     return call({ action: 'verify_registration', email, code, password, date_of_birth });
+  },
+  // The signed-in person's own details for prefilling forms: the name and
+  // date of birth given at sign-up, and the state of their last entry.
+  async myDetails() {
+    const data = await call({ action: 'my_details', session_token: getSessionToken() });
+    return data && !data.error ? data : {};
   },
   async resendRegistration(email) {
     return call({ action: 'resend_registration', email });
@@ -355,9 +305,6 @@ export const challengeApi = {
   },
   async submitJudgeApplication(payload) {
     return call({ action: 'submit_judge_application', ...payload });
-  },
-  async submitSponsorApplication(payload) {
-    return call({ action: 'submit_sponsor_application', ...payload });
   },
   // Host-a-Challenge form: calls external API + saves local PartnerInquiry
   // record tagged with the logged-in user's email.

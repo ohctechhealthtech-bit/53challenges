@@ -9,7 +9,8 @@ import { appParams } from '@/lib/app-params';
  * own w/q parameters. Anything else is returned unchanged. Pair it with
  * <SmartImg>, which falls back to the original if the small copy fails.
  */
-const STORAGE = /^https:\/\/([a-z0-9-]+\.)*(base44\.app|base44\.com)\//i;
+// Base44's old file store, and this site's own uploads (Phase 7).
+const STORAGE = /^https:\/\/(([a-z0-9-]+\.)*(base44\.app|base44\.com)\/|([a-z0-9-]+\.)*53challenges\.com\/api\/apps\/[^/]+\/functions\/files\/)/i;
 const WIDTHS = [320, 480, 640, 960, 1280, 1920];
 const snap = (w) => WIDTHS.find((s) => w <= s) || 1920;
 

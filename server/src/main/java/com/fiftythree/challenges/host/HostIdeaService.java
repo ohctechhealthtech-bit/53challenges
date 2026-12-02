@@ -2,7 +2,6 @@ package com.fiftythree.challenges.host;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,11 +32,13 @@ public class HostIdeaService {
   private static final Set<String> IDEA_STATUSES =
       Set.of("new", "in_review", "contacted", "accepted", "declined");
 
-  private final ChallengeApiClient upstream;
+  private final HostRequestStore store;
+  private final MastersService masters;
   private final ObjectMapper mapper;
 
-  public HostIdeaService(ChallengeApiClient upstream, ObjectMapper mapper) {
-    this.upstream = upstream;
+  public HostIdeaService(HostRequestStore store, MastersService masters, ObjectMapper mapper) {
+    this.store = store;
+    this.masters = masters;
     this.mapper = mapper;
   }
 
@@ -51,43 +52,20 @@ public class HostIdeaService {
    * @return the parent's request id, or empty when it did not accept
    */
   public String createEnquiry(Map<String, Object> body) {
-    try {
-      var response = upstream.postTo(
-          upstream.sibling("hostChallengeRequest"), toIdeaPayload(body));
-      JsonNode data = response.body();
-      return firstNonBlank(
-          data.path("request_id").asText(""),
-          data.path("id").asText(""));
-    } catch (Exception e) {
-      log.warn("Could not create enquiry on the parent: {}", e.toString());
-      return "";
-    }
+    Map<String, Object> payload = toIdeaPayload(body);
+    return store.create("ideas", payload, true, text(payload.get("contact_email"))).path("id").asText("");
   }
 
-  /** Posts a full host application to the parent, returning its request id. */
+  /** A "Host a challenge" request, into Admin > Host requests (Enquiries). */
   public String pushRequestToParent(Map<String, Object> form) {
-    try {
-      var response = upstream.postTo(
-          upstream.sibling("hostChallengeRequest"), toRequestPayload(form));
-      JsonNode data = response.body();
-      return firstNonBlank(
-          data.path("request_id").asText(""),
-          data.path("id").asText(""));
-    } catch (Exception e) {
-      log.warn("Could not push host request to the parent: {}", e.toString());
-      return "";
-    }
+    Map<String, Object> payload = toRequestPayload(form);
+    return store.create("enquiries", payload, true, text(payload.get("contact_email"))).path("id").asText("");
   }
 
   /** The ready-to-run templates a host can start from, in curator order. */
   public List<Map<String, Object>> activeTemplates() {
     try {
-      JsonNode body = upstream.getFrom(upstream.sibling("ideaTemplatesApi"),
-          "templates", Map.of("status", "active")).body();
-      JsonNode rows = body.path("templates");
-      if (!rows.isArray()) {
-        return List.of();
-      }
+      List<com.fasterxml.jackson.databind.node.ObjectNode> rows = masters.templates("active");
       List<Map<String, Object>> out = new ArrayList<>();
       for (JsonNode t : rows) {
         Map<String, Object> row = new LinkedHashMap<>();
@@ -154,8 +132,8 @@ public class HostIdeaService {
     payload.put("prize_format", text(answers.get("prize_pool")));
     payload.put("heard_about", templateName.isEmpty() ? "" : "Template: " + templateName);
     payload.put("source_app", "53-challenges");
-    payload.put("additional_notes",
-        text(answers.get("extra_notes")) + MARKER + write(answers));
+    payload.put("additional_notes", text(answers.get("extra_notes")));
+    payload.put("answers", answers);
     return payload;
   }
 
@@ -221,35 +199,27 @@ public class HostIdeaService {
    * evidently seen it, and leaving it unread would keep it in the "new" count.
    */
   public boolean setStatus(String ideaId, String status) {
-    try {
-      var response = upstream.postTo(upstream.sibling("hostIdeaApi"),
-          java.util.Map.of("action", "set_status", "id", ideaId,
-              "status", status, "is_read", true));
-      return response.status() < 400 && response.body().path("success").asBoolean(true);
-    } catch (Exception e) {
-      log.warn("Could not set idea {} to {}: {}", ideaId, status, e.toString());
+    if (!IDEA_STATUSES.contains(status)) {
       return false;
     }
+    return store.get(ideaId).map(r -> {
+      r.put("status", status);
+      r.put("is_read", true);
+      store.save(r, "admin");
+      return true;
+    }).orElse(false);
   }
 
-  /** Every idea the parent holds, mapped into this app's shape. */
+  /** The newest ideas, at most {@code limit}. */
   public List<Map<String, Object>> list(int limit) {
-    try {
-      JsonNode body = upstream.getFrom(upstream.sibling("hostIdeaApi"), "ideas",
-          Map.of("limit", String.valueOf(limit))).body();
-      JsonNode rows = body.path("ideas").isArray() ? body.path("ideas") : body.path("requests");
-      if (!rows.isArray()) {
-        return List.of();
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (JsonNode rec : store.byGroup("ideas")) {
+      if (out.size() >= limit) {
+        break;
       }
-      List<Map<String, Object>> out = new ArrayList<>();
-      for (JsonNode rec : rows) {
-        out.add(fromIdeaRecord(rec));
-      }
-      return out;
-    } catch (Exception e) {
-      log.warn("Could not list challenge ideas: {}", e.toString());
-      return List.of();
+      out.add(fromIdeaRecord(rec));
     }
+    return out;
   }
 
   /** One parent idea record, with the wizard answers recovered. */
@@ -258,6 +228,8 @@ public class HostIdeaService {
     int at = notes.indexOf(MARKER);
 
     Map<String, Object> answers = new LinkedHashMap<>();
+    rec.path("answers").fields().forEachRemaining(f ->
+        answers.put(f.getKey(), f.getValue().isValueNode() ? f.getValue().asText() : f.getValue()));
     if (at >= 0) {
       try {
         JsonNode parsed = mapper.readTree(notes.substring(at + MARKER.length()));

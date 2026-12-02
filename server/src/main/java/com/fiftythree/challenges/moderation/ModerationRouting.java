@@ -4,15 +4,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fiftythree.challenges.host.HostAccessService;
 import com.fiftythree.challenges.signoff.HostSignoffEntity;
 import com.fiftythree.challenges.signoff.HostSignoffRepository;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fiftythree.challenges.catalog.ChallengeCatalog;
+import com.fiftythree.challenges.engine.EntryQueryRepository;
+import com.fiftythree.challenges.entity.EntryEntity;
 import com.fiftythree.challenges.user.UserEntity;
 import com.fiftythree.challenges.user.UserRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -32,11 +36,8 @@ import org.springframework.stereotype.Service;
  *       entries do not appear in the admin queue.
  * </ul>
  *
- * <p>Entries and decisions live on the main 53 site, which only trusts its own
- * admins. So the queue is read, and decisions are made, through an account of
- * this app that the main site also treats as an admin (a "delegate"). Every
- * permission check is made here first; the delegate only carries out a
- * decision this app has already allowed.
+ * <p>Entries live in this site's own entry table; decisions are applied by
+ * {@link com.fiftythree.challenges.catalog.AdminEntryActions}.
  */
 @Service
 public class ModerationRouting {
@@ -47,12 +48,9 @@ public class ModerationRouting {
   public static final String HOST_MANAGED = "host_managed";
 
   private static final Set<String> ADMIN_ROLES = Set.of("admin", "creator");
-  /** How many of this app's admins to try when looking for one the main site trusts. */
-  private static final int DELEGATE_CANDIDATES = 5;
   private static final Duration TYPE_TTL = Duration.ofMinutes(10);
   private static final Duration QUEUE_TTL = Duration.ofMinutes(2);
 
-  private final ChallengeApiClient upstream;
   private final UserRepository users;
   private final HostAccessService hostAccess;
   private final HostSignoffRepository signoffs;
@@ -63,46 +61,92 @@ public class ModerationRouting {
   private final Map<String, Cached<String>> types = new ConcurrentHashMap<>();
   private volatile Cached<Delegate> queueCache;
 
-  public ModerationRouting(ChallengeApiClient upstream, UserRepository users,
+  private final ObjectMapper mapper = new ObjectMapper();
+  private EntryQueryRepository localEntries;
+  private ChallengeCatalog catalog;
+
+  @Autowired(required = false)
+  public void setLocal(EntryQueryRepository localEntries, ChallengeCatalog catalog) {
+    this.localEntries = localEntries;
+    this.catalog = catalog;
+  }
+
+  public ModerationRouting(UserRepository users,
       HostAccessService hostAccess, HostSignoffRepository signoffs) {
-    this.upstream = upstream;
     this.users = users;
     this.hostAccess = hostAccess;
     this.signoffs = signoffs;
   }
 
-  /** An account the main site treats as admin, with the full pending queue it sees. */
+  /**
+   * The pending review queue. The name is historical: entries used to live on
+   * the main 53 site and were read through one of its admins (a "delegate").
+   * They are this site's own now (migration/REMOVE-BASE44.md, Phase 2), so
+   * {@code email} is simply the first admin of this site.
+   */
   public record Delegate(String email, JsonNode queue) {
     public JsonNode entries() {
       return queue.path("entries");
     }
   }
 
-  /** The full queue, read through a trusted account. Null when no such account exists. */
+  /** Every pending entry, newest last. Never null. */
   public Delegate delegate(boolean fresh) {
     Cached<Delegate> c = queueCache;
     if (!fresh && c != null && c.at().plus(QUEUE_TTL).isAfter(clock.instant())) {
       return c.value();
     }
-    for (UserEntity admin : adminUsers().stream().limit(DELEGATE_CANDIDATES).toList()) {
-      try {
-        UpstreamResponse res = ask(Map.of("action", "queue", "acting_email", admin.getEmail()));
-        if (res.body().path("is_admin").asBoolean(false)) {
-          Delegate d = new Delegate(admin.getEmail(), res.body());
-          queueCache = new Cached<>(d, clock.instant());
-          return d;
-        }
-      } catch (Exception e) {
-        log.debug("Delegate candidate {} rejected by the main site: {}", admin.getEmail(), e.toString());
+    ObjectNode queue = mapper.createObjectNode();
+    ArrayNode list = queue.putArray("entries");
+    if (localEntries != null) {
+      for (EntryEntity e : localEntries.findByStatus("pending")) {
+        list.add(queueRow(e));
       }
     }
-    log.warn("No admin of this app is an admin on the main site; the moderation queue cannot be read");
-    return null;
+    queue.put("is_admin", true);
+    String email = adminUsers().stream().findFirst().map(UserEntity::getEmail).orElse("");
+    Delegate d = new Delegate(email, queue);
+    queueCache = new Cached<>(d, clock.instant());
+    return d;
   }
 
   /** Forget the cached queue, after a decision changes it. */
   public void invalidate() {
     queueCache = null;
+  }
+
+  /** An entry as the review screens read it (reviewers only: includes the email). */
+  private ObjectNode queueRow(EntryEntity e) {
+    ObjectNode n = mapper.createObjectNode();
+    n.put("id", e.getId());
+    n.put("challenge_id", nz(e.getChallengeId()));
+    String title = nz(e.getChallengeTitle());
+    if (title.isEmpty() && catalog != null) {
+      title = catalog.get(nz(e.getChallengeId())).map(c -> c.path("title").asText("")).orElse("");
+    }
+    n.put("challenge_title", title);
+    n.put("title", nz(e.getTitle()));
+    n.put("description", nz(e.getDescription()));
+    n.put("creator_name", nz(e.getCreatorName()));
+    n.put("creator_email", nz(e.getCreatorEmail()));
+    n.put("category", nz(e.getCategory()));
+    n.put("division", nz(e.getDivision()));
+    n.put("division_name", nz(e.getDivision()));
+    n.put("state", nz(e.getState()));
+    n.put("media_type", com.fiftythree.challenges.entry.EntryMediaType.of(e.getWorkType(), e.getWorkLink()));
+    n.put("work_link", nz(e.getWorkLink()));
+    n.put("work_url", nz(e.getWorkLink()));
+    n.put("external_link", nz(e.getWorkLink()));
+    n.put("work_text", nz(e.getWorkText()));
+    n.put("status", "pending");
+    n.put("guardian_approval_status", nz(e.getGuardianApprovalStatus()));
+    java.time.Instant at = e.getSubmittedAt() != null ? e.getSubmittedAt() : e.getCreatedDate();
+    n.put("submitted_at", at == null ? "" : at.toString());
+    return n;
+  }
+
+  private static String nz(String s) {
+    return s == null ? "" : s;
   }
 
   /** Whether a challenge is admin- or host-managed. Unknown is treated as admin-managed. */
@@ -114,23 +158,9 @@ public class ModerationRouting {
     if (c != null && c.at().plus(TYPE_TTL).isAfter(clock.instant())) {
       return c.value();
     }
-    String type = ADMIN_MANAGED;
-    try {
-      Map<String, Object> params = new HashMap<>();
-      params.put("id", challengeId);
-      String actor = adminUsers().stream().findFirst().map(UserEntity::getEmail).orElse("");
-      params.put("actingEmail", actor);
-      params.put("acting_email", actor);
-      JsonNode body = upstream.postTo(upstream.sibling("adminChallengeApi"),
-          Map.of("action", "challenges.get", "params", params)).body();
-      JsonNode data = body.path("data");
-      String found = firstText(data.path("challenge").path("content_type"), data.path("content_type"));
-      if (HOST_MANAGED.equals(found)) {
-        type = HOST_MANAGED;
-      }
-    } catch (Exception e) {
-      log.warn("Could not read content type of challenge {}: {}", challengeId, e.toString());
-    }
+    String type = catalog != null && catalog.get(challengeId)
+        .map(ch -> HOST_MANAGED.equals(ch.path("content_type").asText("")))
+        .orElse(false) ? HOST_MANAGED : ADMIN_MANAGED;
     types.put(challengeId, new Cached<>(type, clock.instant()));
     return type;
   }
@@ -204,19 +234,6 @@ public class ModerationRouting {
       }
     }
     return out;
-  }
-
-  public UpstreamResponse ask(Map<String, Object> payload) {
-    return upstream.postTo(upstream.sibling("moderateSubmission"), payload);
-  }
-
-  private static String firstText(JsonNode... nodes) {
-    for (JsonNode n : nodes) {
-      if (n != null && n.isValueNode() && !n.asText("").isBlank()) {
-        return n.asText().trim();
-      }
-    }
-    return "";
   }
 
   public static String norm(String v) {

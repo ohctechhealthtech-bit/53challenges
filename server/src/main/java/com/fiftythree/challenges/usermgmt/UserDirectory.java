@@ -94,6 +94,8 @@ public class UserDirectory {
     boolean verified;
     boolean suspended;
     boolean admin;
+    /** Has an entry marked as a child's or teen's: never given a login of their own. */
+    boolean minor;
     Instant joined;
     Instant lastEntry;
     int entryCount;
@@ -127,6 +129,19 @@ public class UserDirectory {
       m.put("sources", new ArrayList<>(sources));
       return m;
     }
+  }
+
+  /**
+   * People listed without a login who may be given one: not suspended and
+   * with no child's or teen's entry. Name included for the invitation.
+   */
+  public List<Map<String, String>> contactsWithoutLogin() {
+    List<Map<String, String>> out = new ArrayList<>();
+    for (Person p : all()) {
+      if (p.hasLocalAccount || p.suspended || p.minor || p.email == null || !p.email.contains("@")) continue;
+      out.add(Map.of("email", p.email, "name", p.name == null ? "" : p.name));
+    }
+    return out;
   }
 
   public void invalidate() {
@@ -168,6 +183,7 @@ public class UserDirectory {
       Person p = person(byEmail, e.getCreatorEmail());
       if (p == null) return;
       p.roles.add("participant");
+      p.minor |= Boolean.TRUE.equals(e.getIsMinor());
       p.name = firstNonBlank(p.name, e.getCreatorName());
       addLocation(p, e.getState());
       if (e.getChallengeId() != null && !e.getChallengeId().isBlank()) {
@@ -244,6 +260,10 @@ public class UserDirectory {
       if (!blank(query.status()) && !query.status().equals(p.status())) continue;
       if ("yes".equals(query.verified()) && !p.verified) continue;
       if ("no".equals(query.verified()) && p.verified) continue;
+      // Has a login on this site, or is only a contact (entrant, sponsor, judge,
+      // enquirer or host who never made one).
+      if ("account".equals(query.verified()) && !p.hasLocalAccount) continue;
+      if ("no_account".equals(query.verified()) && p.hasLocalAccount) continue;
       if (!blank(query.location()) && p.locations.stream().noneMatch(l -> l.equalsIgnoreCase(query.location()))) continue;
       if (!blank(query.challenge()) && !inChallenge(p, norm(query.challenge()))) continue;
       matched.add(p);

@@ -6,7 +6,7 @@ import { useSiteSettings, DEFAULT_LOGO_URL } from '@/hooks/useSiteSettings';
  * default logo when none is configured.
  */
 export default function Logo({ className = '', alt = '53 Challenges logo' }) {
-  const { settings } = useSiteSettings();
+  const { settings, known } = useSiteSettings();
   const src = settings.logo_url || DEFAULT_LOGO_URL;
-  return <img src={src} alt={alt} className={className} />;
+  return <img src={src} alt={alt} className={className} style={known ? undefined : { visibility: 'hidden' }} />;
 }

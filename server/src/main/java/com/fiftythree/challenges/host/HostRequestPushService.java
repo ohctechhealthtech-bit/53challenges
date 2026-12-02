@@ -1,45 +1,58 @@
 package com.fiftythree.challenges.host;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
-import com.fiftythree.challenges.support.ApiErrors;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Pushes a host application to the main app, and tells it when the card has
- * been charged. A port of {@code base44/shared/hostRequestPush.ts}.
+ * Records a /host-apply application as a proposal in Admin > Host requests,
+ * prices it, and marks its invoice paid when the card has been charged.
  *
- * <p>The main app owns proposals and invoices; this app takes the payment. The
- * two have to agree about the amount, which is why the Stripe payment intent
- * and the exact cents charged are forwarded with the application — without
- * them the parent prices the invoice from its own rate card, the totals
- * diverge, and the confirmation is rejected as a mismatch.
+ * <p>This used to push the application to the parent app, which priced it
+ * from its own rate card and kept the proposal and invoice. Since Phase 6 of
+ * removing Base44 both live here ({@link HostRequestStore}) and the price is
+ * {@link HostPricing}'s — one rate card, the same one the payment is checked
+ * against. The method names and result shape are unchanged so the host portal
+ * did not have to change with it.
  */
 @Service
 public class HostRequestPushService {
 
   private static final Logger log = LoggerFactory.getLogger(HostRequestPushService.class);
 
-  /** Backoff for the confirmation, in milliseconds. */
-  private static final List<Long> RETRY_DELAYS = List.of(0L, 1500L, 3000L);
+  private final HostRequestStore store;
+  private final HostPricing pricing;
+  private final ObjectMapper mapper;
+  private final HostOrganisationService organisations;
 
-  private final ChallengeApiClient upstream;
-
-  public HostRequestPushService(ChallengeApiClient upstream) {
-    this.upstream = upstream;
+  public HostRequestPushService(HostRequestStore store, HostPricing pricing, ObjectMapper mapper,
+      HostOrganisationService organisations) {
+    this.store = store;
+    this.pricing = pricing;
+    this.mapper = mapper;
+    this.organisations = organisations;
   }
 
-  /** What the parent gave back for an application. */
-  public record PushResult(String requestId, String invoiceId, long amount, JsonNode price) {}
+  /** The host's organisation, created with them as owner on their first application. */
+  private void ensureOrganisation(ObjectNode r) {
+    organisations.ensureForOwner(r.path("contact_email").asText(""), r.path("company_name").asText(""),
+        r.path("contact_name").asText(""), r.path("phone").asText(""));
+  }
 
-  /** Raised when the parent would not accept the application. */
+  /**
+   * The proposal and invoice ids, the amount in dollars and the price
+   * breakdown ({@code total_price} in dollars, as the admin cards read it).
+   */
+  public record PushResult(String requestId, String invoiceId, double amount, JsonNode price) {}
+
   public static class PushFailedException extends RuntimeException {
     public PushFailedException(String message) {
       super(message);
@@ -47,142 +60,103 @@ public class HostRequestPushService {
   }
 
   /**
-   * Sends an application to the parent's {@code guest_apply}.
-   *
-   * @param paymentIntentId the Stripe intent already charged here, if any
-   * @param paymentAmountCents what was actually charged, so the parent's
-   *     invoice matches the real payment rather than its own pricing
+   * Records (or prices) an application. With a payment intent it is a real
+   * submission and is listed at once; without one it is only priced, and is
+   * listed when {@link #markSubmitted} or {@link #confirmPayment} is called.
    */
-  public PushResult push(
-      Map<String, Object> answers, String paymentIntentId, long paymentAmountCents) {
-
-    String email = firstNonBlank(
-        str(answers.get("host_email")), str(answers.get("contact_email")))
+  public PushResult push(Map<String, Object> answers, String paymentIntentId, long paymentAmountCents) {
+    String email = firstNonBlank(str(answers.get("host_email")), str(answers.get("contact_email")))
         .toLowerCase(Locale.ROOT);
-    String contactName = firstNonBlank(
-        str(answers.get("contact_name")), str(answers.get("name")));
-    String phone = firstNonBlank(
-        str(answers.get("contact_phone")), str(answers.get("phone")));
-
-    // The parent refuses a blank organisation with "Please tell us who this
-    // challenge is for", so it falls back through the names we do have rather
-    // than failing an application over a field an individual host has no
-    // answer to.
-    String organisation = firstNonBlank(
-        str(answers.get("organisation_name")),
-        str(answers.get("org_name")),
-        str(answers.get("contact_name")),
-        str(answers.get("beneficiary_name")),
-        "Individual host");
-
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", "guest_apply");
-    payload.put("email", email);
-    payload.put("contact_name", contactName);
-    payload.put("phone", phone);
-    payload.put("organisation_name", organisation);
-    payload.put("answers", answers);
-
-    String savedQuote = str(answers.get("saved_quote_id"));
-    if (!savedQuote.isBlank()) {
-      payload.put("saved_quote_id", savedQuote);
+    if (email.isEmpty()) {
+      throw new PushFailedException("Please give a contact email first.");
     }
-    if (paymentIntentId != null && !paymentIntentId.isBlank()) {
-      payload.put("payment_intent_id", paymentIntentId);
-    }
-    if (paymentAmountCents > 0) {
-      payload.put("payment_amount", paymentAmountCents);
-    }
+    String organisation = firstNonBlank(str(answers.get("organisation_name")), str(answers.get("org_name")),
+        str(answers.get("contact_name")), str(answers.get("beneficiary_name")), "Individual host");
 
-    UpstreamResponse response;
-    try {
-      response = upstream.postTo(upstream.sibling("hostPortal"), payload);
-    } catch (Exception e) {
-      throw new PushFailedException(
-          "Could not reach the main 53 Challenges app: " + e.getMessage());
-    }
+    HostPricing.Quote quote = pricing.price(answers);
+    ObjectNode price = mapper.valueToTree(quote.breakdown());
+    price.put("total_price", quote.totalAmount() / 100d);
 
-    JsonNode data = response.body();
-    if (response.status() >= 400) {
-      throw new PushFailedException(firstNonBlank(data.path("error").asText(""),
-          "The main app rejected this application (" + response.status() + ")."));
-    }
+    Map<String, Object> fields = new LinkedHashMap<>();
+    fields.put("company_name", organisation);
+    fields.put("contact_name", firstNonBlank(str(answers.get("contact_name")), str(answers.get("name"))));
+    fields.put("contact_email", email);
+    fields.put("phone", firstNonBlank(str(answers.get("contact_phone")), str(answers.get("phone"))));
+    fields.put("working_title", str(answers.get("challenge_title")));
+    fields.put("description", str(answers.get("challenge_description")));
+    fields.put("category", str(answers.get("category")));
+    fields.put("service_package", str(answers.get("delivery_level")));
+    fields.put("start_date", str(answers.get("start_date")));
+    fields.put("end_date", str(answers.get("end_date")));
+    fields.put("state", str(answers.get("state")));
+    fields.put("proposal_status", "submitted");
+    fields.put("source_app", "53-challenges");
+    fields.put("saved_quote_id", str(answers.get("saved_quote_id")));
+    fields.put("answers", answers);
+    fields.put("price", price);
+    fields.put("payment_status", quote.paymentRequired() ? "unpaid" : "not_required");
+    fields.putAll(pricing.score(answers));
 
-    String requestId = firstNonBlank(
-        data.path("proposal_id").asText(""),
-        data.path("request_id").asText(""),
-        data.path("id").asText(""));
-    if (requestId.isBlank()) {
-      throw new PushFailedException(firstNonBlank(data.path("error").asText(""),
-          "The main app did not confirm this application."));
+    boolean submitted = paymentIntentId != null && !paymentIntentId.isBlank();
+    ObjectNode request = store.create("proposals", fields, submitted, email);
+    String requestId = request.path("id").asText();
+    ObjectNode invoice = store.createInvoice(requestId, quote.totalAmount(), email, email);
+    request.put("invoice_id", invoice.path("id").asText());
+    store.save(request, email);
+    if (submitted) {
+      ensureOrganisation(request);
     }
-
-    return new PushResult(requestId, data.path("invoice_id").asText(""),
-        data.path("amount").asLong(0),
-        data.has("price") ? data.path("price") : null);
+    if (submitted && paymentAmountCents > 0) {
+      log.info("Host application {} recorded with payment intent {} ({} cents)", requestId, paymentIntentId,
+          paymentAmountCents);
+    }
+    return new PushResult(requestId, invoice.path("id").asText(), quote.totalAmount() / 100d, price);
   }
 
-  /**
-   * Tells the parent the card has been charged, so its invoice moves to paid.
-   *
-   * <p><b>Best-effort by design.</b> By the time this runs the money has left
-   * the host's account, so a failure here must not be reported as a failed
-   * payment — an admin reconciles from Stripe instead. It retries only on a
-   * 404, because the parent creates the invoice moments earlier and its
-   * database is eventually consistent; every other error is permanent and
-   * retrying would only delay the answer.
-   */
-  public boolean confirmPayment(String invoiceId, String paymentIntentId, String email,
-      long amountCents) {
+  /** Lists a priced application once the host has sent it, with their final answers. */
+  public void markSubmitted(String requestId, Map<String, Object> answers) {
+    store.get(requestId).ifPresent(r -> {
+      r.put("listed", true);
+      r.put("submitted_at", Instant.now().toString());
+      if (answers != null && !answers.isEmpty()) {
+        r.set("answers", mapper.valueToTree(answers));
+        String title = str(answers.get("challenge_title"));
+        if (!title.isEmpty()) r.put("working_title", title);
+      }
+      store.save(r, r.path("contact_email").asText(""));
+      ensureOrganisation(r);
+    });
+  }
+
+  /** Marks the application's invoice paid with the amount Stripe charged. */
+  public boolean confirmPayment(String invoiceId, String paymentIntentId, String email, long amountCents) {
     if (isBlank(invoiceId) || isBlank(paymentIntentId)) {
       log.warn("Cannot confirm a host payment without both an invoice and an intent");
       return false;
     }
-
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", "guest_confirm_payment");
-    payload.put("invoice_id", invoiceId);
-    payload.put("payment_intent_id", paymentIntentId);
-    payload.put("email", email == null ? "" : email);
-    // The exact amount Stripe charged. The parent has been writing its own
-    // figure into the request notes and budget, which disagreed with what the
-    // host paid; this gives it the real one to record.
-    if (amountCents > 0) {
-      payload.put("amount_paid_cents", amountCents);
-      payload.put("amount_paid", amountCents / 100d);
+    Optional<ObjectNode> found = store.invoice(invoiceId);
+    if (found.isEmpty()) {
+      log.error("Host payment {} confirmed but invoice {} does not exist", paymentIntentId, invoiceId);
+      return false;
     }
-
-    String lastError = "";
-    for (long delay : RETRY_DELAYS) {
-      if (delay > 0) {
-        try {
-          Thread.sleep(delay);
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          break;
-        }
-      }
-      try {
-        UpstreamResponse response =
-            upstream.postTo(upstream.sibling("hostPortal"), payload);
-        if (response.status() < 400) {
-          return true;
-        }
-        lastError = firstNonBlank(response.body().path("error").asText(""),
-            "HTTP " + response.status());
-        if (response.status() != 404) {
-          break;
-        }
-      } catch (Exception e) {
-        lastError = e.getMessage() == null ? e.toString() : e.getMessage();
-      }
+    ObjectNode inv = found.get();
+    if ("paid".equals(inv.path("status").asText()) && paymentIntentId.equals(inv.path("payment_intent_id").asText())) {
+      return true;
     }
-
-    // Logged loudly: the host has paid and the parent does not know, which
-    // needs a person to reconcile.
-    log.error("Host payment confirmed here but NOT on the main app. "
-        + "Invoice {}, intent {}: {}", invoiceId, paymentIntentId, lastError);
-    return false;
+    inv.put("status", "paid");
+    inv.put("payment_intent_id", paymentIntentId);
+    inv.put("amount_paid_cents", amountCents);
+    inv.put("paid_at", Instant.now().toString());
+    store.saveInvoice(inv, email == null ? "" : email);
+    store.get(inv.path("request_id").asText()).ifPresent(r -> {
+      r.put("payment_status", "paid");
+      r.put("amount_paid", amountCents / 100d);
+      r.put("payment_paid_at", Instant.now().toString());
+      r.put("listed", true);
+      store.save(r, email == null ? "" : email);
+      ensureOrganisation(r);
+    });
+    return true;
   }
 
   private static boolean isBlank(String value) {

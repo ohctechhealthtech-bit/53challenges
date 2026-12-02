@@ -3,8 +3,6 @@ package com.fiftythree.challenges.host;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fiftythree.challenges.moderation.ModerationRouting;
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,18 +37,18 @@ public class ModerateSubmissionController {
   private static final Logger log = LoggerFactory.getLogger(ModerateSubmissionController.class);
 
   private final ModerationRouting routing;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.catalog.AdminEntryActions entryActions;
   private final CallerResolver caller;
   private final com.fiftythree.challenges.sponsor.SponsorPipeline sponsors;
 
   public ModerateSubmissionController(
       ModerationRouting routing,
-      ChallengeApiClient upstream,
+      com.fiftythree.challenges.catalog.AdminEntryActions entryActions,
       CallerResolver caller,
       com.fiftythree.challenges.sponsor.SponsorPipeline sponsors) {
     this.sponsors = sponsors;
     this.routing = routing;
-    this.upstream = upstream;
+    this.entryActions = entryActions;
     this.caller = caller;
   }
 
@@ -76,7 +74,7 @@ public class ModerateSubmissionController {
         case "queue" -> queue(actingEmail, isAdmin, str(request.get("challenge_id")));
         case "decide" -> decide(payload, actingEmail, isAdmin);
         case "pending_count" -> pendingCount(actingEmail, isAdmin);
-        default -> passThrough(payload);
+        default -> ResponseEntity.badRequest().body(Map.of("error", "Unknown action"));
       };
     } catch (Exception e) {
       log.error("moderateSubmission action '{}' failed", action, e);
@@ -137,17 +135,20 @@ public class ModerateSubmissionController {
       return ResponseEntity.status(403).body(Map.of("error", why));
     }
 
-    Map<String, Object> viaDelegate = new LinkedHashMap<>(payload);
-    viaDelegate.put("acting_email", d.email());
-    // Who actually decided, for the record, since the main site sees the delegate.
-    viaDelegate.put("decided_by", actingEmail);
-    UpstreamResponse result = routing.ask(viaDelegate);
+    ResponseEntity<?> result = entryActions.reviewerDecision(entryId,
+        str(payload.get("decision")), str(payload.get("reason")), actingEmail);
     routing.invalidate();
-    log.info("Entry {} decided ({}) by {} via {}", entryId, str(payload.get("decision")), actingEmail, d.email());
-    return ResponseEntity.status(result.status() / 100 == 2 ? 200 : result.status()).body(result.body());
+    log.info("Entry {} decided ({}) by {}", entryId, str(payload.get("decision")), actingEmail);
+    // The admin envelope {ok, data|error} flattened to what the cards read.
+    Object body = result.getBody();
+    if (body instanceof Map<?, ?> m && Boolean.FALSE.equals(m.get("ok"))
+        && m.get("error") instanceof Map<?, ?> err) {
+      return ResponseEntity.status(result.getStatusCode())
+          .body(Map.of("error", String.valueOf(err.get("message"))));
+    }
+    return ResponseEntity.ok(Map.of("success", true));
   }
 
-  /** For the bell: how many entries wait on this person, and where to review them. */
   private ResponseEntity<?> pendingCount(String actingEmail, boolean isAdmin) {
     ModerationRouting.Delegate d = routing.delegate(false);
     if (d == null) {
@@ -176,10 +177,6 @@ public class ModerateSubmissionController {
     return ResponseEntity.ok(out);
   }
 
-  private ResponseEntity<?> passThrough(Map<String, Object> payload) {
-    UpstreamResponse res = routing.ask(payload);
-    return ResponseEntity.status(res.status() / 100 == 2 ? 200 : res.status()).body(res.body());
-  }
 
 
 

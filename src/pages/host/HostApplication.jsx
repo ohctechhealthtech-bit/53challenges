@@ -241,9 +241,13 @@ export default function HostApplication({ embedded = false }) {
       if (!pending.length) return;
       try {
         const res = await judgesMaster.saveHostJudges(pending);
-        const byEmail = {};
-        for (const s of res.judges || []) byEmail[(s.email || '').toLowerCase()] = s.id;
-        set('host_judges', rows.map((j) => (j.id ? j : { ...j, id: byEmail[(j.email || '').toLowerCase()] || '' })));
+        // Matched by position: the server answers with the index of each
+        // judge it saved, not their email.
+        const idByRow = new Map();
+        for (const s of res.judges || []) {
+          if (Number.isInteger(s.index) && pending[s.index]) idByRow.set(pending[s.index], s.id);
+        }
+        set('host_judges', rows.map((j) => (j.id ? j : { ...j, id: idByRow.get(j) || '' })));
       } catch (e) {
         const status = e?.response?.status || e?.status;
         if (status === 401) throw new Error('Your session has expired — please sign in to save your judges.');

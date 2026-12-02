@@ -1,10 +1,6 @@
 package com.fiftythree.challenges.verification;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fiftythree.challenges.entity.EmailVerificationEntity;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
-import java.util.ArrayList;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -20,12 +16,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * Email one-time codes.
+ * Email one-time codes, sent and checked here (migration/REMOVE-BASE44.md,
+ * Phase 3; they used to come from the main 53 site's {@code emailOtp}).
  *
- * <p>Codes are sent and checked by the main 53 site's {@code emailOtp} service,
- * which is why this needs no mail server of its own. A verified token is
- * recorded here so the functions that accept submissions can require it as
- * proof and forward the same token upstream.
+ * <p>A 6-digit code is emailed through {@link MailService} and stored only as
+ * a SHA-256 hash. It lasts {@link #CODE_TTL}, allows {@link #MAX_ATTEMPTS}
+ * tries, and an address can ask for {@link #SENDS_PER_WINDOW} codes per
+ * quarter hour. A correct code turns into a random verification token that
+ * the submission functions require as proof, and consume once used.
  */
 @Service
 public class EmailVerificationService {
@@ -35,103 +33,129 @@ public class EmailVerificationService {
   private static final Pattern EMAIL =
       Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
   private static final int CODE_LENGTH = 6;
-  /** A confirmed verification is good for an hour, as it was on Base44. */
-  /**
-   * Shorter than the OTP service's own 45 minutes, on purpose.
-   *
-   * <p>Ours used to be an hour. For the quarter of an hour between the two,
-   * a token looked good here and was already dead there, so the entrant got
-   * the upstream refusal instead of our own clear "request a new code". The
-   * side that speaks to the person should give up first.
-   */
+  static final Duration CODE_TTL = Duration.ofMinutes(15);
+  static final int MAX_ATTEMPTS = 5;
+  static final int SENDS_PER_WINDOW = 5;
+  /** How long a confirmed address stays usable for the submission it was for. */
   private static final Duration TOKEN_TTL = Duration.ofMinutes(40);
+  private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
 
-  /** This app's purposes mapped onto the OTP service's own names. */
-  private static final Map<String, String> UPSTREAM_PURPOSE = Map.of(
-      "challenge_entry", "participation",
-      "guardian_consent", "participation",
-      "sponsor_application", "sponsor_request",
-      "judge_application", "judge_request",
-      "host_application", "host_request");
+  /** What each purpose is called in the email. */
+  private static final Map<String, String> PURPOSE_TEXT = Map.of(
+      "challenge_entry", "your challenge entry",
+      "guardian_consent", "a guardian consent",
+      "sponsor_application", "your sponsor application",
+      "judge_application", "your judge application",
+      "host_application", "your host application");
 
-  private final ChallengeApiClient upstream;
+
   private final EmailVerificationQueryRepository repository;
+  private final com.fiftythree.challenges.mail.MailService mail;
+  private final com.fiftythree.challenges.support.RateLimiter sends =
+      new com.fiftythree.challenges.support.RateLimiter(SENDS_PER_WINDOW, Duration.ofMinutes(15));
 
-  public EmailVerificationService(
-      ChallengeApiClient upstream, EmailVerificationQueryRepository repository) {
-    this.upstream = upstream;
+  public EmailVerificationService(EmailVerificationQueryRepository repository,
+      com.fiftythree.challenges.mail.MailService mail) {
     this.repository = repository;
+    this.mail = mail;
   }
 
-  /** Asks the OTP service to email a fresh code. */
+  /** Emails a fresh code. Earlier unconfirmed codes for the same purpose stop working. */
   public Map<String, Object> send(String email, String purpose) {
     String to = norm(email);
     if (!EMAIL.matcher(to).matches()) {
       throw new IllegalArgumentException("Please enter a valid email address");
     }
-    JsonNode r = callOtp(Map.of("email", to, "purpose", upstreamPurpose(purpose)));
-    String error = errorOf(r);
-    if (error != null) {
-      throw new IllegalStateException(error);
+    if (!isKnownPurpose(purpose)) {
+      throw new IllegalArgumentException("Unknown verification purpose");
     }
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("expires_at", r.path("expires_at").asText(null));
-    return out;
-  }
-
-  /**
-   * Checks a code with the OTP service and, on success, records the token
-   * locally.
-   *
-   * <p>The code itself is stored only as a SHA-256 hash. It is short-lived and
-   * single-use, but it is also something a person typed from their inbox, and
-   * there is no reason for the plaintext to sit in the database.
-   */
-  public Map<String, Object> confirm(String email, String purpose, String code) {
-    String to = norm(email);
-    String clean = code == null ? "" : code.trim();
-    if (clean.length() != CODE_LENGTH) {
-      return Map.of("error", "Please enter the 6-digit code from the email.");
+    if (!sends.allow(to)) {
+      throw new IllegalStateException("Too many codes requested. Please wait a few minutes and try again.");
     }
-
-    JsonNode r = callOtp(Map.of(
-        "action", "verify", "email", to, "purpose", upstreamPurpose(purpose), "code", clean));
-    String error = errorOf(r);
-    if (error != null) {
-      return Map.of("error", error);
+    if (mail == null || !mail.isConfigured()) {
+      log.error("Verification code for {} not sent: outbound mail is not configured", to);
+      throw new IllegalStateException("We can't send emails right now. Please try again later.");
     }
-
-    // What the OTP service says back, minus the token itself. When the same
-    // token is then refused by submit_entry seconds later, the two sides
-    // disagree about something, and the issuing response is the only place
-    // the issuer states its own terms — purpose, expiry, whatever it names.
-    List<String> fields = new ArrayList<>();
-    r.fieldNames().forEachRemaining(n -> fields.add(
-        "verification_token".equals(n) ? n + "=<redacted>" : n + "=" + r.path(n).asText("")));
-    log.info("otp verify ok for {} purpose={} (upstream said: {})",
-        to, upstreamPurpose(purpose), String.join(", ", fields));
-
-    String token = r.path("verification_token").asText("");
-    if (token.isEmpty()) {
-      return Map.of("error", "That code could not be confirmed. Please request a new one.");
-    }
-
     Instant now = Instant.now();
+    for (EmailVerificationEntity old : repository.findRecentForEmail(to, purpose)) {
+      if (!Boolean.TRUE.equals(old.getVerified()) && old.getExpiresAt() != null && old.getExpiresAt().isAfter(now)) {
+        old.setExpiresAt(now);
+        old.setUpdatedDate(now);
+        repository.save(old);
+      }
+    }
+    String code = String.format("%06d", RANDOM.nextInt(1_000_000));
     EmailVerificationEntity row = new EmailVerificationEntity();
     row.setId(UUID.randomUUID().toString().replace("-", "").substring(0, 24));
     row.setEmail(to);
     row.setPurpose(purpose);
-    row.setCode(sha256(clean));
-    row.setToken(token);
-    row.setVerified(true);
+    row.setCode(sha256(code));
+    row.setAttempts(0d);
+    row.setVerified(false);
     row.setConsumed(false);
-    row.setVerifiedAt(now);
-    row.setExpiresAt(now.plus(TOKEN_TTL));
+    row.setExpiresAt(now.plus(CODE_TTL));
     row.setCreatedDate(now);
     row.setUpdatedDate(now);
     row.setIsSample(false);
     repository.save(row);
 
+    String what = PURPOSE_TEXT.getOrDefault(purpose, "53 Challenges");
+    String error = mail.trySend(to, "Your 53 Challenges code: " + code,
+        "Your code to confirm this email address for " + what + " is:\n\n    " + code + "\n\n"
+            + "It works for " + CODE_TTL.toMinutes() + " minutes. If you didn't ask for it, ignore this email.\n\n"
+            + "53 Challenges");
+    if (error != null) {
+      log.warn("Verification code mail to {} failed: {}", to, error);
+      throw new IllegalStateException("We couldn't send the code. Please try again shortly.");
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("expires_at", row.getExpiresAt().toString());
+    return out;
+  }
+
+  /**
+   * Checks a code and, on success, returns a verification token for the
+   * submission it was requested for.
+   */
+  public Map<String, Object> confirm(String email, String purpose, String code) {
+    String to = norm(email);
+    String clean = code == null ? "" : code.trim();
+    if (clean.length() != CODE_LENGTH || !clean.chars().allMatch(Character::isDigit)) {
+      return Map.of("error", "Please enter the 6-digit code from the email.");
+    }
+    Instant now = Instant.now();
+    EmailVerificationEntity row = repository.findRecentForEmail(to, purpose).stream()
+        .filter(r -> !Boolean.TRUE.equals(r.getVerified()))
+        .filter(r -> r.getExpiresAt() != null && r.getExpiresAt().isAfter(now))
+        .findFirst().orElse(null);
+    if (row == null) {
+      return Map.of("error", "That code has expired. Please request a new one.");
+    }
+    int attempts = row.getAttempts() == null ? 0 : row.getAttempts().intValue();
+    if (attempts >= MAX_ATTEMPTS) {
+      return Map.of("error", "Too many wrong codes. Please request a new one.");
+    }
+    boolean matches = java.security.MessageDigest.isEqual(
+        sha256(clean).getBytes(StandardCharsets.UTF_8),
+        String.valueOf(row.getCode()).getBytes(StandardCharsets.UTF_8));
+    if (!matches) {
+      row.setAttempts((double) (attempts + 1));
+      row.setUpdatedDate(now);
+      repository.save(row);
+      return Map.of("error", attempts + 1 >= MAX_ATTEMPTS
+          ? "Too many wrong codes. Please request a new one."
+          : "That code isn't right. Please check the email and try again.");
+    }
+    byte[] raw = new byte[32];
+    RANDOM.nextBytes(raw);
+    String token = "ev_" + HexFormat.of().formatHex(raw);
+    row.setToken(token);
+    row.setVerified(true);
+    row.setVerifiedAt(now);
+    row.setExpiresAt(now.plus(TOKEN_TTL));
+    row.setUpdatedDate(now);
+    repository.save(row);
+    log.info("Email verified for purpose {}", purpose);
     return Map.of("success", true, "verification_token", token);
   }
 
@@ -202,46 +226,10 @@ public class EmailVerificationService {
   }
 
   public boolean isKnownPurpose(String purpose) {
-    return UPSTREAM_PURPOSE.containsKey(purpose);
+    return PURPOSE_TEXT.containsKey(purpose);
   }
 
   // ------------------------------------------------------------------ plumbing
-
-  private String upstreamPurpose(String purpose) {
-    return UPSTREAM_PURPOSE.getOrDefault(purpose, purpose);
-  }
-
-  private JsonNode callOtp(Map<String, Object> payload) {
-    UpstreamResponse res = upstream.postTo(upstream.sibling("emailOtp"), payload);
-    JsonNode body = res.body();
-    // The service answers either bare or wrapped in `data`.
-    return body.path("data").isObject() ? body.path("data") : body;
-  }
-
-  /** The error message in an OTP response, or null when it succeeded. */
-  private static String errorOf(JsonNode r) {
-    if (r.path("ok").isBoolean() && !r.path("ok").asBoolean()) {
-      return firstText(r, "OTP service reported a failure");
-    }
-    if (!r.path("error").isMissingNode() && !r.path("error").isNull()) {
-      return firstText(r, "OTP service error");
-    }
-    return null;
-  }
-
-  private static String firstText(JsonNode r, String fallback) {
-    JsonNode error = r.path("error");
-    if (error.isObject() && error.hasNonNull("message")) {
-      return error.path("message").asText();
-    }
-    if (error.isTextual() && !error.asText().isBlank()) {
-      return error.asText();
-    }
-    if (r.hasNonNull("message")) {
-      return r.path("message").asText();
-    }
-    return fallback;
-  }
 
   private static String sha256(String value) {
     try {

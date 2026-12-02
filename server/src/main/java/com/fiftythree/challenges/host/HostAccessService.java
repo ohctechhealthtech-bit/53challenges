@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fiftythree.challenges.admin.DraftRepo;
 import com.fiftythree.challenges.entity.ChallengeDraftEntity;
 import com.fiftythree.challenges.entity.ChallengeEntity;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,12 +30,12 @@ public class HostAccessService {
   private static final Logger log = LoggerFactory.getLogger(HostAccessService.class);
 
   private final DraftRepo drafts;
-  private final ChallengeApiClient upstream;
+  private final HostOrganisationService organisations;
   private final ObjectMapper mapper;
 
-  public HostAccessService(DraftRepo drafts, ChallengeApiClient upstream, ObjectMapper mapper) {
+  public HostAccessService(DraftRepo drafts, HostOrganisationService organisations, ObjectMapper mapper) {
     this.drafts = drafts;
-    this.upstream = upstream;
+    this.organisations = organisations;
     this.mapper = mapper;
   }
 
@@ -66,24 +65,9 @@ public class HostAccessService {
     return new OwnedChallenges(ids, titles);
   }
 
-  /**
-   * The host's organisation, from the parent app.
-   *
-   * <p>Nothing about an organisation is stored in this database — every read
-   * goes upstream, so there is no local copy to fall out of step.
-   */
+  /** The host's organisation id, or empty. */
   public String organisationIdFor(String email) {
-    try {
-      JsonNode res = upstream.postTo(upstream.sibling("hostOrganisationApi"),
-          Map.of("action", "organisation", "email", norm(email))).body();
-      if (!res.path("found").asBoolean(false)) {
-        return "";
-      }
-      return res.path("organisation").path("id").asText("");
-    } catch (Exception e) {
-      log.warn("Could not resolve organisation for {}: {}", email, e.toString());
-      return "";
-    }
+    return organisations.byEmail(email).id();
   }
 
   /**

@@ -193,8 +193,11 @@ public class CombinedResultsController {
       }
 
       rows.sort((a, b) -> Double.compare(b.getCombinedScore(), a.getCombinedScore()));
+      // Equal scores share a rank (1, 1, 3): list order never separates a tie.
+      int[] ranks = com.fiftythree.challenges.results.ResultsEngine.competitionRanks(
+          rows.stream().map(CombinedResultEntity::getCombinedScore).toList());
       for (int i = 0; i < rows.size(); i++) {
-        rows.get(i).setCombinedRank((double) (i + 1));
+        rows.get(i).setCombinedRank((double) ranks[i]);
         payload.add(asMap(rows.get(i)));
       }
 

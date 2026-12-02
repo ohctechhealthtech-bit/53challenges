@@ -12,6 +12,10 @@ import { pickFeatured } from '@/components/landing/FeaturedChallenges';
 import { Blobs, Bubble, Ribbon, Star, Trophy, Wave } from '@/components/landing/PlayDecor';
 import SmartImg from '@/components/SmartImg';
 import { resized } from '@/lib/img';
+import CoverMedia, { coverVideoOf } from '@/components/challenges/CoverMedia';
+
+/** The challenge's video cover, but only when its own poster is the one shown. */
+const ownCoverVideo = (c, poster) => (c && poster === c.cover_image ? coverVideoOf(c) : '');
 
 const STATUS = {
   submit: ['Open', 'bg-brand-mint text-brand-indigo'],
@@ -207,7 +211,7 @@ function VideoFrame({ src, poster, posterChallenge, captions, autoplay, loop, st
           </video>
         ) : poster ? (
           <PosterLink challenge={posterChallenge}>
-          <SmartImg width={960} loading="eager" src={poster} alt={posterChallenge ? (posterChallenge.theme || posterChallenge.title) : title} className={`h-full w-full object-cover ${still ? '' : 'c53-kenburns'}`} />
+          <CoverMedia width={960} eager loading="eager" image={poster} video={ownCoverVideo(posterChallenge, poster)} alt={posterChallenge ? (posterChallenge.theme || posterChallenge.title) : title} className={`h-full w-full object-cover ${still ? '' : 'c53-kenburns'}`} />
           </PosterLink>
         ) : (
           <PosterLink challenge={posterChallenge}>
@@ -259,8 +263,9 @@ export default function HeroVideo({ settings, challenges }) {
 
   const [override, setOverride] = useState('');
   const src = override || (small && settings.videoMobile) || settings.video || settings.videoMobile || challengeVideo;
-  // The poster is the first featured challenge that has a photo (and links to it).
-  const posterChallenge = settings.image ? null : (cards.find((c) => c.cover_image) || challenges.find((c) => c.cover_image && (c.phase === 'submit' || c.phase === 'vote')) || cards[0] || null);
+  // The poster is the first featured challenge with a video cover, else the
+  // first with a photo (and links to it).
+  const posterChallenge = settings.image ? null : (cards.find((c) => c.cover_image && coverVideoOf(c)) || cards.find((c) => c.cover_image) || challenges.find((c) => c.cover_image && (c.phase === 'submit' || c.phase === 'vote')) || cards[0] || null);
   const poster = settings.image || posterChallenge?.cover_image || '';
   const active = challenges.filter(isOpen).length;
 

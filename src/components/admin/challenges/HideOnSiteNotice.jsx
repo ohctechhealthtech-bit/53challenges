@@ -39,7 +39,7 @@ export default function HideOnSiteNotice({ challenge }) {
 
   return (
     <div className="rounded-xl border border-border bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
-      <p>This challenge belongs to an archived season, so the platform keeps it permanently read-only: its status can't be changed here.</p>
+      <p>This challenge belongs to an archived season. You can still edit it here, but the platform may refuse the save — if it does, the reason is shown under the form.</p>
       {hidden !== null && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
           {hidden

@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fiftythree.challenges.entity.ChallengeDraftEntity;
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -74,19 +72,19 @@ public class TemplateLibraryController {
   private final TemplateQueryRepository templates;
   private final TemplateDefaults defaults;
   private final TemplateValidator validator;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.host.MastersService masterTemplates;
   private final CallerResolver caller;
 
   public TemplateLibraryController(
       TemplateQueryRepository templates,
       TemplateDefaults defaults,
       TemplateValidator validator,
-      ChallengeApiClient upstream,
+      com.fiftythree.challenges.host.MastersService masterTemplates,
       CallerResolver caller) {
     this.templates = templates;
     this.defaults = defaults;
     this.validator = validator;
-    this.upstream = upstream;
+    this.masterTemplates = masterTemplates;
     this.caller = caller;
   }
 
@@ -159,7 +157,7 @@ public class TemplateLibraryController {
    */
   private ResponseEntity<?> recommend(Map<String, Object> request) {
     List<ObjectNode> list = wizardTemplates(
-        upstream.getFrom(templatesApi(), "templates", Map.of("status", "active")), "templates");
+        localTemplates(null), "templates");
 
     // The wizard sends its answers nested; read them flat as well.
     Map<?, ?> answers = request.get("answers") instanceof Map<?, ?> m ? m : request;
@@ -221,9 +219,7 @@ public class TemplateLibraryController {
   private ResponseEntity<?> selectTemplate(Map<String, Object> request) {
     String templateId = str(request.get("template_id"));
     List<ObjectNode> found = wizardTemplates(
-        upstream.getFrom(templatesApi(), "template",
-            templateId == null ? Map.of() : Map.of("id", templateId)),
-        "template");
+        localTemplates(templateId), "template");
 
     if (found.isEmpty()) {
       return ResponseEntity.status(404).body(Map.of("error", "Template is not available"));
@@ -797,9 +793,20 @@ public class TemplateLibraryController {
    * Accepts either the list response or the single-template one, so both
    * callers share the null handling.
    */
-  private List<ObjectNode> wizardTemplates(UpstreamResponse response, String field) {
+  /** Active templates ({@code id} null) or one template, shaped as the master API answered. */
+  private JsonNode localTemplates(String id) {
+    ObjectNode body = defaults.object();
+    if (id == null) {
+      ArrayNode list = body.putArray("templates");
+      masterTemplates.templates("active").forEach(list::add);
+    } else if (!id.isBlank()) {
+      masterTemplates.template(id).ifPresent(t -> body.set("template", t));
+    }
+    return body;
+  }
+
+  private List<ObjectNode> wizardTemplates(JsonNode body, String field) {
     List<ObjectNode> out = new ArrayList<>();
-    JsonNode body = response == null ? null : response.body();
     JsonNode payload = body == null ? null : body.get(field);
     if (payload == null || payload.isNull()) {
       return out;
@@ -848,10 +855,6 @@ public class TemplateLibraryController {
     return value instanceof ArrayNode array ? array : defaults.array();
   }
 
-  /** The template API lives on the parent app, alongside every other function. */
-  private String templatesApi() {
-    return upstream.sibling("ideaTemplatesApi");
-  }
 
   private Optional<ChallengeDraftEntity> byId(Object id) {
     String key = str(id);

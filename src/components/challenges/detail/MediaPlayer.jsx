@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize, Play } from 'lucide-react';
 import SmartImg from '@/components/SmartImg';
+import CoverMedia from '@/components/challenges/CoverMedia';
 import { resized } from '@/lib/img';
 
 const embedUrl = (url) => {
@@ -18,7 +19,10 @@ const embedUrl = (url) => {
  * proportions (no stretching; wide images fill, others are shown whole).
  * Videos never autoplay; they play with controls when pressed.
  *
- * items: [{ type: 'image'|'video', src, poster?, alt, label?, captions? }]
+ * An image item may carry `video`: the challenge's video cover, which plays
+ * muted and looping over that image (the image is its poster).
+ *
+ * items: [{ type: 'image'|'video', src, video?, poster?, alt, label?, captions? }]
  */
 export default function MediaPlayer({ items, status, selectRef }) {
   const box = useRef(null);
@@ -48,7 +52,10 @@ export default function MediaPlayer({ items, status, selectRef }) {
       <div className="relative rounded-[1.75rem] p-[3px] shadow-[0_30px_70px_-30px_rgba(116,61,224,0.55)]">
       <span aria-hidden="true" className="c53-frame-border absolute inset-0 rounded-[1.75rem]" />
       <div ref={box} className="relative aspect-video overflow-hidden rounded-[calc(1.75rem-3px)] bg-brand-cloud">
-        {item.type === 'image' && (
+        {item.type === 'image' && item.video && (
+          <CoverMedia image={item.src} video={item.video} eager loading="eager" alt={item.alt || ''} className="h-full w-full object-cover" />
+        )}
+        {item.type === 'image' && !item.video && (
           <SmartImg
             width={1280}
             loading="eager"

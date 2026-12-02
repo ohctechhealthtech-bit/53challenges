@@ -44,7 +44,7 @@ public class CustomSessionVerifier {
   private final ObjectMapper mapper = new ObjectMapper();
   private final byte[] key;
 
-  public CustomSessionVerifier(@Value("${app.upstream.api-key}") String apiKey) {
+  public CustomSessionVerifier(@Value("${app.session.legacy-key:}") String apiKey) {
     this(apiKey, "");
   }
 
@@ -57,7 +57,7 @@ public class CustomSessionVerifier {
    */
   @org.springframework.beans.factory.annotation.Autowired
   public CustomSessionVerifier(
-      @Value("${app.upstream.api-key}") String apiKey,
+      @Value("${app.session.legacy-key:}") String apiKey,
       @Value("${app.session.secret:}") String sessionSecret) {
     String secret = sessionSecret == null ? "" : sessionSecret.trim();
     if (!secret.isEmpty()) {
@@ -67,8 +67,12 @@ public class CustomSessionVerifier {
       this.key = ("c53-session:" + secret).getBytes(StandardCharsets.UTF_8);
     } else {
       if (apiKey == null || apiKey.isBlank()) {
-        throw new IllegalStateException(
-            "Set SESSION_SECRET (or CHALLENGE_API_KEY): sessions cannot be signed with an empty key");
+        // Nothing to verify old tokens with: they are refused, and everyone
+        // signs in again. Sessions themselves are JWT cookies (JwtService).
+        org.slf4j.LoggerFactory.getLogger(CustomSessionVerifier.class).info(
+            "No legacy session key; sign-in tokens from before 30 Nov 2026 are not accepted.");
+        this.key = null;
+        return;
       }
       org.slf4j.LoggerFactory.getLogger(CustomSessionVerifier.class).warn(
           "SESSION_SECRET is not set; sessions are signed with a key derived from CHALLENGE_API_KEY.");
@@ -88,6 +92,9 @@ public class CustomSessionVerifier {
    * directions.
    */
   public String sign(String email, String name, String uid) {
+    if (key == null) {
+      throw new IllegalStateException("No legacy session key is configured");
+    }
     try {
       long exp = Instant.now().getEpochSecond() + TTL_SECONDS;
       var payload = mapper.createObjectNode();
@@ -112,7 +119,7 @@ public class CustomSessionVerifier {
 
   /** The token's payload, or null when it is absent, malformed, forged or expired. */
   public Session verify(String token) {
-    if (token == null || token.isBlank()) {
+    if (key == null || token == null || token.isBlank()) {
       return null;
     }
     int dot = token.indexOf('.');

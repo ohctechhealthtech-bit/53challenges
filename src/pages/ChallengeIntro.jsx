@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { weightPct } from '@/lib/weights';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowRight, CalendarClock, Clock, Gift, PlayCircle, Ticket, Upload, Users, Vote as VoteIcon, Eye, Hourglass } from 'lucide-react';
 import { challengeApi } from '@/lib/challengeApi';
@@ -6,7 +7,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { base44 } from '@/api/base44Client';
 import { getSessionToken } from '@/lib/customSession';
 import { getPanelForCompetition } from '@/lib/votes';
-import { categoryMeta, challengePhase } from '@/lib/challenges-data';
+import { categoryMeta, challengePhase, isVotingOpen, votingStartsAt } from '@/lib/challenges-data';
 import { fetchChallengeDomainMap, challengeTarget } from '@/lib/challengeDomains';
 import { introContentFor } from '@/lib/challengeIntroContent';
 import { challengeMediaApi } from '@/lib/challengeMediaApi';
@@ -21,6 +22,7 @@ import { Magnetic } from '@/components/animations/interactive';
 import { useMotion } from '@/components/animations/AnimationProvider';
 import FlipCountdown from '@/components/landing/FlipCountdown';
 import MediaPlayer from '@/components/challenges/detail/MediaPlayer';
+import { coverVideoOf } from '@/components/challenges/CoverMedia';
 import {
   InfoStrip, PlaySteps, PrizeSection, Journey, EntriesSection, RulesAccordion, ShareTogether, RelatedChallenges, StickyBar,
 } from '@/components/challenges/detail/DetailSections';
@@ -158,14 +160,15 @@ export default function ChallengeIntro({ challengeId }) {
     const eligibility = media.eligibility || (divisions.length ? `Open to ${divisions.join(', ')}` : 'Open to everyone in Australia');
     const types = (challenge.accepted_entry_types || []).map((t) => ENTRY_TYPE_OPTIONS.find((o) => o.value === t)?.label || t);
     const typesLabel = types.length ? types.join(' or ').toLowerCase() : '';
-    const judgeW = panel ? Math.round((panel.judge_weight ?? 0) * 100) : null;
-    const publicW = panel ? Math.round((panel.public_weight ?? 0) * 100) : null;
+    const judgeW = panel ? weightPct(panel.judge_weight, 0) : null;
+    const publicW = panel ? weightPct(panel.public_weight, 0) : null;
     const hasVoting = panel ? publicW > 0 : !!challenge.voting_ends_at;
     const hasJudging = panel ? judgeW > 0 : false;
 
     const heroImage = (small && media.mobile_image) || media.hero_image || vc.images?.hero || intro.hero_image || challenge.cover_image;
     const items = [];
-    if (heroImage) items.push({ type: 'image', src: heroImage, alt: media.image_alt || vc.image_alt || challenge.theme || challenge.title });
+    const coverVideo = coverVideoOf(challenge);
+    if (heroImage || coverVideo) items.push({ type: 'image', src: heroImage || '', video: coverVideo || undefined, alt: media.image_alt || vc.image_alt || challenge.theme || challenge.title });
     const demo = media.demo_video || vc.example_video_url;
     if (demo) items.push({ type: 'video', src: demo, poster: media.poster || heroImage, label: 'How to Play', captions: media.captions });
     const promo = media.promo_video || intro.video_url;
@@ -180,7 +183,7 @@ export default function ChallengeIntro({ challengeId }) {
     const stages = [
       { key: 'create', label: 'Create', icon: Journey.ICONS.create, date: challenge.starts_at ? `Opens ${formatDate(challenge.starts_at)}` : '' },
       { key: 'submit', label: 'Submit', icon: Journey.ICONS.submit, date: challenge.submission_ends_at ? `By ${formatDate(challenge.submission_ends_at)}` : '' },
-      ...(hasVoting ? [{ key: 'vote', label: 'Vote', icon: Journey.ICONS.vote, date: challenge.voting_ends_at ? `Until ${formatDate(challenge.voting_ends_at)}` : '' }] : []),
+      ...(hasVoting ? [{ key: 'vote', label: 'Vote', icon: Journey.ICONS.vote, date: [votingStartsAt(challenge) && `From ${formatDate(votingStartsAt(challenge))}`, challenge.voting_ends_at && `until ${formatDate(challenge.voting_ends_at)}`].filter(Boolean).join(' ') }] : []),
       ...(hasJudging ? [{ key: 'judging', label: 'Judging', icon: Journey.ICONS.judging, date: '' }] : []),
       { key: 'celebrate', label: 'Celebrate', icon: Journey.ICONS.celebrate, date: '' },
     ];
@@ -191,8 +194,16 @@ export default function ChallengeIntro({ challengeId }) {
       { key: 'rules', title: 'Challenge rules', icon: R.rules, body: vc.rules?.length ? vc.rules : (intro.requirements?.length ? intro.requirements : ['Entries must be your own original work.', 'Entries are reviewed before they appear publicly.']), links: [{ to: '/competition-rules', label: 'Full competition rules' }] },
       { key: 'eligibility', title: 'Who can enter', icon: R.eligibility, body: eligibility },
       { key: 'submission', title: 'What to submit', icon: R.submission, body: [types.length ? `Accepted: ${types.join(', ')}` : null, vc.max_seconds ? `Videos up to ${vc.max_seconds} seconds` : null, challenge.submission_ends_at ? `Entries close ${formatDate(challenge.submission_ends_at)}` : null, fee ? `Entry fee A$${fee} (paid securely when you enter)` : 'Free to enter'].filter(Boolean) },
-      { key: 'winners', title: 'How winners are selected', icon: R.winners, body: panel ? (judgeW && publicW ? `Judges' scores count for ${judgeW}% and public votes for ${publicW}%.` : judgeW ? 'Winners are chosen by the judging panel.' : 'Winners are decided by public vote.') : (hasVoting ? 'Winners are decided under the competition rules, including public voting.' : 'Winners are decided under the competition rules.') },
-      ...(hasVoting ? [{ key: 'voting', title: 'Public voting', icon: R.voting, body: [challenge.voting_ends_at ? `Voting closes ${formatDate(challenge.voting_ends_at)}.` : null, 'One vote per person for each entry. Votes are checked for fairness.'].filter(Boolean) }] : []),
+      // The challenge's own published competition rules (winners, awards,
+      // tie-breaks, joint winners), from the server, before anyone enters.
+      { key: 'winners', title: 'How winners are selected', icon: R.winners, body: [
+        ...(judgeW && publicW ? [`Judges' scores count for ${judgeW}% and public votes for ${publicW}%.`] : []),
+        ...(Array.isArray(challenge.results_rules_text) && challenge.results_rules_text.length
+          ? challenge.results_rules_text
+          : [hasVoting ? 'Winners are decided under the competition rules, including public voting.' : 'Winners are decided under the competition rules.']),
+        ...(challenge.rules_version ? [`Rules version ${challenge.rules_version}.`] : []),
+      ] },
+      ...(hasVoting ? [{ key: 'voting', title: 'Public voting', icon: R.voting, body: [votingStartsAt(challenge) ? `Voting opens ${formatDate(votingStartsAt(challenge))}.` : null, challenge.voting_ends_at ? `Voting closes ${formatDate(challenge.voting_ends_at)}.` : null, 'One vote per person for each entry. Votes are checked for fairness.'].filter(Boolean) }] : []),
       ...(vc.judging?.length ? [{ key: 'judging', title: 'Judging criteria', icon: R.judging, body: vc.judging }] : []),
       ...(prize || media.prize_note ? [{ key: 'prize', title: 'Prize conditions', icon: R.prize, body: media.prize_note || 'Prizes are awarded under the competition rules. Not every entry wins a prize.' }] : []),
       { key: 'dates', title: 'Important dates', icon: R.dates, body: [challenge.starts_at && `Opens ${formatDate(challenge.starts_at)}`, challenge.submission_ends_at && `Entries close ${formatDate(challenge.submission_ends_at)}`, challenge.voting_ends_at && hasVoting && `Voting closes ${formatDate(challenge.voting_ends_at)}`].filter(Boolean) },
@@ -242,11 +253,19 @@ export default function ChallengeIntro({ challengeId }) {
     ? `Entries open when the host signs it off and it reaches the "entry open" stage (now: ${String(challenge.lifecycle_status || 'not started').replace(/_/g, ' ')}).`
     : "This challenge was made from a host's request. It opens when the host confirms the policy checklist and signs it off from their host dashboard. Changing its dates does not open it.";
 
+  // Voting has its own window ("Voting opens" to "Voting closes"), which may
+  // overlap the entry period. No vote button until it has opened.
+  const votingOpen = d.hasVoting && isVotingOpen(challenge);
+  const votingOpensAt = votingStartsAt(challenge);
+  const votingLater = d.hasVoting && !votingOpen && votingOpensAt && Date.now() < new Date(votingOpensAt).getTime();
+
   // One primary action, by the challenge's real state.
   const action = (() => {
     if (blocked) return { label: 'Opening soon', disabled: true };
     if (d.phase === 'submit' && entered) return { label: 'View My Entry', to: '/my-entries', icon: Eye };
     if (d.phase === 'submit') return { label: "I'm In — Let's Play!", path: '/submit', icon: ArrowRight };
+    if (d.phase === 'vote' && votingLater) return { label: `Voting opens ${formatDate(votingOpensAt)}`, disabled: true, icon: Hourglass };
+    if (d.phase === 'vote' && !votingOpen) return { label: 'View Entries', path: '/vote', icon: ArrowRight };
     if (d.phase === 'vote') return { label: 'Vote Now', path: '/vote', icon: VoteIcon };
     if (d.phase === 'upcoming') return { label: challenge.starts_at ? `Opens ${formatDate(challenge.starts_at)}` : 'Opening soon', disabled: true, icon: Hourglass };
     return { label: 'View Results', path: '/vote', icon: ArrowRight };
@@ -260,7 +279,8 @@ export default function ChallengeIntro({ challengeId }) {
   const demoAvailable = d.items.some((x) => x.label === 'How to Play');
   // The phase in one sentence, with the exact time and timezone.
   const phaseLine = blocked ? 'Not open for entries or votes yet.'
-    : d.phase === 'submit' ? `Entries open · close ${formatDateTime(challenge.submission_ends_at)}.${d.hasVoting ? ' Voting opens after entries close.' : ''}`
+    : d.phase === 'submit' ? `Entries open · close ${formatDateTime(challenge.submission_ends_at)}.${votingOpen ? ' Voting is open now.' : votingLater ? ` Voting opens ${formatDateTime(votingOpensAt)}.` : ''}`
+      : d.phase === 'vote' && votingLater ? `Entries are closed. Voting opens ${formatDateTime(votingOpensAt)}.`
       : d.phase === 'vote' ? `Voting open · closes ${formatDateTime(challenge.voting_ends_at)}. Entries are closed.`
         : d.phase === 'upcoming' ? `Opens ${formatDateTime(challenge.starts_at)}.`
           : 'This challenge has finished.';
@@ -305,6 +325,11 @@ export default function ChallengeIntro({ challengeId }) {
             <p className="mt-3 text-sm font-semibold text-brand-indigo/75">{phaseLine}</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Magnetic className="block w-full sm:inline-block sm:w-auto"><Cta /></Magnetic>
+              {votingOpen && d.phase === 'submit' && !blocked && (
+                <ChallengeLink challengeId={challenge.id} path="/vote" className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-sm font-extrabold text-brand-pink shadow-[0_12px_26px_-16px_rgba(23,32,68,0.5)] ring-1 ring-brand-indigo/10">
+                  <VoteIcon className="h-4 w-4" /> Vote Now
+                </ChallengeLink>
+              )}
               <ShareButton url={`/challenges/${challenge.id}`} title={d.title} text={d.blurb} label="Share Challenge" className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-sm font-extrabold text-brand-indigo shadow-[0_12px_26px_-16px_rgba(23,32,68,0.5)] ring-1 ring-brand-indigo/10" />
             </div>
             {demoAvailable && (

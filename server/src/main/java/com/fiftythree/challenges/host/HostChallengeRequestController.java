@@ -160,6 +160,8 @@ public class HostChallengeRequestController {
               + "Please try again in a moment."));
     }
 
+    inviteToLogin(str(request.get("email")), str(request.get("name")));
+
     String activityLabel = ACTIVITY_LABELS.getOrDefault(
         orEmpty(str(request.get("activity_type"))), "To be confirmed");
 
@@ -365,7 +367,25 @@ public class HostChallengeRequestController {
       return ResponseEntity.status(502).body(Map.of("error",
           "We couldn't confirm your submission with our system. Please try again."));
     }
+    inviteToLogin(str(form.get("contact_email")), str(form.get("contact_name")));
     return ResponseEntity.ok(Map.of("success", true, "request_id", requestId));
+  }
+
+  private com.fiftythree.challenges.auth.LocalAccountService loginInvites;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLoginInvites(com.fiftythree.challenges.auth.LocalAccountService s) {
+    this.loginInvites = s;
+  }
+
+  /** A login for someone who has just used a form without one (never fails the form). */
+  private void inviteToLogin(String email, String name) {
+    if (loginInvites == null || email == null || email.isBlank()) return;
+    try {
+      loginInvites.inviteContact(email, name);
+    } catch (Exception e) {
+      org.slf4j.LoggerFactory.getLogger(getClass()).warn("Login invitation for {} failed: {}", email, e.toString());
+    }
   }
 
   /**

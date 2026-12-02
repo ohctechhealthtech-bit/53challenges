@@ -1,7 +1,6 @@
 package com.fiftythree.challenges.host;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,7 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * A host's own challenge enquiries and applications, read from the parent app.
+ * A host's own challenge enquiries and applications ({@link HostRequestStore}).
  *
  * <p>This app keeps no local copy. The parent is the single source of truth, so
  * a request deleted there disappears here immediately with nothing to sync —
@@ -27,10 +26,10 @@ public class HostRequestService {
 
   private static final Logger log = LoggerFactory.getLogger(HostRequestService.class);
 
-  private final ChallengeApiClient upstream;
+  private final HostRequestStore store;
 
-  public HostRequestService(ChallengeApiClient upstream) {
-    this.upstream = upstream;
+  public HostRequestService(HostRequestStore store) {
+    this.store = store;
   }
 
   /**
@@ -46,9 +45,8 @@ public class HostRequestService {
       return List.of();
     }
 
-    JsonNode data = callParent("hostRequests.list", Map.of());
     List<Map<String, Object>> out = new ArrayList<>();
-    for (JsonNode r : data.path("requests")) {
+    for (JsonNode r : store.forEmail(wanted)) {
       if (!wanted.equals(norm(r.path("contact_email").asText("")))) {
         continue;
       }
@@ -64,8 +62,8 @@ public class HostRequestService {
     if (id == null || id.isBlank()) {
       return null;
     }
-    JsonNode request = callParent("hostRequests.get", Map.of("id", id)).path("request");
-    if (request.isMissingNode() || request.isNull()) {
+    JsonNode request = store.get(id).orElse(null);
+    if (request == null) {
       return null;
     }
     // Ownership is checked here, and a mismatch returns null so the caller can
@@ -78,17 +76,7 @@ public class HostRequestService {
     return fromParentRequest(request);
   }
 
-  private JsonNode callParent(String action, Map<String, Object> params) {
-    ChallengeApiClient.UpstreamResponse res = upstream.postTo(
-        upstream.sibling("adminChallengeApi"),
-        Map.of("action", action, "params", params));
-    JsonNode body = res.body();
-    if (body.path("ok").isBoolean() && !body.path("ok").asBoolean()) {
-      String message = body.path("error").path("message").asText("Parent API error");
-      throw new IllegalStateException(message);
-    }
-    return body.path("data").isObject() ? body.path("data") : body;
-  }
+
 
   /** Parent request shape to this app's PartnerInquiry field names. */
   public static Map<String, Object> fromParentRequest(JsonNode r) {

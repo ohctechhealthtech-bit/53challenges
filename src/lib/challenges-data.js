@@ -135,6 +135,33 @@ export function challengePhase(ch) {
   return 'closed';
 }
 
+// When voting opens: the time an admin set ("Voting opens"), else when the
+// challenge starts.
+export function votingStartsAt(ch) {
+  return ch?.voting_starts_at || ch?.voting_start_date || ch?.starts_at || ch?.start_date || null;
+}
+
+// True while votes are accepted: the challenge is live, not paused for
+// compliance, and the time is between "Voting opens" and "Voting closes".
+// The server applies the same window, so a button shown early would only be
+// refused.
+export function isVotingOpen(ch, now = Date.now()) {
+  if (!ch || ch.compliance_blocked) return false;
+  const status = String(ch.status || '').toLowerCase();
+  if (['completed', 'closed', 'archived', 'draft', 'deleted'].includes(status)) return false;
+  const opens = votingStartsAt(ch);
+  if (opens && now < new Date(opens).getTime()) return false;
+  const ends = ch.voting_ends_at || ch.voting_end_date;
+  if (ends && now >= new Date(ends).getTime()) return false;
+  return true;
+}
+
+// Voting has a start time still in the future (and the challenge is live).
+export function votingNotYetOpen(ch, now = Date.now()) {
+  const opens = votingStartsAt(ch);
+  return !!opens && now < new Date(opens).getTime() && challengePhase(ch) !== 'closed';
+}
+
 // ─── Shared public-visibility filter ───────────────────────────────────
 // Single source of truth for excluding test, QA, draft, internal, deleted,
 // cancelled or unpublished challenges from all public-facing surfaces.

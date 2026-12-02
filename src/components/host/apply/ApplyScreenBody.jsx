@@ -39,7 +39,14 @@ export default function ApplyScreenBody({
       return <QuestionTiles options={PARTICIPANT_OPTIONS} value={answers.participant_range} onChange={(v) => set('participant_range', v)} recommended={defaults.participant_range} />;
 
     case 'winner_method':
-      return <WinnerPolicyStep accepted={answers.judging_policy_accepted} onAccept={(v) => set('judging_policy_accepted', v)} />;
+      return (
+        <WinnerPolicyStep
+          accepted={answers.judging_policy_accepted}
+          onAccept={(v) => set('judging_policy_accepted', v)}
+          rules={answers.results_rules}
+          onRules={(v) => set('results_rules', v)}
+        />
+      );
 
     case 'judges':
       return <JudgesStep answers={answers} set={set} />;

@@ -523,6 +523,11 @@ public class EntityApiController {
         // records, so a client sending back the id it was given is normal.
         continue;
       }
+      if ("Entry".equals(resolved.name()) && "isWinner".equals(attribute)) {
+        // The winner badge is set only by publishing approved results
+        // (Admin > Results), never by editing an entry, even by an admin.
+        continue;
+      }
       if (!writable.contains(attribute)) {
         throw new IllegalArgumentException(
             "Unknown field '" + field.getKey() + "' on " + resolved.name());

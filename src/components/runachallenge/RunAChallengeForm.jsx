@@ -153,7 +153,8 @@ export default function RunAChallengeForm({ onSuccess }) {
       let attachment_url = '';
       if (fileRef.current?.files?.[0]) {
         try {
-          const up = await uploadFile(fileRef.current.files[0]);
+          // Held privately by the server until the enquiry is accepted.
+          const up = await uploadFile(fileRef.current.files[0], { purpose: 'pending' });
           attachment_url = up.file_url || '';
         } catch { /* attachment is optional */ }
       }
@@ -182,6 +183,7 @@ export default function RunAChallengeForm({ onSuccess }) {
         estimated_budget: f.estimated_budget,
         launch_timing: f.launch_timing,
         website: f.company_website,
+        attachment_url: attachment_url || undefined,
         verification_token: emailToken,
       });
       if (!result?.success) {

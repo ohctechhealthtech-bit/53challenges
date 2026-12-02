@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   set_status  -> {ok}            suspend or reactivate
  *   set_admin   -> {ok}            grant or remove the admin role
  *   test_email  -> {ok, message}   send a test email and report the mail server's answer
+ *   date_of_birth       -> {ok, on_record, date_of_birth, age, under_16}   what the age check uses
+ *   reset_date_of_birth -> {ok, removed}   clear it; the next entry records the date typed then
  * </pre>
  *
  * Admin only. Every change is logged with who made it.
@@ -74,12 +76,65 @@ public class AdminUsersController {
             str(request.get("reason")), me);
         case "set_admin" -> setAdmin(str(request.get("email")), truthy(request.get("admin")), me);
         case "test_email" -> testEmail(str(request.get("email")), me);
+        case "date_of_birth" -> dateOfBirth(str(request.get("email")));
+        case "reset_date_of_birth" -> resetDateOfBirth(str(request.get("email")), me);
+        case "invite_contacts" -> inviteContacts(truthy(request.get("confirm")), me);
         default -> ResponseEntity.badRequest().body(Map.of("error", "Unknown action"));
       };
     } catch (Exception e) {
       log.error("adminUsers failed", e);
       return ResponseEntity.status(500).body(Map.of("error", "Something went wrong. Please try again."));
     }
+  }
+
+  private final java.util.concurrent.atomic.AtomicBoolean inviting =
+      new java.util.concurrent.atomic.AtomicBoolean(false);
+
+  /**
+   * Makes logins for everyone listed without one (adults only: anyone with a
+   * child's or teen's entry, and suspended people, are left out) and emails
+   * each a link to set their password. Without {@code confirm} it only
+   * counts them. With it, the emails go out in the background, a few per
+   * second so the mail server is not flooded; progress is in the log.
+   */
+  private ResponseEntity<?> inviteContacts(boolean confirm, String me) {
+    List<Map<String, String>> people = directory.contactsWithoutLogin();
+    if (!confirm) {
+      return ResponseEntity.ok(Map.of("ok", true, "count", people.size(),
+          "sample", people.stream().limit(5).map(p -> p.get("email")).toList()));
+    }
+    if (people.isEmpty()) {
+      return ResponseEntity.ok(Map.of("ok", true, "count", 0, "message", "Everyone listed already has a login."));
+    }
+    if (!inviting.compareAndSet(false, true)) {
+      return ResponseEntity.status(409).body(Map.of("error", "Invitations are already being sent. Please wait."));
+    }
+    trail("invite_contacts", me, "Started making logins for " + people.size() + " people without one");
+    Thread worker = new Thread(() -> {
+      int made = 0;
+      try {
+        for (Map<String, String> p : people) {
+          try {
+            if (localAccounts.inviteContact(p.get("email"), p.get("name"))) made++;
+            Thread.sleep(250);
+          } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            break;
+          } catch (Exception e) {
+            log.warn("Login invitation for {} failed: {}", p.get("email"), e.toString());
+          }
+        }
+      } finally {
+        directory.invalidate();
+        inviting.set(false);
+        log.info("Admin {}: logins made and invitations sent for {} of {} people", me, made, people.size());
+      }
+    }, "invite-contacts");
+    worker.setDaemon(true);
+    worker.start();
+    return ResponseEntity.ok(Map.of("ok", true, "count", people.size(), "started", true,
+        "message", "Sending " + people.size() + " invitations in the background (about "
+            + Math.max(1, people.size() / 240) + " min). Refresh the list later to see them."));
   }
 
   /**
@@ -91,24 +146,16 @@ public class AdminUsersController {
     if (!email.contains("@")) {
       return ResponseEntity.badRequest().body(Map.of("error", "No email for this user."));
     }
-    if (localAccounts.ownsAccount(email)) {
-      LocalAccountService.Outcome o = localAccounts.requestReset(email);
-      if (!o.succeeded()) {
-        return ResponseEntity.status(o.status()).body(Map.of("error", o.error()));
-      }
-      log.info("Admin {} sent a password reset link to {} (this site)", me, email);
-      return ResponseEntity.ok(Map.of("ok", true, "via", "this_site",
-          "message", "Reset link sent to " + email + ". (At most 3 per hour per address.)"));
+    // Every account is this site's own (Phase 3); a member from before the
+    // move gets a link that lets them set their password here.
+    // Someone listed without a login gets a link that lets them make one.
+    LocalAccountService.Outcome o = localAccounts.requestReset(email, true);
+    if (!o.succeeded()) {
+      return ResponseEntity.status(o.status()).body(Map.of("error", o.error()));
     }
-    var res = upstream.postTo(upstream.sibling("forgotPassword"), Map.of("action", "request", "email", email));
-    if (res.status() / 100 != 2 || !res.body().path("error").asText("").isBlank()) {
-      return ResponseEntity.status(502).body(Map.of("error",
-          "The main 53 site did not accept the reset request: "
-              + res.body().path("error").asText("no account there for this email")));
-    }
-    log.info("Admin {} requested a main-site password reset for {}", me, email);
-    return ResponseEntity.ok(Map.of("ok", true, "via", "main_site",
-        "message", "The main 53 site will email a reset link to " + email + " if it has an account for it."));
+    log.info("Admin {} sent a password reset link to {}", me, email);
+    return ResponseEntity.ok(Map.of("ok", true, "via", "this_site",
+        "message", "Link sent to " + email + ". If they have no login yet, it lets them set a password and creates one. (At most 3 per hour per address.)"));
   }
 
   /**
@@ -134,6 +181,52 @@ public class AdminUsersController {
             + "(and name+tag@ counts as a different address). Request production access in the SES console."
         : "";
     return ResponseEntity.ok(Map.of("ok", false, "message", "Not sent: " + why + hint));
+  }
+
+  /**
+   * The date of birth the entry age check uses for this person: the first one
+   * they gave. A wrong first date (a test with a child's date, a typo) blocks
+   * every later entry, so admins can look it up and clear it.
+   */
+  private ResponseEntity<?> dateOfBirth(String rawEmail) {
+    String email = UserDirectory.norm(rawEmail);
+    if (!email.contains("@")) {
+      return ResponseEntity.badRequest().body(Map.of("error", "No email for this user."));
+    }
+    if (ages == null) {
+      return ResponseEntity.status(503).body(Map.of("error", "Age records are not available."));
+    }
+    var row = ages.findLatestByEmail(email).stream().filter(a -> a.getDateOfBirth() != null).findFirst();
+    if (row.isEmpty()) {
+      return ResponseEntity.ok(Map.of("ok", true, "on_record", false));
+    }
+    java.time.LocalDate dob = row.get().getDateOfBirth();
+    int age = java.time.Period.between(dob, java.time.LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
+    return ResponseEntity.ok(Map.of("ok", true, "on_record", true,
+        "date_of_birth", dob.toString(), "age", age,
+        "under_16", age < com.fiftythree.challenges.misc.AgeAttestationService.MIN_SELF_REGISTER_AGE));
+  }
+
+  /** Removes every age record for the address; their next entry records a new date. */
+  private ResponseEntity<?> resetDateOfBirth(String rawEmail, String me) {
+    String email = UserDirectory.norm(rawEmail);
+    if (!email.contains("@")) {
+      return ResponseEntity.badRequest().body(Map.of("error", "No email for this user."));
+    }
+    if (ages == null) {
+      return ResponseEntity.status(503).body(Map.of("error", "Age records are not available."));
+    }
+    var rows = ages.findByEmailOrderByCreatedDateDescIdAsc(email, org.springframework.data.domain.Limit.of(500));
+    String was = rows.stream().map(a -> String.valueOf(a.getDateOfBirth())).distinct()
+        .collect(java.util.stream.Collectors.joining(", "));
+    ages.deleteAll(rows);
+    log.info("Admin {} cleared {} date-of-birth record(s) for {}", me, rows.size(), email);
+    trail("date_of_birth_reset", me, "Cleared the date of birth on record for " + email
+        + (rows.isEmpty() ? " (none on record)" : " (was " + was + ")"));
+    return ResponseEntity.ok(Map.of("ok", true, "removed", rows.size(),
+        "message", rows.isEmpty()
+            ? "No date of birth was on record for " + email + "."
+            : "Cleared. " + email + "'s next entry will record the date of birth they enter then."));
   }
 
   private ResponseEntity<?> setStatus(String rawEmail, boolean suspend, String reason, String me) {
@@ -247,6 +340,12 @@ public class AdminUsersController {
   }
 
   private com.fiftythree.challenges.compliance.ComplianceAuditService audit;
+  private com.fiftythree.challenges.misc.AgeAttestationQueryRepository ages;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAges(com.fiftythree.challenges.misc.AgeAttestationQueryRepository ages) {
+    this.ages = ages;
+  }
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setAudit(com.fiftythree.challenges.compliance.ComplianceAuditService audit) {

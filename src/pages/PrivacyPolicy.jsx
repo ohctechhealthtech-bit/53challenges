@@ -68,7 +68,7 @@ export default function PrivacyPolicy() {
             <ul className="mt-2 list-disc space-y-1 pl-5">
               <li><b>Judges and auditors</b>, who see entries to score and check results (judges see an age bracket, not a date of birth).</li>
               <li><b>Challenge hosts and partner sites</b> for challenges they run: an entry to a challenge run on a partner site is sent to that site, with the entrant&rsquo;s name and email, any NDIS reference given and, for under-18s, the guardian&rsquo;s name and email (not their address or mobile).</li>
-              <li><b>Service providers</b> that run parts of the site for us: Base44 (application platform and file storage), Stripe (payments), Amazon Web Services (email delivery), Google (only if you use &ldquo;Continue with Google&rdquo;), and Anthropic (AI tools our team uses to help design challenges from host proposals).</li>
+              <li><b>Service providers</b> that run parts of the site for us: Base44 (storage of some images and files uploaded before December 2026), Stripe (payments), Amazon Web Services (email delivery), Google (only if you use &ldquo;Continue with Google&rdquo;), and Anthropic (AI tools our team uses to help design challenges from host proposals).</li>
               <li>Authorities, where the law requires it.</li>
             </ul>
           </section>

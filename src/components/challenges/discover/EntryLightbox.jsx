@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useEffect, useState } from 'react';
 import { X, Heart, MessageCircle, Share2, Trophy, Loader2 } from 'lucide-react';
 import SwipeStage from './SwipeStage';
@@ -13,7 +14,7 @@ const voteReturnPath = (e) => (e?.challenge_id || e?.id)
   ? `${window.location.pathname.replace(/\/$/, '')}?entry=${encodeURIComponent(e.id)}`
   : undefined;
 
-export default function EntryLightbox({ participants, p, c, onClose, onNavigate, finished, votedEntryIds, onVoted, voteCounts }) {
+export default function EntryLightbox({ participants, p, c, onClose, onNavigate, finished, votingOpen = true, votedEntryIds, onVoted, voteCounts }) {
   const { isAuthenticated, user, navigateToLogin } = useAuth();
   const participant = participants[p];
   const entry = participant?.items?.[c];
@@ -62,11 +63,12 @@ export default function EntryLightbox({ participants, p, c, onClose, onNavigate,
         setCount(res.votes);
         setLocalVoted(true);
         onVoted?.(entry.id, res.votes);
+        toast.success('Thank you for voting!');
       } else if (res?.duplicate) {
         setLocalVoted(true);
         setCount(res.votes ?? count);
       }
-    } catch (e) {
+    } catch {
       // silent — overlay vote control
     } finally {
       setBusy(false);
@@ -152,9 +154,9 @@ export default function EntryLightbox({ participants, p, c, onClose, onNavigate,
 
       {/* Right action rail */}
       <div className="absolute bottom-6 right-6 z-20 flex flex-col items-center gap-3">
-        <button onClick={onVoteClick} disabled={busy || voted} className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:cursor-default" aria-label="Vote">
+        {votingOpen && !finished && <button onClick={onVoteClick} disabled={busy || voted} className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20 disabled:cursor-default" aria-label="Vote">
           {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <Heart className={`h-6 w-6 ${voted ? 'fill-[#FF8A3D] text-[#FF8A3D]' : 'text-white'}`} />}
-        </button>
+        </button>}
         {finished && <span className="text-xs font-semibold text-white">{count}</span>}
         <button className="grid h-12 w-12 place-items-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Comment">
           <MessageCircle className="h-6 w-6" />

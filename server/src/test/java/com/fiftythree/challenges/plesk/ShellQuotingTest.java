@@ -49,7 +49,7 @@ class ShellQuotingTest {
         .thenReturn(new PleskClient.Result(true, 200, stdout, null));
 
     files = new PrivateFileStore(tempDir.toString());
-    shell = new PleskShellOps(plesk, files, "http://127.0.0.1:8081", "https://base44.app");
+    shell = new PleskShellOps(plesk, files, "http://127.0.0.1:8081");
   }
 
   @org.junit.jupiter.api.io.TempDir

@@ -1,8 +1,6 @@
 package com.fiftythree.challenges.misc;
 
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +16,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
 
 /**
- * Admin-only endpoints: {@code adminChallenge}, proxied to the parent app, and
- * {@code hostRequestQuote}, answered here.
- *
- * <p>Both exist for one reason — the API key must never reach a browser. The
- * admin check happens here, before anything is forwarded, so an unauthenticated
- * caller cannot use this app as an open relay to the parent's admin API.
+ * Admin-only endpoints: {@code adminChallenge} (every Admin dashboard action,
+ * dispatched to this site's own action classes) and {@code hostRequestQuote}.
+ * The caller must be an admin of this site; the acting admin is taken from the
+ * session, never from the request.
  */
 @RestController
 public class AdminProxyController {
@@ -31,27 +27,67 @@ public class AdminProxyController {
   private static final org.slf4j.Logger log =
       org.slf4j.LoggerFactory.getLogger(AdminProxyController.class);
 
-  private final ChallengeApiClient upstream;
   private final CallerResolver caller;
   private final HostQuoteService quotes;
   private final HostRequestLookup requests;
   private final HostSignoffService signoffs;
-  private final ModerationRouting routing;
-  private final com.fiftythree.challenges.sponsor.SponsorPipeline sponsors;
   private final com.fiftythree.challenges.admin.DraftRepo hostApplications;
   private final com.fasterxml.jackson.databind.ObjectMapper jsonMapper;
+  private com.fiftythree.challenges.catalog.AdminChallengeActions challengeActions;
+  private com.fiftythree.challenges.catalog.AdminEntryActions entryActions;
+  private com.fiftythree.challenges.judging.local.AdminJudgingActions judgingActions;
+  private com.fiftythree.challenges.results.ResultsAdminActions resultsActions;
+  private com.fiftythree.challenges.operations.OperationsAdminActions operationsActions;
+  private com.fiftythree.challenges.host.HostRequestAdminActions hostRequestActions;
+  private com.fiftythree.challenges.host.MastersService mastersActions;
+  private com.fiftythree.challenges.host.HostRequestStore hostRequestStore;
+  private com.fiftythree.challenges.sponsor.SponsorAdminActions sponsorActions;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setSponsorActions(com.fiftythree.challenges.sponsor.SponsorAdminActions a) {
+    this.sponsorActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setHostSideActions(com.fiftythree.challenges.host.HostRequestAdminActions h,
+      com.fiftythree.challenges.host.MastersService m, com.fiftythree.challenges.host.HostRequestStore store) {
+    this.hostRequestStore = store;
+    this.hostRequestActions = h;
+    this.mastersActions = m;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setOperationsActions(com.fiftythree.challenges.operations.OperationsAdminActions a) {
+    this.operationsActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setResultsActions(com.fiftythree.challenges.results.ResultsAdminActions a) {
+    this.resultsActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setJudgingActions(com.fiftythree.challenges.judging.local.AdminJudgingActions a) {
+    this.judgingActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setEntryActions(com.fiftythree.challenges.catalog.AdminEntryActions a) {
+    this.entryActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setChallengeActions(com.fiftythree.challenges.catalog.AdminChallengeActions a) {
+    this.challengeActions = a;
+  }
 
   public AdminProxyController(
-      ChallengeApiClient upstream, CallerResolver caller, HostQuoteService quotes,
-      HostRequestLookup requests, HostSignoffService signoffs, ModerationRouting routing,
-      com.fiftythree.challenges.sponsor.SponsorPipeline sponsors,
+      CallerResolver caller, HostQuoteService quotes,
+      HostRequestLookup requests, HostSignoffService signoffs,
       com.fiftythree.challenges.admin.DraftRepo hostApplications,
       com.fasterxml.jackson.databind.ObjectMapper jsonMapper) {
     this.hostApplications = hostApplications;
     this.jsonMapper = jsonMapper;
-    this.routing = routing;
-    this.sponsors = sponsors;
-    this.upstream = upstream;
     this.caller = caller;
     this.quotes = quotes;
     this.requests = requests;
@@ -86,50 +122,74 @@ public class AdminProxyController {
     params.put("actingEmail", actor);
     params.put("acting_email", actor);
 
-    // Entry approvals: decided here, carried out on the main site through an
-    // account it trusts as admin (see ModerationRouting). Sent as the admin
-    // themselves, the main site refused every admin it does not know as its
-    // own: "MODERATION_REFUSED: You can only review content on your own
-    // Host-managed challenge".
-    if (action.startsWith("approvals.")) {
-      return approvals(action, params, actor);
+    // Challenges are this site's own now (migration/REMOVE-BASE44.md, Phase 1).
+    if (challengeActions != null && challengeActions.handles(action)) {
+      return challengeActions.handle(action, params, actor);
+    }
+    // Entries, approvals, votes and results too (Phase 2).
+    if (entryActions != null && entryActions.handles(action)) {
+      return entryActions.handle(action, params, actor);
+    }
+    // Judges, panels and scoring too (Phase 4).
+    if (judgingActions != null && judgingActions.handles(action)) {
+      return judgingActions.handle(action, params, actor);
+    }
+    // Results, ties and winners (Phase 4).
+    if (resultsActions != null && resultsActions.handles(action)) {
+      return resultsActions.handle(action, params, actor);
+    }
+    // Host requests and Masters & packages (Phase 6).
+    if (hostRequestActions != null && hostRequestActions.handles(action)) {
+      ResponseEntity<?> out = hostRequestActions.handle(action, params, actor);
+      if ("hostRequests.convert".equals(action) && out.getStatusCode().is2xxSuccessful()
+          && out.getBody() instanceof Map<?, ?> b) {
+        holdForHost(str(params.get("id")), jsonMapper.valueToTree(b), actor);
+      }
+      return out;
+    }
+    if (mastersActions != null && mastersActions.handles(action)) {
+      return mastersActions.handle(action, params, actor);
+    }
+    if (sponsorActions != null && sponsorActions.handles(action)) {
+      return sponsorActions.handle(action, params, actor);
+    }
+    // Host requests audit download: the requests plus the /host-apply applications.
+    if ("audit.export".equals(action) && "requests".equals(str(params.get("section")))) {
+      return ResponseEntity.ok(withLocalApplications(requestsAudit()));
+    }
+    // Stage & config, funds, exclusions, scrutineer, stats, audit (Phase 5).
+    if (operationsActions != null && operationsActions.handles(action)) {
+      return operationsActions.handle(action, params, actor);
     }
 
-    // Every other admin action: the main site checks that actingEmail is one of
-    // ITS admins ("FORBIDDEN: Contacting an applicant is admin only"), and an
-    // admin of this site may not be. This site has already checked the caller
-    // is an admin here, so the action is carried out as an account the main
-    // site trusts, with the real admin recorded alongside and in our log.
-    ModerationRouting.Delegate trusted = routing.delegate(false);
-    if (trusted != null && !trusted.email().equalsIgnoreCase(actor)) {
-      params.put("actingEmail", trusted.email());
-      params.put("acting_email", trusted.email());
-      params.put("acting_for", actor);
-      log.info("Admin {} -> {} (as {})", actor, action, trusted.email());
-    }
+    // Everything is this site's own now (migration/REMOVE-BASE44.md); there is
+    // no other admin API to pass an unknown action to.
+    log.warn("Unknown admin action {} from {}", action, actor);
+    return error(400, "unknown_action", "Unknown admin action: " + action);
+  }
 
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", action);
-    payload.put("params", params);
-
-    UpstreamResponse res = upstream.postTo(upstream.sibling("adminChallengeApi"), payload);
-
-    // The parent reports failure in the body as ok:false while still answering
-    // 200, so the status is taken from the payload when it disagrees.
-    int status = res.body().path("ok").isBoolean() && !res.body().path("ok").asBoolean()
-        ? (res.status() >= 400 ? res.status() : 400)
-        : 200;
-    if (status == 200 && "audit.export".equals(action) && "requests".equals(str(params.get("section")))) {
-      return ResponseEntity.ok(withLocalApplications(res.body()));
+  /** Admin > Host requests as audit rows ({ok, data: {rows}}). */
+  private JsonNode requestsAudit() {
+    com.fasterxml.jackson.databind.node.ObjectNode root = jsonMapper.createObjectNode();
+    root.put("ok", true);
+    com.fasterxml.jackson.databind.node.ArrayNode rows = root.putObject("data").putArray("rows");
+    if (hostRequestStore != null) {
+      for (JsonNode r : hostRequestStore.list()) {
+        com.fasterxml.jackson.databind.node.ObjectNode o = rows.addObject();
+        o.put("company", r.path("company_name").asText(""));
+        o.put("contact", r.path("contact_name").asText(""));
+        o.put("email", r.path("contact_email").asText(""));
+        o.put("working_title", r.path("working_title").asText(""));
+        o.put("status", r.path("status").asText(""));
+        o.put("is_read", r.path("is_read").asBoolean(false));
+        o.put("expected_participants", r.path("expected_participants").asText(""));
+        o.put("budget_range", r.path("budget_range").asText(""));
+        o.put("converted_challenge_id", r.path("converted_challenge_id").asText(""));
+        o.put("submitted_at", r.path("submitted_at").asText(""));
+        o.put("source", r.path("group").asText("enquiries"));
+      }
     }
-    if (status == 200 && "hostRequests.convert".equals(action)) {
-      holdForHost(str(params.get("id")), res.body(), actor);
-    }
-    if (status == 200 && "sponsorApplications.decide".equals(action)
-        && java.util.Set.of("approve", "approved").contains(str(params.get("decision")))) {
-      sponsors.onApproved(str(params.get("id")), str(params.get("tier")));
-    }
-    return ResponseEntity.status(status).body(res.body());
+    return root;
   }
 
   /**
@@ -180,120 +240,6 @@ public class AdminProxyController {
     }
     keys.forEach(headers::add);
     data.put("count", rows.size());
-    return root;
-  }
-
-  /**
-   * approvals.list / approvals.get / approvals.decide for the admin tab.
-   *
-   * <p>Admins review entries on admin-managed challenges; entries on a
-   * host-managed challenge belong to its host (host dashboard) and are kept
-   * out of this tab and refused here.
-   */
-  private ResponseEntity<?> approvals(String action, Map<String, Object> params, String actor) {
-    ModerationRouting.Delegate d = routing.delegate("approvals.decide".equals(action));
-    if (d == null) {
-      return error(503, "no_delegate",
-          "No admin of this site is also an admin on the main 53 site, so approvals cannot be carried out.");
-    }
-    if ("approvals.decide".equals(action)) {
-      String entryId = str(params.get("id"));
-      if (entryId.isEmpty()) {
-        entryId = str(params.get("entry_id"));
-      }
-      JsonNode entry = findEntry(d, entryId);
-      if (entry != null && !routing.route(entry).forAdmins()) {
-        return error(403, "host_managed",
-            "This challenge is host-managed. Its host approves entries from their host dashboard.");
-      }
-    }
-    params.put("actingEmail", d.email());
-    params.put("acting_email", d.email());
-    params.put("decided_by", actor);
-    UpstreamResponse res = upstream.postTo(upstream.sibling("adminChallengeApi"),
-        Map.of("action", action, "params", params));
-    int status = res.body().path("ok").isBoolean() && !res.body().path("ok").asBoolean()
-        ? (res.status() >= 400 ? res.status() : 400)
-        : (res.status() / 100 == 2 ? 200 : res.status());
-    if (status == 200 && "approvals.decide".equals(action)) {
-      routing.invalidate();
-      log.info("Approval {} {} by {} via {}", str(params.get("id")), str(params.get("decision")), actor, d.email());
-    }
-    if (status == 200 && "approvals.list".equals(action)) {
-      return ResponseEntity.ok(withoutHostManaged(res.body()));
-    }
-    return ResponseEntity.status(status).body(res.body());
-  }
-
-  /** The entry, from the trusted account's queue, or by asking the main site for it. */
-  private JsonNode findEntry(ModerationRouting.Delegate d, String entryId) {
-    if (entryId.isEmpty()) {
-      return null;
-    }
-    for (JsonNode e : d.entries()) {
-      if (entryId.equals(e.path("id").asText(""))) {
-        return e;
-      }
-    }
-    try {
-      JsonNode data = upstream.postTo(upstream.sibling("adminChallengeApi"), Map.of(
-          "action", "approvals.get",
-          "params", Map.of("id", entryId, "actingEmail", d.email(), "acting_email", d.email()))).body().path("data");
-      JsonNode entry = data.has("entry") ? data.path("entry") : data;
-      return entry.isObject() && entry.has("challenge_id") ? entry : null;
-    } catch (Exception e) {
-      log.warn("Could not read approval {} to check who reviews it: {}", entryId, e.toString());
-      return null;
-    }
-  }
-
-  /** Drops host-managed entries from an approvals.list reply and corrects its counts. */
-  private JsonNode withoutHostManaged(JsonNode body) {
-    if (!(body instanceof com.fasterxml.jackson.databind.node.ObjectNode root)) {
-      return body;
-    }
-    JsonNode data = root.path("data");
-    com.fasterxml.jackson.databind.node.ArrayNode list = null;
-    com.fasterxml.jackson.databind.node.ObjectNode holder = null;
-    String field = null;
-    if (data.isArray()) {
-      list = (com.fasterxml.jackson.databind.node.ArrayNode) data;
-    } else if (data instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
-      for (String f : java.util.List.of("entries", "items", "approvals", "results")) {
-        if (obj.path(f).isArray()) {
-          holder = obj;
-          field = f;
-          list = (com.fasterxml.jackson.databind.node.ArrayNode) obj.path(f);
-          break;
-        }
-      }
-    }
-    if (list == null) {
-      return body;
-    }
-    com.fasterxml.jackson.databind.node.ArrayNode kept = list.arrayNode();
-    int dropped = 0;
-    for (JsonNode e : list) {
-      boolean hostManaged = e.has("challenge_id") && !routing.route(e).forAdmins();
-      if (hostManaged) {
-        dropped++;
-      } else {
-        kept.add(e);
-      }
-    }
-    if (dropped == 0) {
-      return body;
-    }
-    if (holder != null) {
-      holder.set(field, kept);
-      for (String c : java.util.List.of("pending_count", "count", "total")) {
-        if (holder.path(c).isNumber()) {
-          holder.put(c, Math.max(0, holder.path(c).asInt() - dropped));
-        }
-      }
-    } else {
-      root.set("data", kept);
-    }
     return root;
   }
 

@@ -2,7 +2,7 @@
 // Search, filters, sorting and paging all run on the server over the whole
 // list (see UserDirectory), so a search never stops at the page on screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X, Loader2, KeyRound, Ban, RotateCcw, ShieldCheck, ShieldOff, Bookmark, Trash2, ChevronLeft, ChevronRight, ArrowUpDown, MailCheck } from 'lucide-react';
+import { Search, X, Loader2, KeyRound, Ban, RotateCcw, ShieldCheck, ShieldOff, Bookmark, Trash2, ChevronLeft, ChevronRight, ArrowUpDown, MailCheck, CalendarX } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { getSessionToken } from '@/lib/customSession';
 import { toast } from 'sonner';
@@ -87,6 +87,23 @@ export default function UsersTab({ currentEmail }) {
     localStorage.setItem(VIEWS_KEY, JSON.stringify(next));
   };
 
+  // Logins for everyone listed as "contact only" (adults; never anyone with a
+  // child's or teen's entry). Counts first, asks, then sends in the background.
+  const inviteAll = async () => {
+    setBusy('invite-all');
+    try {
+      const preview = await call({ action: 'invite_contacts' });
+      if (!preview?.count) { toast.info('Everyone listed already has a login (children are never given one).'); return; }
+      if (!window.confirm(`Create logins for ${preview.count} people who don't have one, and email each a link to set their password?\n\nPeople with a child's or teen's entry, and suspended people, are left out.`)) return;
+      const res = await call({ action: 'invite_contacts', confirm: true });
+      toast.success(res?.message || 'Invitations are being sent');
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
   const act = async (key, body, success) => {
     setBusy(key);
     try {
@@ -121,8 +138,39 @@ export default function UsersTab({ currentEmail }) {
   };
 
   const sendReset = (u) => {
-    if (!window.confirm(`Send a password reset link to ${u.email}?`)) return;
-    act(`reset:${u.email}`, { action: 'send_reset', email: u.email }, 'Reset link sent');
+    const invite = !u.has_account;
+    if (!window.confirm(invite
+      ? `${u.email} has no login yet. Send them a link to set a password and create one?`
+      : `Send a password reset link to ${u.email}?`)) return;
+    act(`reset:${u.email}`, { action: 'send_reset', email: u.email }, invite ? 'Invitation sent' : 'Reset link sent');
+  };
+  // The entry age check uses the first date of birth given for an email; a
+  // wrong one (a test with a child's date, a typo) refuses every later entry
+  // as "under 16". Shows what is on record, then clears it on confirmation.
+  const resetDob = async (u) => {
+    const key = `dob:${u.email}`;
+    setBusy(key);
+    let info;
+    try {
+      info = await call({ action: 'date_of_birth', email: u.email });
+    } catch (e) {
+      toast.error(e.message);
+      setBusy('');
+      return;
+    }
+    setBusy('');
+    if (!info?.on_record) {
+      toast.info(`No date of birth on record for ${u.email}. Their next entry records the date they enter.`);
+      return;
+    }
+    const shown = new Date(`${info.date_of_birth}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+    const ok = window.confirm(
+      `Date of birth on record for ${u.email}: ${shown} (age ${info.age}${info.under_16 ? ', under 16 — entries are refused' : ''}).
+
+`
+      + 'Clear it? Their next entry will record the date of birth they enter then. Only do this if you are sure the date on record is wrong.');
+    if (!ok) return;
+    act(key, { action: 'reset_date_of_birth', email: u.email }, 'Date of birth cleared');
   };
   const toggleSuspend = (u) => {
     if (u.status === 'suspended') {
@@ -215,6 +263,8 @@ export default function UsersTab({ currentEmail }) {
             <option value="">Verified or not</option>
             <option value="yes">Email verified</option>
             <option value="no">Not verified</option>
+            <option value="account">Has a login</option>
+            <option value="no_account">No login (contact only)</option>
           </select>
           <select className="c53-input" value={params.location} onChange={(e) => set({ location: e.target.value })} aria-label="Location">
             <option value="">All locations</option>
@@ -254,6 +304,9 @@ export default function UsersTab({ currentEmail }) {
                 </button>
               </span>
             ))}
+            <button type="button" onClick={inviteAll} disabled={busy === 'invite-all'} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-60">
+              {busy === 'invite-all' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MailCheck className="h-3.5 w-3.5" />} Create logins for contacts
+            </button>
             <button type="button" onClick={saveView} className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
               <Bookmark className="h-3.5 w-3.5" /> Save view
             </button>
@@ -308,7 +361,7 @@ export default function UsersTab({ currentEmail }) {
                     </td>
                     <td className="px-4 py-3">
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[u.status] || ''}`}>{u.status}</span>
-                      <p className="mt-1 text-[11px] text-muted-foreground">{u.has_account ? (u.verified ? 'Email verified' : 'Email not verified') : 'No account on this site'}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">{u.has_account ? (u.verified ? 'Email verified' : 'Email not verified') : 'No login yet (contact only)'}</p>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{u.locations.join(', ') || '—'}</td>
                     <td className="px-4 py-3 text-muted-foreground">
@@ -324,7 +377,8 @@ export default function UsersTab({ currentEmail }) {
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
                         <IconButton label="Send test email" busy={busy === `test:${u.email}`} onClick={() => testEmail(u.email)} icon={MailCheck} />
-                        <IconButton label="Send password reset link" busy={busy === `reset:${u.email}`} onClick={() => sendReset(u)} icon={KeyRound} />
+                        <IconButton label={u.has_account ? 'Send password reset link' : 'Invite to create a login'} busy={busy === `reset:${u.email}`} onClick={() => sendReset(u)} icon={KeyRound} />
+                        <IconButton label="Check or reset date of birth" busy={busy === `dob:${u.email}`} onClick={() => resetDob(u)} icon={CalendarX} />
                         {!me && (
                           <IconButton
                             label={u.status === 'suspended' ? 'Reactivate' : 'Suspend'}

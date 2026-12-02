@@ -7,7 +7,6 @@ import AuthLayout from "@/components/AuthLayout";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import { safeReturnTo, rememberReturnTo, resumeReturnTo } from "@/lib/authReturnTo";
 import { challengeApi } from "@/lib/challengeApi";
-import { setSessionToken, setAccessToken } from "@/lib/customSession";
 import { useAuth } from "@/lib/AuthContext";
 
 export default function Login() {
@@ -30,10 +29,7 @@ export default function Login() {
       return;
     }
     if (res?.success && res?.user) {
-      setSessionToken(res.session_token);
-      // Read by the SDK on the next page load and sent as a bearer header, which
-      // is the only credential the entity API can see.
-      setAccessToken(res.access_token);
+      // The server has set the HttpOnly session cookie with this reply.
       setChallengeApiSession(res.user);
       // Hard redirect so the AuthProvider re-initializes and picks up the
       // new Challenge-API session from storage. Default to the user's

@@ -1,8 +1,11 @@
 /**
- * Fixed platform policy for how winners are decided. Hosts read it and confirm
- * they accept it — nothing here is configurable.
+ * How winners are decided. The platform policy (weighted score, judges,
+ * vote integrity, approval) is fixed; the host chooses the competition
+ * rules: number of winners, award categories, tie-breaks and joint winners.
+ * The rules are shown to participants and lock when the challenge goes live.
  */
 import { Scale, Users, ShieldCheck, Stamp } from 'lucide-react';
+import CompetitionRulesFields from '@/components/challenges/rules/CompetitionRulesFields';
 
 const POINTS = [
   {
@@ -27,7 +30,7 @@ const POINTS = [
   },
 ];
 
-export default function WinnerPolicyStep({ accepted, onAccept }) {
+export default function WinnerPolicyStep({ accepted, onAccept, rules, onRules }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -47,6 +50,8 @@ export default function WinnerPolicyStep({ accepted, onAccept }) {
           </div>
         );
       })}
+
+      {onRules && <CompetitionRulesFields value={rules} onChange={onRules} compact />}
 
       <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-secondary/60 p-4">
         <input

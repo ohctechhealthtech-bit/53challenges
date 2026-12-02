@@ -9,7 +9,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 /**
- * Sends plain-text email, replacing Base44's
+ * Sends email (designed HTML with a plain-text copy), replacing Base44's
  * {@code integrations.Core.SendEmail}.
  *
  * <p><b>Sending is best-effort by design.</b> Every caller here is notifying
@@ -31,10 +31,19 @@ public class MailService {
   private final String from;
   private final String fromName;
 
+  private final BrandedEmail branded;
+
+  public MailService(ObjectProvider<JavaMailSender> sender, String from, String fromName) {
+    this(sender, from, fromName, "https://53challenges.com");
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
   public MailService(
       ObjectProvider<JavaMailSender> sender,
       @Value("${app.mail.from:}") String from,
-      @Value("${app.mail.from-name:53 Challenges}") String fromName) {
+      @Value("${app.mail.from-name:53 Challenges}") String fromName,
+      @Value("${app.site-url:https://53challenges.com}") String siteUrl) {
+    this.branded = new BrandedEmail(siteUrl);
     this.sender = sender;
     this.from = from == null ? "" : from.trim();
     this.fromName = fromName;
@@ -120,15 +129,22 @@ public class MailService {
     }
 
     try {
-      SimpleMailMessage message = new SimpleMailMessage();
+      // Every email goes out designed (BrandedEmail) with the plain text
+      // alongside, for mail apps that show text only.
+      jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
+      org.springframework.mail.javamail.MimeMessageHelper helper =
+          new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
       // The display name goes in the From header alongside the address. SES
       // rejects a From whose address is not a verified identity, whatever the
       // display name says.
-      message.setFrom(fromName == null || fromName.isBlank()
-          ? from : fromName + " <" + from + ">");
-      message.setTo(to);
-      message.setSubject(subject);
-      message.setText(body);
+      if (fromName == null || fromName.isBlank()) {
+        helper.setFrom(from);
+      } else {
+        helper.setFrom(from, fromName);
+      }
+      helper.setTo(to);
+      helper.setSubject(subject);
+      helper.setText(body == null ? "" : body, branded.render(subject, body));
       mailSender.send(message);
       return null;
     } catch (Exception e) {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, AlertTriangle } from 'lucide-react';
+import { weightPct } from '@/lib/weights';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
+import { ArrowLeft, AlertTriangle, CalendarClock } from 'lucide-react';
 import { challengeApi } from '@/lib/challengeApi';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
@@ -8,17 +9,34 @@ import DiscoverToolbar from '@/components/challenges/discover/DiscoverToolbar';
 import ReelFeed from '@/components/challenges/reel/ReelFeed';
 import VoteCardSkeleton from '@/components/challenges/discover/VoteCardSkeleton';
 import EntryLightbox from '@/components/challenges/discover/EntryLightbox';
-import { challengePhase } from '@/lib/challenges-data';
+import { challengePhase, isVotingOpen, votingStartsAt } from '@/lib/challenges-data';
 import { getPanelForCompetition, getCombinedResults } from '@/lib/votes';
 import { getAuditReview, getJudges } from '@/lib/audit';
 import { getPathwayForChallenge, getSeriesStandings, getPromotionsTo, getPromotedEntries } from '@/lib/pathways';
 import PathwayStandings from '@/components/pathways/PathwayStandings';
 import ShareToEarn from '@/components/challenges/ShareToEarn';
+import TieBreakVoteBanner from '@/components/challenges/TieBreakVoteBanner';
 import { Trophy as TrophyIcon, BadgeCheck, Users as UsersIcon, ScrollText } from 'lucide-react';
 import { formatDateTime } from '@/lib/viralFormat';
 
+function formatDayMonthYear(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+}
+
+function formatTimeOfDay(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+}
+
 export default function ChallengeFinalists() {
   const { id } = useParams();
+  // "View entry" links open the feed at that entry (?entry=<id>).
+  const [searchParams] = useSearchParams();
+  const startEntryId = searchParams.get('entry') || '';
   const { isAuthenticated, user } = useAuth();
   const [challenge, setChallenge] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -224,9 +242,17 @@ export default function ChallengeFinalists() {
   const phase = challengePhase(challenge);
   const finished = phase === 'closed';
   const complianceBlocked = !!challenge.compliance_blocked;
+  // Voting has its own window, set in Admin > All challenges ("Voting opens"
+  // defaults to the start). No vote buttons outside it.
+  const votingOpen = isVotingOpen(challenge);
+  const votingOpensAt = votingStartsAt(challenge);
+  const votingLater = !votingOpen && !finished && votingOpensAt && Date.now() < new Date(votingOpensAt).getTime();
+  const votingNotice = finished || complianceBlocked || votingOpen ? ''
+    : votingLater ? `Voting opens ${formatDateTime(votingOpensAt)}` : 'Voting closed';
   const byTitle = (a, b) => String(a.title || '').localeCompare(String(b.title || ''));
   const list = sort === 'alphabetical' ? [...filtered].sort(byTitle) : sorted;
   const hasFilters = !!search.trim() || !!division || !!state;
+
 
   return (
     <div className={canvas}>
@@ -238,9 +264,11 @@ export default function ChallengeFinalists() {
         <p className="mt-2 text-base text-stone-600 sm:text-lg">Browse creators and support your favorites</p>
         <h2 className="mt-5 font-heading text-xl font-bold text-stone-800 sm:text-2xl">{title}</h2>
         {/* The voting rules, before anyone votes (UX audit). */}
-        {!complianceBlocked && (
+        {!complianceBlocked && !votingLater && (
           <p className="mx-auto mt-3 max-w-xl rounded-xl bg-white px-4 py-2.5 text-sm text-stone-700 shadow-sm ring-1 ring-stone-200">
-            {phase === 'vote' || phase === 'submit'
+            {votingLater
+              ? <>Voting opens <strong>{formatDateTime(votingOpensAt)}</strong>. You can browse the entries now and vote for your favourites once it opens.</>
+              : votingOpen
               ? <>How voting works: <strong>one vote per entry</strong>, you can vote for as many entries as you like, and you can take a vote back while voting is open.{challenge.voting_ends_at ? <> Voting closes <strong>{formatDateTime(challenge.voting_ends_at)}</strong>.</> : null} You'll see "Vote recorded" when it counts.</>
               : phase === 'closed' ? <>Voting has closed. Final results are shown below.</> : <>Voting hasn't opened yet.</>}
           </p>
@@ -251,6 +279,8 @@ export default function ChallengeFinalists() {
           </div>
         )}
       </div>
+
+      <TieBreakVoteBanner challengeId={challenge.id} />
 
       <ShareToEarn challengeId={challenge.id} title={title} />
 
@@ -263,9 +293,9 @@ export default function ChallengeFinalists() {
                 <p className="text-xs text-stone-500">Final result combines the judging panel with the public vote.</p>
               </div>
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <span className="rounded-lg bg-teal-50 px-3 py-1 text-teal-800">{Math.round((panel.judge_weight ?? 0.7) * 100)}% Judging</span>
+                <span className="rounded-lg bg-teal-50 px-3 py-1 text-teal-800">{weightPct(panel.judge_weight, 70)}% Judging</span>
                 <span className="text-stone-400">+</span>
-                <span className="rounded-lg bg-orange-50 px-3 py-1 text-orange-800">{Math.round((panel.public_weight ?? 0.3) * 100)}% Public Vote</span>
+                <span className="rounded-lg bg-orange-50 px-3 py-1 text-orange-800">{weightPct(panel.public_weight, 30)}% Public Vote</span>
               </div>
             </div>
           </div>
@@ -301,7 +331,7 @@ export default function ChallengeFinalists() {
                   <span className="text-xs text-stone-500">Signed off{auditReview?.sign_off_at ? ' ' + new Date(auditReview.sign_off_at).toLocaleDateString() : ''} by {auditReview?.sign_off_name}</span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-stone-600">
-                  <span><b className="text-stone-900">Judging method:</b> Blind judging &mdash; {Math.round((panel?.judge_weight ?? 0.7) * 100)}% judging / {Math.round((panel?.public_weight ?? 0.3) * 100)}% public vote</span>
+                  <span><b className="text-stone-900">Judging method:</b> Blind judging &mdash; {weightPct(panel?.judge_weight, 70)}% judging / {weightPct(panel?.public_weight, 30)}% public vote</span>
                   {panel?.criteria?.length > 0 && <span><b className="text-stone-900">Criteria:</b> {panel.criteria.map((c) => c.name).join(' / ')}</span>}
                 </div>
                 {judges.length > 0 && (
@@ -352,6 +382,26 @@ export default function ChallengeFinalists() {
         </div>
       )}
 
+      {votingLater ? (
+        <div className="mx-auto w-full max-w-xl px-4 py-10 sm:px-8">
+          <div className="rounded-3xl border border-orange-200 bg-white p-8 text-center shadow-sm">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+              <CalendarClock className="h-8 w-8" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-semibold uppercase tracking-wide text-orange-600">Voting hasn&apos;t started yet</p>
+            <p className="mt-2 font-heading text-3xl font-extrabold text-stone-900">
+              Voting starts on {formatDayMonthYear(votingOpensAt)}
+            </p>
+            <p className="mt-1 text-base text-stone-600">at {formatTimeOfDay(votingOpensAt)}</p>
+            <p className="mt-4 text-sm text-stone-600">
+              The entries will be here to watch and vote on from then. Come back on the day to support your favourites.
+            </p>
+            <Link to={`/challenges/${challenge.id}`} className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-stone-900 px-6 font-semibold text-white hover:bg-stone-800">
+              <ArrowLeft className="h-4 w-4" /> Back to the challenge
+            </Link>
+          </div>
+        </div>
+      ) : (<>
       <DiscoverToolbar
         search={search} setSearch={setSearch}
         division={division} setDivision={setDivision}
@@ -367,11 +417,13 @@ export default function ChallengeFinalists() {
         {list.length ? (
           <ReelFeed
             entries={list}
+            startEntryId={startEntryId}
             votedIds={votedIds}
             voteCounts={voteCounts}
             commentCounts={commentCounts}
             finished={finished}
             complianceBlocked={complianceBlocked}
+            votingNotice={votingNotice}
             onVoteChange={onVoteChange}
             onOpen={openLightbox}
           />
@@ -400,6 +452,7 @@ export default function ChallengeFinalists() {
           </div>
         )}
       </div>
+      </>)}
 
       {lightbox && participants[lightbox.p] && (
         <EntryLightbox
@@ -407,6 +460,7 @@ export default function ChallengeFinalists() {
           p={lightbox.p}
           c={Math.min(lightbox.c, (participants[lightbox.p].items.length - 1))}
           finished={finished}
+          votingOpen={votingOpen}
           votedEntryIds={votedIds}
           voteCounts={voteCounts}
           onVoted={onVoted}

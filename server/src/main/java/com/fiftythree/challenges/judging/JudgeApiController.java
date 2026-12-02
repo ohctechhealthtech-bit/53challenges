@@ -3,7 +3,6 @@ package com.fiftythree.challenges.judging;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fiftythree.challenges.security.CallerResolver;
 import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -21,8 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The Java replacement for {@code judgeApi}: the Judging Control Room proxy.
  *
- * <p>Every read and write goes to the parent 53 Challenges judge API; the API
- * key never reaches the browser, which is the reason this indirection exists.
+ * <p>Answered from this site's own judging tables
+ * ({@link com.fiftythree.challenges.judging.local.JudgePortal}).
  *
  * <p>The judge is identified by the <em>authenticated</em> address. An admin
  * may pass {@code judge_email} to view on a judge's behalf — a non-admin
@@ -148,70 +147,19 @@ public class JudgeApiController {
     return value.isEmpty() ? "all" : value.replaceAll("[\s_-]+", "_");
   }
   private ResponseEntity<?> read(String action, String judgeEmail, Map<String, Object> request) {
-    Map<String, String> params = new LinkedHashMap<>();
-    params.put("judge_email", judgeEmail);
-    for (String key : GET_PARAMS) {
-      String value = str(request.get(key));
-      if (!value.isEmpty()) {
-        params.put(key, value);
-      }
-    }
-
-    UpstreamResponse res = upstream.getFrom(upstream.sibling("publicChallengeApi"), action, params);
-    if (res.status() / 100 != 2) {
-      return ResponseEntity.ok(upstreamError(res));
-    }
-    return ResponseEntity.ok(res.body());
+    // This site's own judging (Phase 4); the parent is no longer asked.
+    return ResponseEntity.ok(portal.read(action, judgeEmail, request));
   }
 
   private ResponseEntity<?> write(String action, String judgeEmail, Map<String, Object> request) {
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", action);
-    payload.put("judge_email", judgeEmail);
+    return ResponseEntity.ok(portal.write(action, judgeEmail, request));
+  }
 
-    if ("judge-score".equals(action)) {
-      Map<String, Object> criteria = asMap(request.get("criteria"));
-      Map<String, Double> clean = new LinkedHashMap<>();
-      for (String key : CRITERIA_KEYS) {
-        Double value = validScore(criteria.get(key));
-        if (value == null) {
-          // One message for every invalid case: the judge needs to know the
-          // rule, not which of four fields tripped it.
-          return ResponseEntity.ok(Map.of(
-              "error", "Each score must be between 0 and 25, in steps of 0.5."));
-        }
-        clean.put(key, value);
-      }
-      if (str(request.get("entry_id")).isEmpty() || str(request.get("round_id")).isEmpty()) {
-        return ResponseEntity.ok(Map.of(
-            "error", "entry_id and round_id are required to submit a score."));
-      }
-      payload.put("entry_id", str(request.get("entry_id")));
-      payload.put("round_id", str(request.get("round_id")));
-      payload.put("criteria", clean);
-    }
+  private com.fiftythree.challenges.judging.local.JudgePortal portal;
 
-    if ("judge-assignment-respond".equals(action)) {
-      String response = str(request.get("response"));
-      if (str(request.get("assignment_id")).isEmpty()
-          || !("accepted".equals(response) || "declined".equals(response))) {
-        return ResponseEntity.ok(Map.of("error", "A valid assignment and response are required."));
-      }
-      payload.put("assignment_id", str(request.get("assignment_id")));
-      payload.put("response", response);
-      if (!str(request.get("round_id")).isEmpty()) {
-        payload.put("round_id", str(request.get("round_id")));
-      }
-    }
-
-    UpstreamResponse res = upstream.postTo(upstream.sibling("publicChallengeApi"), payload);
-    if (res.status() / 100 != 2 || !res.body().path("error").asText("").isEmpty()) {
-      return ResponseEntity.ok(Map.of(
-          "error", firstNonBlank(res.body().path("error").asText(""),
-              "The judging service could not save this (" + res.status() + ")."),
-          "upstream_status", res.status()));
-    }
-    return ResponseEntity.ok(res.body());
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setPortal(com.fiftythree.challenges.judging.local.JudgePortal portal) {
+    this.portal = portal;
   }
 
   /**
@@ -238,29 +186,6 @@ public class JudgeApiController {
       return null;
     }
     return v;
-  }
-
-  /**
-   * Turns an upstream failure into something a judge can act on.
-   *
-   * <p>"Unknown action" means the parent has not switched that endpoint on
-   * yet, which is a very different thing from a broken request — relaying it
-   * raw would tell a judge their workspace is broken when it simply is not
-   * available yet.
-   */
-  private static Map<String, Object> upstreamError(UpstreamResponse res) {
-    JsonNode body = res.body();
-    String error = body.path("error").asText("");
-    if (error.toLowerCase().contains("unknown action")) {
-      return Map.of(
-          "error", "The 53 Challenges judging service does not offer this yet — the judge "
-              + "endpoints are still being switched on. Please check back soon.",
-          "upstream_status", res.status());
-    }
-    return Map.of(
-        "error", firstNonBlank(error,
-            "The judging service returned an error (" + res.status() + ")."),
-        "upstream_status", res.status());
   }
 
   @SuppressWarnings("unchecked")

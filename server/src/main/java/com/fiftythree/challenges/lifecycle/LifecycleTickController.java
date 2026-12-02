@@ -93,6 +93,13 @@ public class LifecycleTickController {
     return caller.isAdmin(sessionToken);
   }
 
+  private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
+    this.catalog = catalog;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/lifecycleTick")
   public ResponseEntity<?> handle(
       @RequestBody(required = false) Map<String, Object> body,
@@ -117,6 +124,11 @@ public class LifecycleTickController {
       List<Map<String, String>> advanced = new ArrayList<>();
 
       for (ChallengeEntity c : due) {
+        // An admin sets these challenges' status by hand (Admin > All
+        // challenges); the tick must not move them.
+        if (catalog != null && catalog.isAdminManaged(c.getId())) {
+          continue;
+        }
         String status = c.getLifecycleStatus();
 
         if ("voting_open".equals(status)) {

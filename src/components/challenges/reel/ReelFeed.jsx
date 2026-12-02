@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Volume2, VolumeX, PartyPopper, ChevronUp, ChevronDown } from 'lucide-react';
+import { toast } from 'sonner';
 import ReelItem from './ReelItem';
+
+// The "Thanks for voting" popup shows once per challenge (remembered in this
+// browser); every later vote there gets a small toast instead.
+const THANKS_KEY = (challengeId) => `vote-thanks-shown:${challengeId}`;
+function thanksAlreadyShown(challengeId) {
+  try { return !!window.localStorage.getItem(THANKS_KEY(challengeId)); } catch { return false; }
+}
+function rememberThanks(challengeId) {
+  try { window.localStorage.setItem(THANKS_KEY(challengeId), String(Date.now())); } catch { /* storage off */ }
+}
 
 /**
  * Instagram-reel style voting: one entry per screen, swipe or scroll to the
@@ -9,7 +20,11 @@ import ReelItem from './ReelItem';
  * stops. Starts muted (browsers block sound on autoplay) with a sound toggle.
  */
 export default function ReelFeed({
-  entries, votedIds, voteCounts, commentCounts, finished, complianceBlocked, onVoteChange, onOpen,
+  entries, votedIds, voteCounts, commentCounts, finished, complianceBlocked, votingNotice = '', onVoteChange, onOpen,
+  // Open at this entry (a "View entry" link) instead of the first one; once.
+  startEntryId = '',
+  // A feed of entries from many challenges passes false: only the toast.
+  thanksPopup = true,
 }) {
   const navigate = useNavigate();
   const scroller = useRef(null);
@@ -33,16 +48,46 @@ export default function ReelFeed({
     return () => io.disconnect();
   }, [entries]);
 
-  // A filter change starts from the top.
+  // The first time the entries arrive, open at the linked entry if there is
+  // one; after that, a filter change starts from the top.
+  const startedAt = useRef('');
+  const shownList = useRef('');
   useEffect(() => {
+    const root = scroller.current;
+    // The same entries in the same order (only counts changed): stay put.
+    const listKey = entries.map((e) => e.id).join(',');
+    if (listKey === shownList.current) return;
+    shownList.current = listKey;
+    const at = startEntryId && startedAt.current !== startEntryId
+      ? entries.findIndex((e) => e.id === startEntryId) : -1;
+    if (at >= 0) {
+      startedAt.current = startEntryId;
+      setActive(at);
+      // Every reel is one scroller-height tall.
+      root?.scrollTo({ top: at * root.clientHeight });
+      // And bring the player itself into view, so the entry is on screen
+      // (and, being mostly visible, starts playing).
+      requestAnimationFrame(() => root?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      return;
+    }
     setActive(0);
-    scroller.current?.scrollTo({ top: 0 });
-  }, [entries]);
+    root?.scrollTo({ top: 0 });
+  }, [entries, startEntryId]);
 
   const go = useCallback((i) => {
     const el = items.current[Math.max(0, Math.min(entries.length - 1, i))];
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [entries.length]);
+
+  const thank = useCallback((entry) => {
+    const challengeId = entry?.challenge_id || '';
+    if (thanksPopup && challengeId && !thanksAlreadyShown(challengeId)) {
+      rememberThanks(challengeId);
+      setThanks(entry);
+      return;
+    }
+    toast.success('Thank you for voting!');
+  }, [thanksPopup]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -71,9 +116,10 @@ export default function ReelFeed({
               count={voteCounts[e.id] ?? e.community_votes ?? e.vote_count ?? 0}
               finished={finished}
               complianceBlocked={complianceBlocked}
+              votingNotice={votingNotice}
               commentCount={commentCounts[e.id] || 0}
               onVoteChange={onVoteChange}
-              onVotedThanks={(entry) => setThanks(entry)}
+              onVotedThanks={thank}
               onOpen={onOpen}
               registerRef={(el) => { items.current[i] = el; }}
             />

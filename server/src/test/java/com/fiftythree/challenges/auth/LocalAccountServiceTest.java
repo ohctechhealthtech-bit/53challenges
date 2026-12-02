@@ -233,11 +233,13 @@ class LocalAccountServiceTest {
   }
 
   @Test
-  void anUnknownOrUnconfirmedAddressGetsNoEmailAndNoHint() {
+  void anUnknownOrUnconfirmedAddressGetsNoEmailAndIsToldToSignUp() {
     service.register(EMAIL, PASSWORD, ""); // pending, not confirmed
     assertFalse(service.ownsAccount(EMAIL));
-    assertTrue(service.requestReset(EMAIL).succeeded());
-    assertTrue(service.requestReset("nobody@example.com").succeeded());
+    var pending = service.requestReset(EMAIL);
+    assertEquals(404, pending.status());
+    assertEquals(LocalAccountService.NO_ACCOUNT, pending.error());
+    assertEquals(404, service.requestReset("nobody@example.com").status());
     verify(mail, never()).send(anyString(), eq("Reset your 53 Challenges password"), anyString());
   }
 
@@ -274,5 +276,71 @@ class LocalAccountServiceTest {
 
     assertTrue(service.provisionWithTemporaryPassword(EMAIL, "X").isEmpty());
     assertTrue(service.login(EMAIL, PASSWORD).isPresent(), "their own password is untouched");
+  }
+
+  // ── Members from before sign-in moved here (Phase 3) ──
+
+  @Test
+  void aMemberFromBeforeTheMoveSetsAPasswordThroughTheResetLink() {
+    com.fiftythree.challenges.user.UserRepository members =
+        org.mockito.Mockito.mock(com.fiftythree.challenges.user.UserRepository.class);
+    when(members.findIdByEmail(EMAIL)).thenReturn(Optional.of("user-1"));
+    service.setMembers(members);
+
+    assertTrue(service.login(EMAIL, "anything").isEmpty(), "no password here yet");
+    assertTrue(service.requestReset(EMAIL).succeeded());
+    String token = lastResetToken();
+    assertTrue(service.completeReset(token, "my-new-password").succeeded());
+
+    assertTrue(service.login(EMAIL, "my-new-password").isPresent());
+    assertTrue(rows.get(EMAIL).isEmailVerified(), "the link proved the address");
+  }
+
+  @Test
+  void anAddressThatIsNotAMemberGetsNoLinkAndIsToldThereIsNoAccount() {
+    com.fiftythree.challenges.user.UserRepository members =
+        org.mockito.Mockito.mock(com.fiftythree.challenges.user.UserRepository.class);
+    when(members.findIdByEmail(anyString())).thenReturn(Optional.empty());
+    service.setMembers(members);
+
+    assertEquals(404, service.requestReset("stranger@example.com").status(), "told there is no account");
+    org.mockito.Mockito.verify(mail, org.mockito.Mockito.never())
+        .send(eq("stranger@example.com"), anyString(), anyString());
+    assertFalse(rows.containsKey("stranger@example.com"), "no account is created for a stranger");
+  }
+
+  @Test
+  void anAdminCanInviteAContactWithNoLogin() {
+    com.fiftythree.challenges.user.UserRepository members =
+        org.mockito.Mockito.mock(com.fiftythree.challenges.user.UserRepository.class);
+    when(members.findIdByEmail(anyString())).thenReturn(Optional.empty());
+    service.setMembers(members);
+
+    assertTrue(service.requestReset("sponsor@brand.com", true).succeeded(), "an admin vouches for a listed contact");
+    org.mockito.Mockito.verify(mail).send(eq("sponsor@brand.com"), eq("Reset your 53 Challenges password"), anyString());
+    assertTrue(rows.containsKey("sponsor@brand.com"), "the login exists, waiting for them to set a password");
+  }
+
+  @Test
+  void aContactIsGivenALoginTheyActivateFromTheEmail() {
+    assertTrue(service.inviteContact("Entrant@Example.com", "Eve"));
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    verify(mail).send(eq("entrant@example.com"), eq("Your 53 Challenges login is ready"), body.capture());
+    Matcher m = Pattern.compile("reset-password\\?token=(la_[0-9a-f]{64})").matcher(body.getValue());
+    assertTrue(m.find(), body.getValue());
+    assertTrue(body.getValue().contains("7 days"));
+
+    assertFalse(service.login("entrant@example.com", PASSWORD).isPresent(), "no sign-in until they set a password");
+    assertFalse(service.inviteContact("entrant@example.com", "Eve"), "never twice");
+    assertTrue(service.completeReset(m.group(1), PASSWORD).succeeded());
+    assertTrue(service.login("entrant@example.com", PASSWORD).isPresent());
+    assertTrue(service.ownsAccount("entrant@example.com"));
+  }
+
+  @Test
+  void someoneWithALoginIsNotInvitedAgain() {
+    confirmedAccount();
+    assertFalse(service.inviteContact(EMAIL, "Anyone"));
+    verify(mail, never()).send(eq(EMAIL), eq("Your 53 Challenges login is ready"), anyString());
   }
 }

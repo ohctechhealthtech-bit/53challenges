@@ -6,7 +6,6 @@ import com.fiftythree.challenges.entity.SponsorProfileEntity;
 import com.fiftythree.challenges.entity.SponsorProfileRepository;
 import com.fiftythree.challenges.mail.MailService;
 import com.fiftythree.challenges.moderation.ModerationRouting;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.user.UserEntity;
 import java.time.Instant;
 import java.util.Map;
@@ -26,7 +25,7 @@ import org.springframework.stereotype.Service;
  *       They are emailed a confirmation, with the sign-in details if new.
  *   <li>Every admin is emailed that an application is waiting; the admin
  *       dashboard's Sponsors tab and the header bell show the count.
- *   <li>When an admin approves it, the main site creates the Sponsor record
+ *   <li>When an admin approves it, the Sponsor record is created (Admin > Sponsors)
  *       (the Sponsors list); this site also records them as a sponsor, so
  *       they show with that role in user management.
  * </ol>
@@ -40,7 +39,7 @@ public class SponsorPipeline {
   private final LocalAccountService accounts;
   private final MailService mail;
   private final ModerationRouting routing;
-  private final ChallengeApiClient upstream;
+  private final SponsorStore store;
   private final SponsorProfileRepository sponsors;
   private final String siteUrl;
 
@@ -48,19 +47,19 @@ public class SponsorPipeline {
   private volatile long pendingAt;
 
   public SponsorPipeline(LocalAccountService accounts, MailService mail, ModerationRouting routing,
-      ChallengeApiClient upstream, SponsorProfileRepository sponsors,
+      SponsorStore store, SponsorProfileRepository sponsors,
       @Value("${app.site-url:https://53challenges.com}") String siteUrl) {
     this.accounts = accounts;
     this.mail = mail;
     this.routing = routing;
-    this.upstream = upstream;
+    this.store = store;
     this.sponsors = sponsors;
     this.siteUrl = (siteUrl == null || siteUrl.isBlank() ? "https://53challenges.com" : siteUrl.trim())
         .replaceAll("/+$", "");
   }
 
   /**
-   * After the main site accepted an application. Best effort throughout: the
+   * After an application was recorded an application. Best effort throughout: the
    * application is already recorded, and an email that fails must not undo it.
    *
    * @param signedInEmail who submitted, when signed in (no account is made for them)
@@ -119,37 +118,27 @@ public class SponsorPipeline {
     if (pending >= 0 && System.currentTimeMillis() - pendingAt < COUNT_TTL_MS) {
       return pending;
     }
-    int n = 0;
-    try {
-      ModerationRouting.Delegate d = routing.delegate(false);
-      if (d != null) {
-        JsonNode counts = upstream.postTo(upstream.sibling("adminChallengeApi"), Map.of(
-            "action", "sponsors.list",
-            "params", Map.of("actingEmail", d.email(), "acting_email", d.email()))).body()
-            .path("data").path("application_counts");
-        n = counts.path("new").asInt(0) + counts.path("in_review").asInt(0) + counts.path("contacted").asInt(0);
-      }
-    } catch (Exception e) {
-      log.warn("Could not count pending sponsor applications: {}", e.toString());
-    }
-    pending = n;
+    pending = store.pendingCount();
     pendingAt = System.currentTimeMillis();
-    return n;
+    return pending;
   }
 
-  /** After the main site approved an application: record them here as a sponsor too. */
+  /** Forget the cached count (after a decision). */
+  public void recount() {
+    pending = -1;
+  }
+
+  /** After an admin approved an application: record them here as a sponsor too. */
   public void onApproved(String applicationId, String tier) {
     pending = -1;
     try {
-      ModerationRouting.Delegate d = routing.delegate(false);
-      if (d == null || applicationId == null || applicationId.isBlank()) {
+      if (applicationId == null || applicationId.isBlank()) {
         return;
       }
-      JsonNode data = upstream.postTo(upstream.sibling("adminChallengeApi"), Map.of(
-          "action", "sponsorApplications.get",
-          "params", Map.of("id", applicationId, "actingEmail", d.email(), "acting_email", d.email())))
-          .body().path("data");
-      JsonNode app = data.has("application") ? data.path("application") : data;
+      JsonNode app = store.application(applicationId).orElse(null);
+      if (app == null) {
+        return;
+      }
       String email = app.path("contact_email").asText("").trim().toLowerCase();
       if (!email.contains("@")) {
         return;
@@ -186,7 +175,7 @@ public class SponsorPipeline {
   }
 
   /**
-   * Whether the main site lists this address as an active sponsor, and if so
+   * Whether Admin > Sponsors lists this address as an active sponsor, and if so
    * records it here as an active sponsor profile. Covers sponsors approved
    * before approvals created the local record, and sponsors an admin added
    * directly in the Sponsors list.
@@ -197,15 +186,7 @@ public class SponsorPipeline {
       return false;
     }
     try {
-      ModerationRouting.Delegate d = routing.delegate(false);
-      if (d == null) {
-        return false;
-      }
-      JsonNode list = upstream.postTo(upstream.sibling("adminChallengeApi"), Map.of(
-          "action", "sponsors.list",
-          "params", Map.of("actingEmail", d.email(), "acting_email", d.email()))).body()
-          .path("data").path("sponsors");
-      for (JsonNode sp : list) {
+      for (JsonNode sp : store.sponsors()) {
         if (email.equalsIgnoreCase(sp.path("contact_email").asText("").trim())
             && sp.path("is_active").asBoolean(true)) {
           Instant now = Instant.now();
@@ -227,12 +208,12 @@ public class SponsorPipeline {
           row.setStatus("active");
           row.setUpdatedDate(now);
           sponsors.save(row);
-          log.info("Sponsor profile for {} synced from the main site's sponsor list", email);
+          log.info("Sponsor profile for {} synced from the sponsor list", email);
           return true;
         }
       }
     } catch (Exception e) {
-      log.warn("Could not check the main site's sponsor list for {}: {}", email, e.toString());
+      log.warn("Could not check the sponsor list for {}: {}", email, e.toString());
     }
     return false;
   }

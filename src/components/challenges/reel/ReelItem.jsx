@@ -17,7 +17,7 @@ const voteReturnPath = (e) => (e?.challenge_id || e?.id)
 
 /** One full-height reel: the entry's work, its details, and vote / comment / share. */
 export default function ReelItem({
-  entry, index, active, muted, voted, count, finished, complianceBlocked,
+  entry, index, active, muted, voted, count, finished, complianceBlocked, votingNotice = '',
   commentCount = 0, onVoteChange, onVotedThanks, onOpen, registerRef,
 }) {
   const { isAuthenticated, navigateToLogin, clearChallengeApiSession } = useAuth();
@@ -29,7 +29,8 @@ export default function ReelItem({
   useEffect(() => { if (!active) setCommentsOpen(false); }, [active]);
 
   const division = divisionBySlug(entry.division);
-  const canVote = !finished && !complianceBlocked;
+  // votingNotice is set while voting is outside its window ("Voting opens …").
+  const canVote = !finished && !complianceBlocked && !votingNotice;
 
   const toggleVote = async () => {
     if (!isAuthenticated && !getSessionToken()) { navigateToLogin(voteReturnPath(entry)); return; }
@@ -136,7 +137,7 @@ export default function ReelItem({
           </SideButton>
         ) : (
           <span className="rounded-full bg-black/50 px-2 py-1 text-[11px] font-semibold text-white/80">
-            {complianceBlocked ? 'Voting not open' : 'Voting closed'}
+            {complianceBlocked ? 'Voting not open' : votingNotice || 'Voting closed'}
           </span>
         )}
         <SideButton label={`${comments} comments`} onClick={() => setCommentsOpen((o) => !o)}>

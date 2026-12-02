@@ -103,24 +103,6 @@ public class MyStuffController {
         out.add(row);
       }
 
-      // Entries submitted on the main site stay editable until a reviewer has
-      // decided on them; the update is pushed back to that site.
-      JsonNode upstreamBody = upstream.postTo(
-          upstream.sibling("publicChallengeApi"),
-          Map.of("action", "my_entries", "email", email)).body();
-      for (JsonNode e : upstreamBody.path("entries")) {
-        Map<String, Object> row = toMap(e);
-        String status = e.path("status").asText("pending");
-        boolean pending = "pending".equals(status) || "rejected".equals(status);
-        row.put("main_site", true);
-        row.put("editable", pending);
-        row.put("locked_reason", pending
-            ? ""
-            : firstNonBlank(e.path("locked_reason").asText(""),
-                "This entry has been reviewed — it can no longer be edited."));
-        out.add(row);
-      }
-
       return ResponseEntity.ok(Map.of("entries", out, "count", out.size()));
     } catch (Exception e) {
       log.error("myEntries failed", e);

@@ -93,6 +93,15 @@ public class ChallengeFundsController {
     this.json = json;
   }
 
+  private com.fiftythree.challenges.entry.SubmitChallengeEntryController entrySubmitter;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setEntrySubmitter(
+      @org.springframework.context.annotation.Lazy
+      com.fiftythree.challenges.entry.SubmitChallengeEntryController entrySubmitter) {
+    this.entrySubmitter = entrySubmitter;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/challengeFunds")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -140,10 +149,6 @@ public class ChallengeFundsController {
     if (amount < MINIMUM_CHARGE_CENTS) {
       return ResponseEntity.status(400).body(Map.of(
           "error", "This challenge does not have a payable entry fee."));
-    }
-
-    if (kidsFrozen(challengeId, divisionId, false)) {
-      return ResponseEntity.status(403).body(Map.of("error", KIDS_FROZEN_MESSAGE));
     }
 
     Map<String, String> metadata = new LinkedHashMap<>();
@@ -238,12 +243,6 @@ public class ChallengeFundsController {
           "error", "Paid amount does not match this challenge's entry fee."));
     }
 
-    // Checked before the payment is burned, so a refused child's entry leaves
-    // the fee re-usable rather than consumed.
-    if (kidsFrozen(challengeId, divisionOf(entry), isMinor(entry))) {
-      return ResponseEntity.status(403).body(Map.of("error", KIDS_FROZEN_MESSAGE));
-    }
-
     if (isExcluded(sessionEmail)) {
       return ResponseEntity.status(403).body(Map.of(
           "error", "This email cannot enter this season"));
@@ -279,67 +278,44 @@ public class ChallengeFundsController {
           "error", "Could not secure this payment against re-use — entry not recorded."));
     }
 
-    // Token at the top level and inside the entry, exactly as the free path
-    // sends it (SubmitChallengeEntryController explains why both).
-    entry.put("verification_token", token);
-    JsonNode result = upstream.post("submit_entry", Map.of("entry", entry, "verification_token", token));
-    String error = result.path("error").asText("");
-    boolean refused = !error.isBlank()
-        || (result.has("success") && !result.path("success").asBoolean(true));
-    if (refused) {
+    // The entry is created here, through the same checks as a free entry
+    // (migration/REMOVE-BASE44.md, Phase 2).
+    Map<String, Object> submission = new LinkedHashMap<>();
+    submission.put("entry", entry);
+    submission.put("verification_token", token);
+    ResponseEntity<?> created = entrySubmitter.submitPaid(submission, sessionEmail);
+    Object createdBody = created.getBody();
+    if (!created.getStatusCode().is2xxSuccessful()) {
       // Nothing was recorded, so the payment is released again: the entrant
       // can fix the problem and retry with the payment they already made.
       try {
         stripe.markMetadata(paymentIntentId, BURNED, "");
       } catch (StripeClient.StripeException e) {
-        log.error("Entry refused upstream and payment {} could not be released: {}", paymentIntentId, e.getMessage());
+        log.error("Entry refused and payment {} could not be released: {}", paymentIntentId, e.getMessage());
       }
-      log.warn("Paid entry refused upstream for {} on {}: {}", sessionEmail, challengeId, error);
       Map<String, Object> out = new LinkedHashMap<>();
-      out.put("error", error.isBlank() ? "Submission rejected" : error);
-      out.put("payment_reusable", true);
-      if (result.path("needs_verification").asBoolean(false)) {
-        out.put("needs_verification", true);
+      if (createdBody instanceof Map<?, ?> m) {
+        m.forEach((k, v) -> out.put(String.valueOf(k), v));
       }
+      out.putIfAbsent("error", "Submission rejected");
+      out.put("payment_reusable", true);
+      log.warn("Paid entry refused for {} on {}: {}", sessionEmail, challengeId, out.get("error"));
       return ResponseEntity.status(400).body(out);
     }
     verification.consume(verified);
+    // The fee goes into the season's fund ledger (Admin > Funds).
+    if (fundsService != null && createdBody instanceof Map<?, ?> cb && cb.get("entry") instanceof Map<?, ?> en) {
+      try {
+        fundsService.recordEntryFee(challengeId, String.valueOf(en.get("id")), paid, paymentIntentId);
+      } catch (Exception e) {
+        log.error("Entry fee for {} not recorded in the ledger: {}", paymentIntentId, e.toString());
+      }
+    }
 
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("success", true);
-    out.put("entry", result.has("entry") ? result.path("entry") : result);
-    return ResponseEntity.ok(out);
+    return ResponseEntity.ok(createdBody);
   }
 
   // --------------------------------------------------------------- guards
-
-  private static final String KIDS_FROZEN_MESSAGE =
-      "Entries for children and teens are not open yet. "
-          + "A parent or guardian must complete consent first.";
-
-  /**
-   * Whether this entry is caught by the kids freeze.
-   *
-   * <p>Frozen when the division is a child one, when the entrant is a minor,
-   * or when the <em>challenge</em> has any child division at all — and no
-   * guardian consent record exists anywhere yet. The last condition is what
-   * lifts the freeze once the consent flow goes live.
-   */
-  private boolean kidsFrozen(String challengeId, String divisionId, boolean minor) {
-    boolean kids = minor || CHILD_DIVISIONS.contains(
-        orEmpty(divisionId).toLowerCase(Locale.ROOT).trim());
-
-    if (!kids) {
-      ChallengeEntity challenge = challengeId.isEmpty()
-          ? null : challenges.findById(challengeId).orElse(null);
-      if (challenge != null) {
-        kids = json.stringList(challenge.getDivisions()).stream()
-            .anyMatch(d -> d != null
-                && CHILD_DIVISIONS.contains(d.toLowerCase(Locale.ROOT).trim()));
-      }
-    }
-    return kids && !consents.anyExists();
-  }
 
   private static String divisionOf(Map<String, Object> entry) {
     String division = str(entry.get("division_id"));
@@ -377,22 +353,27 @@ public class ChallengeFundsController {
    * <p>Wire it to the same source {@code exclusionGuard} uses when one exists,
    * so the two cannot disagree.
    */
-  private boolean isExcluded(String email) {
-    return false;
+  private com.fiftythree.challenges.operations.ExclusionService exclusionService;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setExclusionService(com.fiftythree.challenges.operations.ExclusionService s) {
+    this.exclusionService = s;
   }
 
-  /** Upstream rejects duplicates itself; this is the earlier, friendlier check. */
+  private boolean isExcluded(String email) {
+    return exclusionService != null && exclusionService.isExcluded(email);
+  }
+
+  private com.fiftythree.challenges.operations.FundsService fundsService;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setFundsService(com.fiftythree.challenges.operations.FundsService s) {
+    this.fundsService = s;
+  }
+
+  /** The earlier, friendlier duplicate check, before the payment is burned. */
   private boolean hasAlreadyEntered(String challengeId, String email) {
-    try {
-      JsonNode result = upstream.post("check_email",
-          Map.of("challenge_id", challengeId, "email", email));
-      return result.path("duplicate").asBoolean(false)
-          || result.path("exists").asBoolean(false)
-          || result.path("already_entered").asBoolean(false);
-    } catch (Exception e) {
-      log.warn("Duplicate check unavailable for {}: {}", challengeId, e.toString());
-      return false;
-    }
+    return entrySubmitter.hasAlreadyEntered(challengeId, email);
   }
 
   // -------------------------------------------------------------- helpers

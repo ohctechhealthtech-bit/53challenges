@@ -1,4 +1,4 @@
-import { Pencil, Star } from 'lucide-react';
+import { UserPlus, Pencil, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fmtDate, fmtFee, statusLabel, titleCase } from './challengeMeta';
 
@@ -28,7 +28,14 @@ function statusConflict(c) {
   return '';
 }
 
-export default function ChallengeTable({ challenges, onEdit, onToggleFeatured }) {
+/** Still short of the judges it needs (not counting archived or deleted challenges). */
+export function needsJudges(c) {
+  if (['archived', 'deleted'].includes(String(c.status || '').toLowerCase())) return false;
+  const needed = c.judges_needed ?? Math.max(0, (Number(c.judges_required) || 0) - (c.judges_invited ?? c.judges_accepted ?? 0));
+  return needed > 0;
+}
+
+export default function ChallengeTable({ challenges, onEdit, onToggleFeatured, onAddJudges }) {
   const dupes = duplicateKeys(challenges);
   return (
     <div className="mt-4 overflow-x-auto rounded-2xl border border-border">
@@ -50,7 +57,10 @@ export default function ChallengeTable({ challenges, onEdit, onToggleFeatured })
         </thead>
         <tbody>
           {challenges.map((c) => (
-            <tr key={c.id} className="border-t border-border align-top">
+            <tr
+              key={c.id}
+              className={'border-t border-border align-top ' + (needsJudges(c) ? 'bg-amber-500/10 shadow-[inset_4px_0_0_0_rgb(245,158,11)]' : '')}
+            >
               <td className="px-4 py-3">
                 <div className="font-semibold">{c.title}</div>
                 {c.theme && c.theme !== c.title && <div className="text-xs text-muted-foreground">{c.theme}</div>}
@@ -78,7 +88,17 @@ export default function ChallengeTable({ challenges, onEdit, onToggleFeatured })
                 {c.submission_count ?? 0}
                 {c.pending_count > 0 && <span className="ml-1 text-xs text-muted-foreground">({c.pending_count} pending)</span>}
               </td>
-              <td className="px-4 py-3">{c.judges_accepted ?? c.judge_count ?? 0}/{c.judges_required ?? 0}</td>
+              <td className="px-4 py-3">
+                <div title="Accepted / required">{c.judges_accepted ?? c.judge_count ?? 0}/{c.judges_required ?? 0}</div>
+                {(c.judges_invited ?? 0) > (c.judges_accepted ?? 0) && (
+                  <div className="text-xs text-muted-foreground">{(c.judges_invited ?? 0) - (c.judges_accepted ?? 0)} invited</div>
+                )}
+                {needsJudges(c) && (
+                  <div className="mt-1 text-[11px] font-semibold text-amber-600">
+                    Needs {c.judges_needed ?? 1} more
+                  </div>
+                )}
+              </td>
               <td className="px-4 py-3 text-muted-foreground">{fmtFee(c.entry_fee)}</td>
               <td className="px-4 py-3 text-muted-foreground">
                 <div>{fmtDate(c.start_date)} → {fmtDate(c.end_date)}</div>
@@ -101,9 +121,16 @@ export default function ChallengeTable({ challenges, onEdit, onToggleFeatured })
                 </button>
               </td>
               <td className="px-4 py-3 text-right">
-                <Button variant="outline" size="sm" onClick={() => onEdit(c)}>
-                  <Pencil className="h-3.5 w-3.5" /> Edit
-                </Button>
+                <div className="flex flex-col items-end gap-1.5">
+                  <Button variant="outline" size="sm" onClick={() => onEdit(c)}>
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </Button>
+                  {needsJudges(c) && onAddJudges && (
+                    <Button size="sm" className="bg-amber-500 text-white hover:bg-amber-600" onClick={() => onAddJudges(c)}>
+                      <UserPlus className="h-3.5 w-3.5" /> Add judges
+                    </Button>
+                  )}
+                </div>
               </td>
             </tr>
           ))}

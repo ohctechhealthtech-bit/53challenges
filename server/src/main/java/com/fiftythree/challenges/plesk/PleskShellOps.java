@@ -51,21 +51,16 @@ public class PleskShellOps {
   private final PleskClient plesk;
   private final PrivateFileStore files;
   private final String apiProxyTarget;
-  private final String apiFallbackTarget;
 
   public PleskShellOps(
       PleskClient plesk,
       PrivateFileStore files,
-      @Value("${app.plesk.api-proxy-target:http://127.0.0.1:8081}") String apiProxyTarget,
-      @Value("${app.plesk.api-fallback-target:https://base44.app}") String apiFallbackTarget) {
+      @Value("${app.plesk.api-proxy-target:http://127.0.0.1:8081}") String apiProxyTarget) {
     this.plesk = plesk;
     this.files = files;
     this.apiProxyTarget = apiProxyTarget == null || apiProxyTarget.isBlank()
         ? "http://127.0.0.1:8081"
         : apiProxyTarget.trim();
-    this.apiFallbackTarget = apiFallbackTarget == null || apiFallbackTarget.isBlank()
-        ? "https://base44.app"
-        : apiFallbackTarget.trim();
   }
 
   /** The outcome of a shell-backed operation. */
@@ -122,41 +117,17 @@ public class PleskShellOps {
 
 
   /**
-   * The host name nginx must present to the fallback upstream.
-   *
-   * <p>Derived from the configured target rather than written alongside it:
-   * these were a hardcoded {@code base44.app} while the target was
-   * configurable, so pointing the fallback elsewhere produced a vhost that
-   * connected to the new host and then asked it for base44.app — wrong Host
-   * header, wrong SNI, and a TLS or routing failure at the far end.
-   */
-  private String fallbackHost() {
-    try {
-      String host = java.net.URI.create(apiFallbackTarget).getHost();
-      return host == null || host.isBlank() ? "base44.app" : host;
-    } catch (Exception e) {
-      return "base44.app";
-    }
-  }
-  /**
-   * The nginx directives a challenge subdomain needs.
-   *
-   * <p>Mirrors the apex: this app serves what it has ported, and everything
-   * else still reaches Base44. Sending all of {@code /api/} here would break
-   * the SDK's platform calls — {@code /api/apps/public/...} and
-   * {@code /api/apps/auth/...} have no route in this application and would
-   * 404.
+   * The nginx directives a challenge subdomain needs: all of {@code /api/}
+   * goes to this application, which serves every function and entity since
+   * Base44 was removed (migration/REMOVE-BASE44.md).
    *
    * <p>Exactly one {@code location /api/} block, deliberately. Two in the same
    * server context is an nginx configuration error, and the reconfigure that
    * follows a provision fails outright rather than degrading.
-   *
-   * <p>The app id is a wildcard rather than pinned, so a subdomain provisioned
-   * before the app id changes does not silently stop working.
    */
   String proxyDirectives() {
     return """
-        location ~ ^/api/apps/[^/]+/(functions|entities)/ {
+        location /api/ {
             proxy_pass %s;
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
@@ -165,20 +136,9 @@ public class PleskShellOps {
             proxy_http_version 1.1;
             proxy_redirect off;
             proxy_read_timeout 90s;
+            client_max_body_size 500m;
         }
-
-        location /api/ {
-            proxy_pass %s;
-            proxy_set_header Host %s;
-            proxy_ssl_server_name on;
-            proxy_ssl_name %s;
-            proxy_ssl_protocols TLSv1.2 TLSv1.3;
-            proxy_http_version 1.1;
-            proxy_redirect off;
-            proxy_read_timeout 60s;
-        }
-        """.formatted(apiProxyTarget, apiFallbackTarget,
-        fallbackHost(), fallbackHost());
+        """.formatted(apiProxyTarget);
   }
   /**
    * Writes the {@code /api/} reverse-proxy include for a subdomain.

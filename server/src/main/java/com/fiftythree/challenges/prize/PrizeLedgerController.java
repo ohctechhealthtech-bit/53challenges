@@ -189,52 +189,85 @@ public class PrizeLedgerController {
           "Payouts cannot be created until the audit is signed off (winners verified)."));
     }
 
-    List<CombinedResultEntity> ranked = results.findByChallengeRanked(competitionId);
-    if (ranked.isEmpty()) {
-      return ResponseEntity.status(404)
-          .body(Map.of("error", "No locked results to build payouts from."));
+    // Payouts come only from PUBLISHED winner records (Admin > Results), never
+    // from a ranked list: a place with an unresolved tie has no winner, and
+    // joint winners share their place's prize equally.
+    if (resultsService == null) {
+      return ResponseEntity.status(503).body(Map.of("error", "Results are unavailable."));
+    }
+    var state = resultsService.state(competitionId);
+    if (!"published".equals(state.getStatus())) {
+      return ResponseEntity.status(409).body(Map.of("error",
+          "Prizes are paid only from published results (now: " + resultsService.label(state.getStatus()) + ")."));
+    }
+    String awardKey = str(request.get("award_key")).isEmpty() ? "official" : str(request.get("award_key"));
+    var winnerRows = resultsService.winnersFor(competitionId, state.getResultVersion()).stream()
+        .filter(w -> awardKey.equals(w.getAwardKey())).toList();
+    if (winnerRows.isEmpty()) {
+      return ResponseEntity.status(404).body(Map.of("error", "No winners are recorded for this award."));
     }
 
-    // Replacing rather than appending: regenerating must not leave two
-    // generations of payout rows for one ledger.
+    // Never twice: once any payout of this ledger has moved past "pending"
+    // (identity checked, approved, paid), the payouts are not regenerated.
+    var existing = payouts.findAll().stream().filter(x -> ledger.getId().equals(x.getLedgerId())).toList();
+    if (existing.stream().anyMatch(x -> !"pending".equals(nz(x.getStatus())))) {
+      return ResponseEntity.status(409).body(Map.of("error",
+          "Payouts for this ledger are already being processed and cannot be regenerated."));
+    }
     payouts.deleteByLedgerId(ledger.getId());
 
+    Map<String, EntryEntityView> entrants = new java.util.HashMap<>();
+    for (var e : entryRepo.findByChallengeIdOrderByCreatedDateDesc(competitionId)) {
+      entrants.put(e.getId(), new EntryEntityView(nz(e.getCreatorName()), Boolean.TRUE.equals(e.getIsMinor())));
+    }
     Instant now = Instant.now();
     List<PrizePayoutEntity> rows = new ArrayList<>();
     for (JsonNode placing : placingsOf(ledger)) {
       int position = placing.path("placing").asInt(0);
-      if (position < 1 || position > ranked.size()) {
+      var atPlace = winnerRows.stream().filter(w -> w.getPlace() == position).toList();
+      if (position < 1 || atPlace.isEmpty()) {
         continue;
       }
-      CombinedResultEntity result = ranked.get(position - 1);
-
-      PrizePayoutEntity payout = new PrizePayoutEntity();
-      payout.setId(newId());
-      payout.setLedgerId(ledger.getId());
-      payout.setCompetitionId(competitionId);
-      payout.setEntryId(result.getEntryId());
-      payout.setPlacing((double) position);
-      payout.setLabel(firstNonBlank(placing.path("label").asText(""), ordinal(position) + " Place"));
-      payout.setAmount(placing.path("amount").asDouble(0));
-      payout.setWinnerName(firstNonBlank(
-          result.getCreatorName(), placing.path("winner_name").asText("")));
-      // A minor is never paid directly — the payout is addressed to their
-      // guardian, and the name is left for the payout process to fill in once
-      // the guardian's identity has been verified.
-      boolean minor = false;
-      payout.setIsMinor(minor);
-      payout.setPayeeType(minor ? "guardian" : "entrant");
-      payout.setPayeeName(minor ? "" : nz(result.getCreatorName()));
-      payout.setGuardianName("");
-      payout.setStatus("pending");
-      payout.setCreatedDate(now);
-      payout.setUpdatedDate(now);
-      payout.setIsSample(false);
-      rows.add(payout);
+      double share = placing.path("amount").asDouble(0) / atPlace.size();
+      for (var w : atPlace) {
+        EntryEntityView who = entrants.getOrDefault(w.getEntryId(), new EntryEntityView("", false));
+        PrizePayoutEntity payout = new PrizePayoutEntity();
+        payout.setId(newId());
+        payout.setLedgerId(ledger.getId());
+        payout.setCompetitionId(competitionId);
+        payout.setEntryId(w.getEntryId());
+        payout.setPlacing((double) position);
+        String label = firstNonBlank(placing.path("label").asText(""), ordinal(position) + " Place");
+        payout.setLabel(atPlace.size() > 1 ? label + " (joint)" : label);
+        payout.setAmount(Math.round(share * 100) / 100.0);
+        payout.setWinnerName(who.name());
+        // A minor is never paid directly: the payout is addressed to their
+        // guardian, whose name is filled in once their identity is verified.
+        payout.setIsMinor(who.minor());
+        payout.setPayeeType(who.minor() ? "guardian" : "entrant");
+        payout.setPayeeName(who.minor() ? "" : who.name());
+        payout.setGuardianName("");
+        payout.setStatus("pending");
+        payout.setCreatedDate(now);
+        payout.setUpdatedDate(now);
+        payout.setIsSample(false);
+        rows.add(payout);
+      }
     }
-
     return ResponseEntity.ok(Map.of(
         "success", true, "payouts", rows.isEmpty() ? List.of() : payouts.saveAll(rows)));
+  }
+
+  private record EntryEntityView(String name, boolean minor) {}
+
+  private com.fiftythree.challenges.results.ResultsService resultsService;
+  private com.fiftythree.challenges.engine.EntryQueryRepository entryRepo;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setResults(com.fiftythree.challenges.results.ResultsService resultsService,
+      com.fiftythree.challenges.engine.EntryQueryRepository entryRepo) {
+    this.resultsService = resultsService;
+    this.entryRepo = entryRepo;
   }
 
   /** Placings ordered by position, stored as the JSON the column holds. */

@@ -174,6 +174,15 @@ public class StripeClient {
   }
 
   /**
+   * Refunds a payment in full. The idempotency key makes a repeated request
+   * (double click, retry) return the same refund instead of a second one.
+   */
+  public JsonNode refund(String paymentIntentId, String idempotencyKey) {
+    return post("https://api.stripe.com/v1/refunds", Map.of("payment_intent", paymentIntentId),
+        "Could not refund the payment", idempotencyKey);
+  }
+
+  /**
    * Creates a hosted Checkout page — a payment link that can be emailed.
    *
    * @param expiresAtEpochSeconds Stripe allows 30 minutes to 24 hours from now.

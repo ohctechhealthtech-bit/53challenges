@@ -44,7 +44,9 @@ export default function ReelMedia({ entry, active, muted }) {
     return (
       <video
         ref={media}
-        src={url}
+        // "#t=0.1" makes browsers show the first frame instead of black while
+        // this reel is not the one playing (the fragment is not sent).
+        src={url.includes('#') ? url : `${url}#t=0.1`}
         loop
         playsInline
         muted={muted}

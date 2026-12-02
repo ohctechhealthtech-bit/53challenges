@@ -18,3 +18,29 @@
 
   RewriteRule ^ index.html [L]
 </IfModule>
+
+# Caching. index.html had no Cache-Control, so browsers reused an old copy
+# (heuristic caching from Last-Modified) that still pointed at the previous
+# build's JavaScript: after a deploy, signing in showed the old app until a
+# hard refresh. The page itself must always be revalidated; the hashed files
+# under /assets/ never change, so they can be kept for a year.
+<IfModule mod_headers.c>
+  # Security headers on every page.
+  # - No framing by other sites (clickjacking). frame-ancestors cannot be set
+  #   from the page's meta CSP, so it is sent here.
+  # - No MIME sniffing; the referrer never carries a path or query to another
+  #   site (a reset link's token stays here); powerful features off.
+  Header always set Content-Security-Policy "frame-ancestors 'self'"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=(), payment=(self \"https://js.stripe.com\")"
+
+  <FilesMatch "^index\.html$">
+    Header set Cache-Control "no-cache, must-revalidate"
+    Header unset Expires
+  </FilesMatch>
+  <If "%{REQUEST_URI} =~ m#^/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+</IfModule>

@@ -37,6 +37,21 @@ public class CallerResolver {
 
   private SessionRevocations revocations;
 
+  /**
+   * Whether the old signed session token in a request body still counts.
+   * Off by default: the session lives in the HttpOnly cookie, and a token in
+   * a body (readable by page scripts, kept in localStorage) is what that
+   * change retires. Old browsers move over through authAdopt. Turn on
+   * (APP_SESSION_ACCEPT_BODY_TOKEN=true) only as an emergency rollback.
+   */
+  @org.springframework.beans.factory.annotation.Value("${app.session.accept-body-token:false}")
+  private boolean acceptBodyToken;
+
+  /** For tests and the rollback switch. */
+  public void setAcceptBodyToken(boolean accept) {
+    this.acceptBodyToken = accept;
+  }
+
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setRevocations(SessionRevocations revocations) {
     this.revocations = revocations;
@@ -56,7 +71,7 @@ public class CallerResolver {
       if (auth.getDetails() instanceof io.jsonwebtoken.Claims claims && claims.getIssuedAt() != null) {
         issuedAt = claims.getIssuedAt().toInstant();
       }
-    } else {
+    } else if (acceptBodyToken) {
       CustomSessionVerifier.Session session = customSession.verify(sessionToken);
       found = session == null ? null : session.email();
       issuedAt = session == null ? null : session.issuedAt();

@@ -12,7 +12,6 @@ import com.fiftythree.challenges.auth.LocalAccountService;
 import com.fiftythree.challenges.entity.SponsorProfileRepository;
 import com.fiftythree.challenges.mail.MailService;
 import com.fiftythree.challenges.moderation.ModerationRouting;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.user.UserEntity;
 import java.util.List;
 import java.util.Optional;
@@ -35,7 +34,7 @@ class SponsorPipelineTest {
     admin.setRole("admin");
     when(routing.adminUsers()).thenReturn(List.of(admin));
     when(mail.send(anyString(), anyString(), anyString())).thenReturn(true);
-    pipeline = new SponsorPipeline(accounts, mail, routing, mock(ChallengeApiClient.class),
+    pipeline = new SponsorPipeline(accounts, mail, routing, mock(SponsorStore.class),
         mock(SponsorProfileRepository.class), "https://53challenges.com");
   }
 

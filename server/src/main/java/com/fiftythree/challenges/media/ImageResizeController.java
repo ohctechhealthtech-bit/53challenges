@@ -66,7 +66,7 @@ public class ImageResizeController {
       .build();
 
   public ImageResizeController(
-      @Value("${images.allowed-hosts:base44.app,media.base44.com,base44.com,images.unsplash.com}") String hosts,
+      @Value("${images.allowed-hosts:53challenges.com,base44.app,media.base44.com,base44.com,images.unsplash.com}") String hosts,
       @Value("${images.cache-bytes:67108864}") long cacheBytes) {
     this.allowedHosts = Arrays.stream(hosts.split(",")).map(String::trim).filter(s -> !s.isEmpty())
         .map(s -> s.toLowerCase(Locale.ROOT)).toList();

@@ -8,13 +8,14 @@ import { HeroFlare, SouthernCross } from '@/components/animations/ambient';
 import { Magnetic } from '@/components/animations/interactive';
 import { challengeApi } from '@/lib/challengeApi';
 import { useCategories } from '@/hooks/useCategories';
-import SmartImg from '@/components/SmartImg';
+import CoverMedia, { coverVideoOf } from '@/components/challenges/CoverMedia';
 import {
   normalizeCategory,
   isPublicChallenge,
   categoryMeta,
   challengePhase,
   daysLeft,
+  isVotingOpen,
 } from '@/lib/challenges-data';
 
 function useCountdown(deadline) {
@@ -165,9 +166,7 @@ export default function ActiveChallengeBanner() {
       }}
     >
       <div className="absolute inset-0" style={{ backgroundColor: cat.color }}>
-        {challenge.cover_image && (
-          <SmartImg width={1280} loading="eager" src={challenge.cover_image} alt="" className="h-full w-full object-cover opacity-70" />
-        )}
+        <CoverMedia image={challenge.cover_image} video={coverVideoOf(challenge)} eager loading="eager" className="h-full w-full object-cover opacity-70" />
       </div>
       <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/30 to-background" />
       <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-transparent" />
@@ -247,7 +246,7 @@ export default function ActiveChallengeBanner() {
               </ChallengeLink>
             )}
             <ChallengeLink challengeId={challenge.id} path="/vote" className="arrow-nudge inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20">
-              {phase === 'vote' ? 'Vote now' : 'View entries'} <ArrowRight className="h-4 w-4" />
+              {isVotingOpen(challenge) ? 'Vote now' : 'View entries'} <ArrowRight className="h-4 w-4" />
             </ChallengeLink>
           </motion.div>
         )}
