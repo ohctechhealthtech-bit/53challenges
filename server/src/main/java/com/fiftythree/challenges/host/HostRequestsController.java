@@ -1,7 +1,6 @@
 package com.fiftythree.challenges.host;
 
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +44,9 @@ public class HostRequestsController {
    */
   private static final Set<String> EDITABLE_FIELDS = Set.of(
       "company_name", "company_website", "industry", "abn",
-      "contact_name", "contact_email", "contact_phone",
+      // contact_email is not editable: it is what makes the request this
+      // host's, so changing it would hand the request to someone else.
+      "contact_name", "contact_phone",
       "challenge_title", "challenge_type", "challenge_goal", "challenge_description",
       "audience_description", "audience_size", "geographic_scope",
       "launch_timing", "start_date", "end_date",
@@ -58,13 +59,13 @@ public class HostRequestsController {
   private static final Pattern EMAIL = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
   private final HostRequestService requests;
-  private final ChallengeApiClient upstream;
+  private final HostRequestStore store;
   private final CallerResolver caller;
 
   public HostRequestsController(
-      HostRequestService requests, ChallengeApiClient upstream, CallerResolver caller) {
+      HostRequestService requests, HostRequestStore store, CallerResolver caller) {
     this.requests = requests;
-    this.upstream = upstream;
+    this.store = store;
     this.caller = caller;
   }
 
@@ -160,7 +161,7 @@ public class HostRequestsController {
     return ResponseEntity.ok(Map.of("ok", true, "request", next, "pushed", pushed));
   }
 
-  /** Re-pushes the edited details to the parent, the source of truth. */
+  /** Saves the edited details on the request (Admin > Host requests shows it as unread). */
   private boolean pushToParent(Map<String, Object> form, String updateOfRequestId) {
     try {
       Map<String, Object> payload = new LinkedHashMap<>();
@@ -186,7 +187,16 @@ public class HostRequestsController {
       put(payload, "heard_about", form.get("how_heard"));
       put(payload, "update_of_request_id", updateOfRequestId);
 
-      upstream.postTo(upstream.sibling("hostChallengeRequest"), payload);
+      payload.remove("update_of_request_id");
+      payload.remove("contact_email");
+      var existing = store.get(updateOfRequestId);
+      if (existing.isEmpty()) {
+        return false;
+      }
+      var r = existing.get();
+      payload.forEach((k, v) -> r.put(k, String.valueOf(v)));
+      r.put("is_read", false);
+      store.save(r, str(form.get("contact_email")));
       return true;
     } catch (Exception e) {
       // The edit is reported as saved-but-not-pushed rather than failed: the

@@ -163,7 +163,19 @@ public class HostTaxInvoiceService {
     String body = render(invoice, b, number, hostEmail, hostName, organisation);
     String title = abn.isEmpty() ? "Invoice" : "Tax invoice";
 
-    boolean sent = mail.send(hostEmail, title + " " + number + " — " + businessName, body);
+    // A formatted email with the invoice as a PDF attachment; the plain text
+    // above is the fallback for mail apps that do not show HTML.
+    InvoiceDocument.Model model = model(invoice, b, number, title, hostEmail, hostName, organisation);
+    String html = InvoiceDocument.html(model);
+    com.fiftythree.challenges.mail.MailService.Attachment pdf = null;
+    try {
+      pdf = new com.fiftythree.challenges.mail.MailService.Attachment(
+          number + ".pdf", "application/pdf", InvoiceDocument.pdf(model));
+    } catch (Exception e) {
+      log.error("Invoice {} PDF could not be built; sending without it", number, e);
+    }
+
+    boolean sent = mail.sendRich(hostEmail, title + " " + number + " — " + businessName, body, html, pdf);
     if (!sent) {
       log.warn("Invoice {} could not be emailed to {}", number, hostEmail);
     }
@@ -171,8 +183,8 @@ public class HostTaxInvoiceService {
       log.warn("Invoice {} sent without an ABN; set BILLING_ABN to issue tax invoices", number);
     }
     if (!adminEmail.isEmpty()) {
-      mail.send(adminEmail, "[Payment received] " + number + " " + money((Long) b.get("total_cents"))
-          + " from " + (hostEmail == null ? "" : hostEmail), body);
+      mail.sendRich(adminEmail, "[Payment received] " + number + " " + money((Long) b.get("total_cents"))
+          + " from " + (hostEmail == null ? "" : hostEmail), body, html, pdf);
     }
     return sent;
   }
@@ -243,6 +255,29 @@ public class HostTaxInvoiceService {
     s.append("For: ").append(invoice.getLabel() == null ? "" : invoice.getLabel()).append(nl);
     s.append(nl).append("Thank you — keep this email for your records.").append(nl);
     return s.toString();
+  }
+
+  @SuppressWarnings("unchecked")
+  private InvoiceDocument.Model model(HostInvoiceEntity invoice, Map<String, Object> b, String number, String title,
+      String hostEmail, String hostName, String organisation) {
+    List<InvoiceDocument.Line> lines = new java.util.ArrayList<>();
+    for (Map<String, Object> l : (List<Map<String, Object>>) b.get("lines")) {
+      lines.add(new InvoiceDocument.Line(String.valueOf(l.get("name")),
+          money(((Number) l.get("amount_cents")).longValue())));
+    }
+    long total = ((Number) b.get("total_cents")).longValue();
+    long gst = ((Number) b.get("gst_cents")).longValue();
+    return new InvoiceDocument.Model(
+        title, number,
+        DATE.format(invoice.getPaidAt() != null ? invoice.getPaidAt() : java.time.Instant.now()),
+        businessName, abn, address,
+        organisation, hostName, hostEmail,
+        lines,
+        gst > 0 ? money(total - gst) : null,
+        gst > 0 ? money(gst) : null,
+        money(total),
+        "Amount paid: " + money(total) + " by card, via Stripe.",
+        invoice.getLabel());
   }
 
   /** A$1,199.00 */

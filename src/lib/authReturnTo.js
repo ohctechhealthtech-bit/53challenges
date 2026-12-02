@@ -8,8 +8,8 @@
 // /\evil.com parses same-origin but normalizes to a protocol-relative
 // //evil.com when assigned to location.href — an open redirect. So require the
 // resolved path to be exactly one leading slash (no "//" prefix, no backslash).
-export function safeReturnTo() {
-  const raw = new URLSearchParams(window.location.search).get("returnTo");
+export function safeReturnTo(value) {
+  const raw = value ?? new URLSearchParams(window.location.search).get("returnTo");
   if (!raw) return "/";
   try {
     const url = new URL(raw, window.location.origin);
@@ -30,4 +30,29 @@ export function safeReturnTo() {
   } catch {
     return "/";
   }
+}
+
+// The destination survives detours inside one visit (sign in -> verify email
+// -> sign in, or create account -> verify), so the visitor still lands on the
+// challenge and action they started from. Stored for this tab only and
+// validated again by safeReturnTo when read.
+const KEY = "c53-return-to";
+
+export function rememberReturnTo() {
+  const path = safeReturnTo();
+  if (path === "/") return;
+  try { sessionStorage.setItem(KEY, path); } catch { /* storage off */ }
+}
+
+export function resumeReturnTo() {
+  const fromQuery = safeReturnTo();
+  let stored = "/";
+  try { stored = safeReturnTo(sessionStorage.getItem(KEY) || ""); sessionStorage.removeItem(KEY); } catch { /* storage off */ }
+  return fromQuery !== "/" ? fromQuery : stored;
+}
+
+/** "/login?returnTo=<this page>" for sign-in links. */
+export function loginHref(path = (typeof window === "undefined" ? "/" : window.location.pathname + window.location.search)) {
+  const p = safeReturnTo(path);
+  return p === "/" || p.startsWith("/login") ? "/login" : `/login?returnTo=${encodeURIComponent(p)}`;
 }

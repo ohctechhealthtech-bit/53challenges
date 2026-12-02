@@ -90,8 +90,14 @@ public class LifecycleGateController {
     try {
       return switch (action == null ? "" : action) {
         case "list_gates" -> ResponseEntity.ok(Map.of("gates", definitions()));
-        case "gate_status" -> gateStatus(request, actorId, email);
-        case "check_gate" -> checkGate(request, actorId, email);
+        // Admin only: they write audit events and disclose findings, and the
+        // only screen that uses them is the compliance admin page.
+        case "gate_status" -> isAdmin
+            ? gateStatus(request, actorId, email)
+            : ResponseEntity.status(403).body(Map.of("error", "Admin only"));
+        case "check_gate" -> isAdmin
+            ? checkGate(request, actorId, email)
+            : ResponseEntity.status(403).body(Map.of("error", "Admin only"));
         case "pass_gate" -> isAdmin
             ? passGate(request, actorId, email)
             : ResponseEntity.status(403).body(Map.of("error", "Admin only"));

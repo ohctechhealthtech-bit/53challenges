@@ -1,27 +1,34 @@
 import { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
 
-// Default logo — used when no custom logo has been set by an admin.
-export const DEFAULT_LOGO_URL =
-  'https://base44.app/api/apps/6a683318ec3c2cc96e77b420/files/mp/public/6a683318ec3c2cc96e77b420/ca9969246_INTRANSPARENT.png';
-// Seeded from sessionStorage, so on a repeat visit the admin-set logo URL is
-// known at first paint instead of arriving after a fetch. Without this the
-// default logo showed for a moment and then swapped to the custom one; with
-// it, the first logo drawn is the right one. The key carries the request
-// cache's prefix so clearRequestCache() wipes it on sign-out with the rest.
-const KEY = 'rc:site-settings';
+// Default logo — used when no custom logo has been set by an admin. Served
+// from this site (public/brand), a 640px copy of the original 9000px file.
+export const DEFAULT_LOGO_URL = '/brand/53-challenges-logo.png';
+
+// The last settings seen, kept in localStorage so every tab and every visit
+// knows the admin-set logo at first paint. It used to be sessionStorage, which
+// is per tab: each new tab drew the default logo first and swapped to the
+// custom one a moment later — "sometimes a different logo, until a reload".
+// Settings are public (the same for every visitor), so keeping them across
+// sessions exposes nothing.
+const KEY = 'site-settings:v1';
 function readSeed() {
   try {
-    const raw = window.sessionStorage.getItem(KEY);
+    const raw = window.localStorage.getItem(KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed.value === 'object' && parsed.value ? parsed.value : {};
-  } catch { return {}; }
+    return parsed && typeof parsed.value === 'object' && parsed.value ? parsed.value : null;
+  } catch { return null; }
 }
 function writeSeed(obj) {
-  try { window.sessionStorage.setItem(KEY, JSON.stringify({ value: obj, at: Date.now() })); } catch { /* quota */ }
+  try { window.localStorage.setItem(KEY, JSON.stringify({ value: obj, at: Date.now() })); } catch { /* quota */ }
 }
 
-let cachedSettings = readSeed();
+const seed = typeof window !== 'undefined' ? readSeed() : null;
+let cachedSettings = seed || {};
+// Whether the settings are known yet: from the seed, or once the first fetch
+// has answered (or failed). The logo waits for this instead of drawing the
+// default and then swapping.
+let known = !!seed;
 
 let listeners = new Set();
 let initialized = false;
@@ -34,8 +41,10 @@ async function fetchSettings() {
     cachedSettings = obj;
     writeSeed(obj);
   } catch {
-    cachedSettings = {};
+    // Keep the last settings seen: a failed request is no reason to swap the
+    // site's logo and theme back to the defaults.
   }
+  known = true;
   listeners.forEach((fn) => fn(cachedSettings));
 }
 
@@ -47,17 +56,19 @@ async function fetchSettings() {
  */
 export function useSiteSettings() {
   const [settings, setSettings] = useState(cachedSettings);
+  const [isKnown, setKnown] = useState(known);
 
   useEffect(() => {
-    listeners.add(setSettings);
+    const listener = (next) => { setSettings(next); setKnown(true); };
+    listeners.add(listener);
     if (!initialized) {
       initialized = true;
       fetchSettings();
     }
-    return () => { listeners.delete(setSettings); };
+    return () => { listeners.delete(listener); };
   }, []);
 
-  return { settings };
+  return { settings, known: isKnown };
 }
 
 /** Re-fetch settings from the database and broadcast to all listeners. */

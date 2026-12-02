@@ -1,40 +1,35 @@
 package com.fiftythree.challenges.host;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fiftythree.challenges.support.DocStore;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /**
- * A host's organisation, read from the Host Organisations API.
- *
- * <p>Nothing about an organisation is stored in this app's database, and that
- * is deliberate: the parent owns organisations, memberships and ownership, so
- * a change made there is visible here immediately rather than needing a sync
- * that could disagree.
- *
- * <p>An unreachable parent returns "no organisation" rather than throwing. The
- * host dashboard then shows its "no workspace yet" state, which is wrong but
- * harmless, where an exception would show a broken page.
+ * Host organisations and their members, kept here (Phase 6 of removing
+ * Base44; the parent's hostOrganisationApi used to hold them). An
+ * organisation is created for a host the first time they submit an
+ * application, with them as its owner, as the parent did.
  */
 @Service
 public class HostOrganisationService {
 
-  private static final Logger log = LoggerFactory.getLogger(HostOrganisationService.class);
+  static final String ORGS = "host_org";
+  static final String MEMBERS = "host_org_member";
 
-  private final ChallengeApiClient upstream;
+  private final DocStore docs;
 
-  public HostOrganisationService(ChallengeApiClient upstream) {
-    this.upstream = upstream;
+  public HostOrganisationService(DocStore docs) {
+    this.docs = docs;
   }
 
-  /** What the parent knows about one host's organisation. */
+  /** One host's organisation, as the host workspace reads it. */
   public record Organisation(
       boolean found, JsonNode organisation, JsonNode membership, boolean isOwner) {
 
@@ -52,75 +47,73 @@ public class HostOrganisationService {
     }
   }
 
-  private static final Organisation NONE =
-      new Organisation(false, null, null, false);
+  private static final Organisation NONE = new Organisation(false, null, null, false);
 
-  /** Looks an organisation up by member email. */
+  /** The organisation a member email belongs to. */
   public Organisation byEmail(String email) {
-    if (email == null || email.isBlank()) {
+    String e = norm(email);
+    if (e.isEmpty()) {
       return NONE;
     }
-    return lookup(Map.of("action", "organisation",
-        "email", email.toLowerCase(Locale.ROOT)));
-  }
-
-  /** Looks an organisation up by its own id. */
-  public Organisation byId(String organisationId) {
-    if (organisationId == null || organisationId.isBlank()) {
-      return NONE;
-    }
-    return lookup(Map.of("action", "organisation", "id", organisationId));
-  }
-
-  private Organisation lookup(Map<String, Object> payload) {
-    try {
-      JsonNode body = upstream.postTo(
-          upstream.sibling("hostOrganisationApi"), payload).body();
-      boolean found = body.path("found").asBoolean(false)
-          && body.has("organisation")
-          && !body.path("organisation").isNull();
-      if (!found) {
-        return NONE;
+    for (ObjectNode m : docs.list(MEMBERS)) {
+      if (e.equals(norm(m.path("email").asText()))) {
+        Optional<ObjectNode> org = docs.get(ORGS, m.path("organisation_id").asText());
+        if (org.isPresent()) {
+          return new Organisation(true, org.get(), m, "owner".equals(m.path("role").asText()));
+        }
       }
-      return new Organisation(true, body.path("organisation"),
-          body.has("membership") ? body.path("membership") : null,
-          body.path("is_owner").asBoolean(false));
-    } catch (Exception e) {
-      log.warn("Could not read the host organisation: {}", e.toString());
-      return NONE;
     }
+    return NONE;
+  }
+
+  public Organisation byId(String organisationId) {
+    return docs.get(ORGS, organisationId)
+        .map(o -> new Organisation(true, (JsonNode) o, null, false))
+        .orElse(NONE);
   }
 
   /** Everyone attached to an organisation. */
   public List<JsonNode> members(String organisationId) {
+    List<JsonNode> out = new ArrayList<>();
     if (organisationId == null || organisationId.isBlank()) {
-      return List.of();
-    }
-    try {
-      JsonNode body = upstream.postTo(upstream.sibling("hostOrganisationApi"),
-          Map.of("action", "members", "organisation_id", organisationId)).body();
-      JsonNode rows = body.path("members");
-      if (!rows.isArray()) {
-        return List.of();
-      }
-      List<JsonNode> out = new ArrayList<>();
-      rows.forEach(out::add);
       return out;
-    } catch (Exception e) {
-      log.warn("Could not list organisation members: {}", e.toString());
-      return List.of();
     }
+    for (ObjectNode m : docs.list(MEMBERS)) {
+      if (organisationId.equals(m.path("organisation_id").asText())) {
+        out.add(m);
+      }
+    }
+    return out;
   }
 
-  /** Creates or updates an organisation on the parent. */
-  public JsonNode save(String action, Map<String, Object> payload) {
-    Map<String, Object> body = new LinkedHashMap<>(payload);
-    body.put("action", action);
-    try {
-      return upstream.postTo(upstream.sibling("hostOrganisationApi"), body).body();
-    } catch (Exception e) {
-      log.warn("Could not save the host organisation: {}", e.toString());
-      return null;
+  /** The host's organisation, created with them as owner when they have none. */
+  public Organisation ensureForOwner(String email, String name, String contactName, String phone) {
+    Organisation existing = byEmail(email);
+    if (existing.found()) {
+      return existing;
     }
+    String e = norm(email);
+    if (e.isEmpty()) {
+      return NONE;
+    }
+    ObjectNode org = docs.node();
+    org.put("name", name == null || name.isBlank() ? "Individual host" : name.trim());
+    org.put("contact_name", contactName == null ? "" : contactName.trim());
+    org.put("contact_email", e);
+    org.put("phone", phone == null ? "" : phone.trim());
+    org.put("owner_email", e);
+    org = docs.save(ORGS, org, e);
+    ObjectNode member = docs.node();
+    member.put("organisation_id", org.path("id").asText());
+    member.put("email", e);
+    member.put("name", contactName == null ? "" : contactName.trim());
+    member.put("role", "owner");
+    member.put("status", "active");
+    member = docs.save(MEMBERS, member, e);
+    return new Organisation(true, org, member, true);
+  }
+
+  private static String norm(String v) {
+    return v == null ? "" : v.trim().toLowerCase(Locale.ROOT);
   }
 }

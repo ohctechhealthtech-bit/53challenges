@@ -3,6 +3,7 @@ import { UserPlus } from 'lucide-react';
 import { adminChallengeApi } from '@/lib/adminChallengeApi';
 import { ASSIGNMENT_LABELS, canWithdraw, formatDate, disciplineList } from './judgeMeta';
 import WithdrawJudgeDialog from './WithdrawJudgeDialog';
+import AutoMatchJudges from './AutoMatchJudges';
 
 export default function JudgeAssignmentsPanel({ challenges = [], judges = [], actingEmail }) {
   const [challengeId, setChallengeId] = useState(challenges[0]?.id || '');
@@ -101,6 +102,17 @@ export default function JudgeAssignmentsPanel({ challenges = [], judges = [], ac
       </div>
 
       {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+
+      {challengeId && data && (
+        <AutoMatchJudges
+          key={challengeId}
+          challenge={{ ...(challenges.find((c) => c.id === challengeId) || {}), ...(data.challenge || {}), id: challengeId }}
+          assignments={data.assignments || []}
+          judgesRequired={data.challenge?.judges_required ?? 0}
+          actingEmail={actingEmail}
+          onInvited={load}
+        />
+      )}
 
       {loading ? (
         <p className="mt-4 text-sm text-muted-foreground">Loading the panel…</p>

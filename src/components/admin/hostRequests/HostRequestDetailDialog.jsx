@@ -153,14 +153,21 @@ export default function HostRequestDetailDialog({ open, onOpenChange, requestId,
               </Button>
             </div>
 
-            {/* Contact details */}
-            <div className="grid md:grid-cols-2 gap-4 border border-border rounded-lg p-4 bg-muted/40">
-              <Field label="Company / Organisation" value={request.company_name} />
-              <Field label="Website" value={request.website} />
-              <Field label="Industry" value={humanize(request.industry)} />
-              <Field label="Contact name" value={request.contact_name} />
-              <Field label="Contact email" value={request.contact_email} />
-              <Field label="Phone" value={request.phone} />
+            {/* Applicant / contact details */}
+            <div className="border border-border rounded-lg p-4 bg-muted/40 space-y-3">
+              <p className="text-sm font-semibold text-foreground">Applicant</p>
+              {[request.company_name, request.website, request.industry, request.contact_name, request.contact_email, request.phone].some(Boolean) ? (
+                <div className="grid md:grid-cols-2 gap-4">
+                  <Field label="Contact name" value={request.contact_name} />
+                  <Field label="Contact email" value={request.contact_email} />
+                  <Field label="Mobile / phone" value={request.phone} />
+                  <Field label="Company / Organisation" value={request.company_name} />
+                  <Field label="Website" value={request.website} />
+                  <Field label="Industry" value={humanize(request.industry)} />
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No contact details were saved with this request.</p>
+              )}
             </div>
 
             {/* Challenge details */}

@@ -32,7 +32,7 @@ public class AuthController {
 
   private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
-  private final UpstreamAuthClient upstream;
+  private final LocalAccountService accounts;
   private final JwtService jwt;
   private final DataSource dataSource;
   private final String buildStamp;
@@ -41,7 +41,7 @@ public class AuthController {
   private final LlmClient llm;
 
   public AuthController(
-      UpstreamAuthClient upstream,
+      LocalAccountService accounts,
       JwtService jwt,
       DataSource dataSource,
       ObjectProvider<BuildProperties> build,
@@ -51,7 +51,7 @@ public class AuthController {
     this.stripe = stripe;
     this.mail = mail;
     this.llm = llm;
-    this.upstream = upstream;
+    this.accounts = accounts;
     this.jwt = jwt;
     this.dataSource = dataSource;
     // Absent when the app runs from an IDE rather than a packaged jar, which
@@ -144,7 +144,7 @@ public class AuthController {
           "error", "Too many sign-in attempts. Please wait a few minutes and try again."));
     }
 
-    var user = upstream.login(email, request.password());
+    var user = accounts.login(email, request.password()).orElse(null);
     if (user == null) {
       // One message for both "no such account" and "wrong password", so the
       // endpoint cannot be used to enumerate registered addresses.
@@ -154,19 +154,38 @@ public class AuthController {
     // then got it right is not left part-way to locked out.
     loginAttempts.clear(email);
 
-    String token = jwt.issue(user.email(), user.name(), user.uid());
+    if (callerResolver != null && callerResolver.isSuspended(user.email())) {
+      return ResponseEntity.status(403).body(Map.of("error", "This account is suspended."));
+    }
+    // The session goes in the HttpOnly cookie only.
+    sessionCookies.issue(user.email(), user.name(), user.uid());
     return ResponseEntity.ok(Map.of(
         "success", true,
-        "session_token", token,
         "user", Map.of("email", user.email(), "full_name", user.name(), "id", user.uid())));
   }
 
   /** The signed-in caller, for the client to confirm a token is still good. */
   @GetMapping("/auth/me")
-  public Map<String, Object> me(Authentication authentication) {
-    return Map.of(
-        "email", authentication.getName(),
-        "authorities", authentication.getAuthorities());
+  public ResponseEntity<?> me(Authentication authentication) {
+    // Through CallerResolver, so a logged-out, revoked or suspended session
+    // gets no answer either.
+    String email = callerResolver == null ? null : callerResolver.email(null);
+    if (email == null) {
+      return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
+    }
+    return ResponseEntity.ok(Map.of(
+        "email", email,
+        "authorities", authentication.getAuthorities()));
+  }
+
+  private com.fiftythree.challenges.security.SessionCookies sessionCookies;
+  private com.fiftythree.challenges.security.CallerResolver callerResolver;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setSessionCookies(com.fiftythree.challenges.security.SessionCookies c,
+      com.fiftythree.challenges.security.CallerResolver r) {
+    this.sessionCookies = c;
+    this.callerResolver = r;
   }
 
   public record LoginRequest(

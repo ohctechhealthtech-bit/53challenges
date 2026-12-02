@@ -13,7 +13,7 @@ public interface GuardianQueryRepository extends JpaRepository<GuardianEntity, S
     return findByEmail(email, Limit.of(1));
   }
 
-  @Query("select g from GuardianEntity g where lower(g.email) = :email "
+  @Query("select g from GuardianEntity g where g.email = :email "
       + "order by g.createdDate desc, g.id asc")
   List<GuardianEntity> findByEmail(@Param("email") String email, Limit limit);
 }

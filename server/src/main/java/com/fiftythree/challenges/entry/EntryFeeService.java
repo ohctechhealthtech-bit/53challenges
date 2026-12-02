@@ -1,11 +1,6 @@
 package com.fiftythree.challenges.entry;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fiftythree.challenges.entity.ChallengeEntity;
-import com.fiftythree.challenges.entity.ChallengeRepository;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import java.util.List;
-import java.util.Map;
 import org.springframework.stereotype.Service;
 
 /**
@@ -20,17 +15,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class EntryFeeService {
 
-  private final ChallengeRepository challenges;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
 
-  public EntryFeeService(ChallengeRepository challenges, ChallengeApiClient upstream) {
-    this.challenges = challenges;
-    this.upstream = upstream;
+  public EntryFeeService(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
+    this.catalog = catalog;
   }
 
   /**
    * @return the fee in cents; 0 when free
-   * @throws IllegalStateException when the challenge cannot be found upstream
+   * @throws IllegalStateException when the challenge does not exist
    */
   public long feeCents(String challengeId, String divisionId) {
     String id = challengeId == null ? "" : challengeId.trim();
@@ -38,17 +31,9 @@ public class EntryFeeService {
       return 0;
     }
 
-    // Native challenges — the ones this app owns — have no entry fee.
-    ChallengeEntity native0 = challenges.findById(id).orElse(null);
-    if (native0 != null && "native".equals(native0.getSource())) {
-      return 0;
-    }
-
-    List<JsonNode> found = upstream.challenges(Map.of("id", id));
-    if (found.isEmpty()) {
-      throw new IllegalStateException("Challenge not found");
-    }
-    JsonNode challenge = found.get(0);
+    // The fee an admin set on the challenge (Admin > All challenges).
+    JsonNode challenge = catalog.get(id)
+        .orElseThrow(() -> new IllegalStateException("Challenge not found"));
 
     // A division override wins over the challenge-wide fee: children's
     // divisions are often free where the adult one is not.

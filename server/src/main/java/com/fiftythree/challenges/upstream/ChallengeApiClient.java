@@ -2,287 +2,113 @@ package com.fiftythree.challenges.upstream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fiftythree.challenges.support.ApiErrors;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads from the upstream Challenge API.
+ * Challenges and approved entries in the JSON shape the old parent API used,
+ * read from this site's own catalogue and entry table.
  *
- * <p>Ports the read half of {@code base44/shared/challengeApiHelper.ts}. The
- * upstream app is a separate Base44 application that this project does not own,
- * and it remains the source of truth for challenges: the local {@code challenge}
- * table holds template-generated records, while the real ones — "Photo of the
- * Day" and so on — only exist upstream. Migrating the database did not change
- * that, so the domain picker still asks upstream.
- *
- * <p>Actions in {@code GET_ACTIONS} are query-string GETs; everything else is a
- * JSON POST. That split is the upstream API's, not a choice made here.
+ * <p>The name is historical: this was the HTTP client of the parent Base44
+ * app. Every parent call has gone (migration/REMOVE-BASE44.md); what remains
+ * is the two local reads many controllers were written against.
  */
 @Component
 public class ChallengeApiClient {
 
-  private static final Logger log = LoggerFactory.getLogger(ChallengeApiClient.class);
-
-  private final HttpClient http =
-      HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
   private final ObjectMapper mapper = new ObjectMapper();
-  private final String baseUrl;
-  private final String apiKey;
 
-  public ChallengeApiClient(
-      @Value("${app.upstream.base-url}") String baseUrl,
-      @Value("${app.upstream.api-key}") String apiKey) {
-    this.baseUrl = baseUrl;
-    this.apiKey = apiKey;
+  /**
+   * This site's catalogue (Phase 1).
+   */
+  private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
+    this.catalog = catalog;
+  }
+
+  /** Open challenges as {@code {id, title}} pairs for the admin picker. */
+  public List<Map<String, String>> activeChallenges(int limit) {
+    return catalog.active(limit);
   }
 
   /**
-   * Active challenges as {@code {id, title}} pairs for the admin picker.
-   *
-   * <p>Returns an empty list rather than throwing when upstream is unreachable:
-   * the domain-management table must still render its existing rows when the
-   * picker cannot be populated, which is what the Base44 version's
-   * {@code .catch(() => null)} achieved.
-   */
-  public List<Map<String, String>> activeChallenges(int limit) {
-    try {
-      String url = baseUrl
-          + "?action=challenges&status=active&limit="
-          + URLEncoder.encode(String.valueOf(limit), StandardCharsets.UTF_8);
-
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-          .timeout(Duration.ofSeconds(20))
-          .header("x-api-key", apiKey)
-          .GET()
-          .build();
-
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() / 100 != 2) {
-        log.warn("Upstream challenges returned HTTP {}", response.statusCode());
-        return List.of();
-      }
-
-      JsonNode json = mapper.readTree(response.body());
-      // Upstream has returned the list under both keys; accept either rather
-      // than silently producing an empty picker when it changes.
-      JsonNode items = json.path("data");
-      if (!items.isArray()) {
-        items = json.path("challenges");
-      }
-      if (!items.isArray()) {
-        log.warn("Upstream challenges response had neither 'data' nor 'challenges' array");
-        return List.of();
-      }
-
-      List<Map<String, String>> out = new ArrayList<>();
-      for (JsonNode c : items) {
-        String id = c.path("id").asText("");
-        if (id.isBlank()) {
-          continue;
-        }
-        String title = c.path("title").asText("");
-        if (title.isBlank()) {
-          title = c.path("theme").asText("");
-        }
-        out.add(Map.of("id", id, "title", title.isBlank() ? id : title));
-      }
-      return out;
-    } catch (Exception e) {
-      log.warn("Upstream challenges fetch failed: {}", e.toString());
-      return List.of();
-    }
-  }
-/**
-   * Raw `challenges` read, returning the list however upstream chose to wrap
-   * it. Callers get the nodes untouched because challengeEngine passes whole
-   * challenge records straight back to the client.
-   *
-   * <p>Upstream has returned this list bare, under {@code challenges}, under
-   * {@code data}, and as a single {@code challenge} — so all four shapes are
-   * accepted rather than assuming the one seen most recently.
+   * Challenges in the old JSON shape. Inactive ones (drafts, archived)
+   * are included when the caller asks for one id, a status, or
+   * include_inactive=true; otherwise only public ones.
    */
   public List<JsonNode> challenges(Map<String, String> params) {
-    try {
-      StringBuilder url = new StringBuilder(baseUrl).append("?action=challenges");
-      for (Map.Entry<String, String> p : params.entrySet()) {
-        url.append("&")
-            .append(URLEncoder.encode(p.getKey(), StandardCharsets.UTF_8))
-            .append("=")
-            .append(URLEncoder.encode(p.getValue(), StandardCharsets.UTF_8));
-      }
-
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url.toString()))
-          .timeout(Duration.ofSeconds(20))
-          .header("x-api-key", apiKey)
-          .GET()
-          .build();
-
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() / 100 != 2) {
-        log.warn("Upstream challenges returned HTTP {}", response.statusCode());
-        return List.of();
-      }
-
-      JsonNode json = mapper.readTree(response.body());
-      JsonNode items = json.isArray() ? json : json.path("challenges");
-      if (!items.isArray()) {
-        items = json.path("data");
-      }
-      List<JsonNode> out = new ArrayList<>();
-      if (items.isArray()) {
-        for (JsonNode n : items) {
-          out.add(n);
-        }
-      } else if (json.path("challenge").isObject()) {
-        out.add(json.path("challenge"));
-      }
-      return out;
-    } catch (Exception e) {
-      log.warn("Upstream challenges fetch failed: {}", e.toString());
-      return List.of();
-    }
+    boolean inactive = "true".equals(params.get("include_inactive"))
+        || params.containsKey("id") || params.containsKey("status");
+    return new ArrayList<>(catalog.list(params, inactive));
   }
 
   /**
-   * Creates a challenge upstream. Returns the raw response so the caller can
-   * report upstream's own rejection message rather than inventing one.
+   * Approved entries of one challenge, from this site's own entry table
+   * (Phase 2). Server-side only: the nodes carry the entrant's email and the
+   * guardian status, so callers must not return them to a browser unfiltered.
    */
-  public JsonNode post(String action, Map<String, Object> payload) {
-    try {
-      Map<String, Object> body = new LinkedHashMap<>(payload);
-      body.put("action", action);
-
-      HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl))
-          .timeout(Duration.ofSeconds(30))
-          .header("Content-Type", "application/json")
-          .header("x-api-key", apiKey)
-          .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)))
-          .build();
-
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      return mapper.readTree(response.body());
-    } catch (Exception e) {
-      log.warn("Upstream {} failed: {}", action, e.toString());
-      return mapper.createObjectNode().put("error", "Upstream request failed");
-    }
-  }
-/** Entries for one challenge, as upstream returns them. */
   public List<JsonNode> entries(String challengeId, int limit) {
-    try {
-      String url = baseUrl
-          + "?action=entries&challenge_id="
-          + URLEncoder.encode(challengeId, StandardCharsets.UTF_8)
-          + "&limit=" + limit;
-
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-          .timeout(Duration.ofSeconds(20))
-          .header("x-api-key", apiKey)
-          .GET()
-          .build();
-
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() / 100 != 2) {
-        return List.of();
-      }
-      JsonNode json = mapper.readTree(response.body());
-      JsonNode items = json.isArray() ? json : json.path("entries");
-      List<JsonNode> out = new ArrayList<>();
-      if (items.isArray()) {
-        for (JsonNode n : items) {
-          out.add(n);
-        }
-      }
-      return out;
-    } catch (Exception e) {
-      // One challenge failing must not empty the whole homepage feed.
-      log.warn("Upstream entries for {} failed: {}", challengeId, e.toString());
+    if (localEntries == null || challengeId == null || challengeId.isBlank()) {
       return List.of();
     }
-  }
-/**
-   * A sibling function on the parent app, derived from the configured base URL
-   * by replacing the trailing function name. One setting therefore points at
-   * publicChallengeApi, adminChallengeApi, hostRequestQuote and the rest —
-   * the same derivation challengeApiHelper.ts used.
-   */
-  public String sibling(String functionName) {
-    return baseUrl.replaceAll("/[^/]*$", "/" + functionName);
-  }
-
-  /** POSTs JSON to any parent-app function and returns the parsed body and status. */
-  public UpstreamResponse postTo(String url, Map<String, Object> payload) {
-    try {
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-          .timeout(Duration.ofSeconds(30))
-          .header("Content-Type", "application/json")
-          .header("x-api-key", apiKey)
-          .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
-          .build();
-
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      try {
-        return new UpstreamResponse(response.statusCode(), mapper.readTree(response.body()));
-      } catch (Exception parse) {
-        // A non-JSON body is upstream failing in a way worth reporting as
-        // itself rather than as a generic error — an HTML error page here has
-        // meant an expired key more than once.
-        return new UpstreamResponse(response.statusCode(), mapper.createObjectNode()
-            .put("ok", false)
-            .put("error", "Parent returned non-JSON (HTTP " + response.statusCode() + ")"));
+    Map<String, Long> counts = new java.util.HashMap<>();
+    if (votes != null) {
+      for (Object[] r : votes.countsByEntry(challengeId)) {
+        counts.put((String) r[0], ((Number) r[1]).longValue());
       }
-    } catch (Exception e) {
-      log.warn("Upstream POST to {} failed: {}", url, e.toString());
-      return new UpstreamResponse(500, mapper.createObjectNode()
-          .put("ok", false)
-          .put("error", e.getMessage() == null ? "Upstream request failed" : e.getMessage()));
     }
+    List<JsonNode> out = new ArrayList<>();
+    for (com.fiftythree.challenges.entity.EntryEntity e
+        : localEntries.findApprovedByChallengeId(challengeId)) {
+      if (out.size() >= limit) {
+        break;
+      }
+      com.fasterxml.jackson.databind.node.ObjectNode n = mapper.createObjectNode();
+      n.put("id", e.getId());
+      n.put("challenge_id", nz(e.getChallengeId()));
+      n.put("title", nz(e.getTitle()));
+      n.put("description", nz(e.getDescription()));
+      n.put("creator_name", nz(e.getCreatorName()));
+      n.put("creator_email", nz(e.getCreatorEmail()));
+      n.put("division", nz(e.getDivision()));
+      n.put("state", nz(e.getState()));
+      n.put("city", nz(e.getCity()));
+      n.put("work_type", nz(e.getWorkType()));
+      n.put("media_type", com.fiftythree.challenges.entry.EntryMediaType.of(e.getWorkType(), e.getWorkLink()));
+      n.put("work_link", nz(e.getWorkLink()));
+      n.put("work_url", nz(e.getWorkLink()));
+      n.put("work_text", nz(e.getWorkText()));
+      n.put("status", nz(e.getStatus()));
+      n.put("is_minor", Boolean.TRUE.equals(e.getIsMinor()));
+      n.put("guardian_approval_status", nz(e.getGuardianApprovalStatus()));
+      n.put("is_finalist", Boolean.TRUE.equals(e.getIsFinalist()));
+      n.put("is_winner", Boolean.TRUE.equals(e.getIsWinner()));
+      long v = counts.getOrDefault(e.getId(), 0L);
+      n.put("community_votes", v);
+      n.put("vote_count", v);
+      java.time.Instant at = e.getSubmittedAt() != null ? e.getSubmittedAt() : e.getCreatedDate();
+      n.put("submitted_at", at == null ? "" : at.toString());
+      n.put("created_date", e.getCreatedDate() == null ? "" : e.getCreatedDate().toString());
+      out.add(n);
+    }
+    return out;
   }
 
-  public record UpstreamResponse(int status, JsonNode body) {}
-/** GETs from a parent-app function with query parameters, returning body and status. */
-  public UpstreamResponse getFrom(String url, String action, Map<String, String> params) {
-    try {
-      StringBuilder target = new StringBuilder(url)
-          .append("?action=")
-          .append(URLEncoder.encode(action, StandardCharsets.UTF_8));
-      for (Map.Entry<String, String> p : params.entrySet()) {
-        target.append("&")
-            .append(URLEncoder.encode(p.getKey(), StandardCharsets.UTF_8))
-            .append("=")
-            .append(URLEncoder.encode(p.getValue(), StandardCharsets.UTF_8));
-      }
+  private com.fiftythree.challenges.engine.EntryQueryRepository localEntries;
+  private com.fiftythree.challenges.vote.VoteRepository votes;
 
-      HttpRequest request = HttpRequest.newBuilder(URI.create(target.toString()))
-          .timeout(Duration.ofSeconds(30))
-          .header("x-api-key", apiKey)
-          .GET()
-          .build();
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLocalEntries(com.fiftythree.challenges.engine.EntryQueryRepository localEntries,
+      com.fiftythree.challenges.vote.VoteRepository votes) {
+    this.localEntries = localEntries;
+    this.votes = votes;
+  }
 
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      try {
-        return new UpstreamResponse(response.statusCode(), mapper.readTree(response.body()));
-      } catch (Exception parse) {
-        return new UpstreamResponse(response.statusCode(), mapper.createObjectNode()
-            .put("error", "Parent returned non-JSON (HTTP " + response.statusCode() + ")"));
-      }
-    } catch (Exception e) {
-      log.warn("Upstream GET {} failed: {}", action, e.toString());
-      return new UpstreamResponse(500, mapper.createObjectNode()
-          .put("error", e.getMessage() == null ? "Upstream request failed" : e.getMessage()));
-    }
+  private static String nz(String s) {
+    return s == null ? "" : s;
   }
 }

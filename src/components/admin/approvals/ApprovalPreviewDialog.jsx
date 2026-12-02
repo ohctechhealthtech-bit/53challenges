@@ -32,12 +32,14 @@ export default function ApprovalPreviewDialog({ open, onOpenChange, entryId, row
   const entry = data?.entry || {};
   const challenge = data?.challenge || {};
   const media = entry.work_url || '';
-  const isImage = ['image', 'photo'].includes(entry.media_type);
   // Embed first: a Vimeo player URL carries media_type "video" and would
-  // otherwise land in a <video> tag that cannot play a page.
+  // otherwise land in a <video> tag that cannot play a page. The file's
+  // extension also counts: older entries were all recorded as "link".
   const embed = workKind(entry);
   const isEmbed = embed.kind === 'embed';
-  const isVideo = !isEmbed && entry.media_type === 'video';
+  const isImage = embed.kind === 'image' || entry.media_type === 'photo';
+  const isVideo = embed.kind === 'video';
+  const isAudio = embed.kind === 'audio';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -68,9 +70,11 @@ export default function ApprovalPreviewDialog({ open, onOpenChange, entryId, row
                 {isEmbed ? (
                   <iframe src={embed.url} title={entry.title || 'Entry video'} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen className="aspect-video w-full rounded-lg bg-black" />
                 ) : isVideo ? (
-                  <video src={media} controls className="max-h-[380px] w-full" />
+                  <video src={media} controls playsInline preload="metadata" className="max-h-[380px] w-full bg-black" />
                 ) : isImage ? (
                   <img src={media} alt="" className="max-h-[380px] w-full object-contain" />
+                ) : isAudio ? (
+                  <audio src={media} controls className="w-full p-4" />
                 ) : (
                   <a href={safeExternalUrl(media)} target="_blank" rel="noreferrer" className="flex items-center gap-2 p-4 text-sm font-semibold text-primary">
                     <ExternalLink className="h-4 w-4" /> Open submitted work

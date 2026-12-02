@@ -91,7 +91,7 @@ public class GuardianConsentController {
         case "grant_consent" -> isAdmin ? grant(request) : adminOnly();
         case "decline_consent" -> isAdmin ? decline(request) : adminOnly();
         case "withdraw_consent" -> isAdmin ? withdraw(request, email) : adminOnly();
-        case "check_entry_visibility" -> checkVisibility(request);
+        case "check_entry_visibility" -> checkVisibility(request, isAdmin);
         case "evaluate_minors_gate" -> evaluateMinorsGate(request);
         default -> ResponseEntity.badRequest().body(Map.of("error", "Unknown action"));
       };
@@ -269,7 +269,7 @@ public class GuardianConsentController {
     return ResponseEntity.ok(Map.of("ok", true, "consent_id", id, "status", "withdrawn"));
   }
 
-  private ResponseEntity<?> checkVisibility(Map<String, Object> request) {
+  private ResponseEntity<?> checkVisibility(Map<String, Object> request, boolean isAdmin) {
     String entryId = str(request.get("entry_id"));
     if (entryId.isEmpty()) {
       return ResponseEntity.badRequest().body(Map.of("error", "entry_id required"));
@@ -283,6 +283,12 @@ public class GuardianConsentController {
 
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("entry_id", entryId);
+    if (!isAdmin) {
+      // Anyone else learns only whether it is public — not whether it is a
+      // child's entry or what consent it has.
+      out.put("visible_to_public", rules.isVisibleToPublic(entry, consent));
+      return ResponseEntity.ok(out);
+    }
     out.put("is_minor", minor);
     out.put("consent_status", firstNonBlank(entry.getConsentStatus(), "pending_consent"));
     out.put("visible_to_public", rules.isVisibleToPublic(entry, consent));

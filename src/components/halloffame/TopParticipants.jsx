@@ -1,5 +1,6 @@
 import { Users, Heart, FileText } from 'lucide-react';
 import RevealOnScroll from '@/components/home/RevealOnScroll';
+import { FadeUp } from '@/components/animations/entrance';
 
 // Aggregated participant standings — real entries and votes per creator.
 export default function TopParticipants({ participants = [] }) {
@@ -7,9 +8,9 @@ export default function TopParticipants({ participants = [] }) {
 
   return (
     <section className="mt-14">
-      <h2 className="flex items-center gap-2 font-heading text-2xl font-bold">
+      <FadeUp as="h2" className="flex items-center gap-2 font-heading text-2xl font-bold">
         <Users className="h-6 w-6 text-primary" /> Our participants
-      </h2>
+      </FadeUp>
       <p className="mt-1 text-sm text-muted-foreground">The creators driving this season — ranked by community votes.</p>
 
       <RevealOnScroll stagger className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

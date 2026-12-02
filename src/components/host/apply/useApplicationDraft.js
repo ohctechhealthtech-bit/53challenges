@@ -11,6 +11,7 @@ export default function useApplicationDraft(blankAnswers) {
   const [draftId, setDraftId] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
+  const [resumed, setResumed] = useState(false);
   const revRef = useRef(0);
   const draftIdRef = useRef(null);
   const timerRef = useRef(null);
@@ -24,7 +25,13 @@ export default function useApplicationDraft(blankAnswers) {
           draftIdRef.current = data.draft.id;
           setDraftId(data.draft.id);
           revRef.current = data.draft.revision || 0;
-          setAnswers((a) => ({ ...a, ...(data.draft.answers || {}) }));
+          // Consent is never carried over from a saved draft: accepting a
+          // policy has to be something the host does on the screen, not
+          // something they find already ticked when they come back.
+          // Nor is an email verification: a returning host enters a fresh code
+          // before paying, rather than being waved through on an old one.
+          setAnswers((a) => ({ ...a, ...(data.draft.answers || {}), judging_policy_accepted: false, email_verified: false, verified_email: '' }));
+          setResumed(true);
         }
         setLoaded(true);
       })
@@ -52,5 +59,18 @@ export default function useApplicationDraft(blankAnswers) {
     return () => clearTimeout(timerRef.current);
   }, [answers, loaded]);
 
-  return { answers, setAnswers, draftId, loaded, savedAt };
+  /** Discards the saved draft and begins again with blank answers. */
+  const startOver = async () => {
+    clearTimeout(timerRef.current);
+    try {
+      await hostPortal('discard_application_draft', { draft_id: draftIdRef.current });
+    } catch { /* a stale draft is replaced by the next save anyway */ }
+    draftIdRef.current = null;
+    revRef.current = 0;
+    setDraftId(null);
+    setResumed(false);
+    setAnswers(blankAnswers);
+  };
+
+  return { answers, setAnswers, draftId, loaded, savedAt, resumed, startOver };
 }

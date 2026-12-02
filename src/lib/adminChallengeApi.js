@@ -1,5 +1,6 @@
 import { base44 } from '@/api/base44Client';
 import { getSessionToken, clearSessionToken } from '@/lib/customSession';
+import { clearRequestCache } from '@/lib/requestCache';
 
 // Thin client for the adminChallenge backend proxy, which forwards to the
 // parent app's adminChallengeApi. Always returns the parent payload shape:
@@ -41,6 +42,12 @@ export async function adminChallengeData(action, params = {}) {
     const e = res?.error || {};
     throw new Error(`${e.code || 'error'}: ${e.message || 'Unknown error from the parent app'}`);
   }
+  // A changed challenge must not keep showing its old dates and status from
+  // the cached public lists (home, Explore, the challenge page).
+  if (/^challenges\.(create|update|delete|archive|publish)|^results\.(publish|correct)/.test(action)) {
+    clearRequestCache('challenges:');
+    clearRequestCache('native:');
+  }
   return res.data;
 }
 
@@ -54,6 +61,17 @@ export const adminChallengeApi = {
   listEntries: (params) => adminChallengeData('entries.list', params),
   updateEntry: (params) => adminChallengeData('entries.update', params),
   results: (params) => adminChallengeData('results.get', params),
+  // Results lifecycle (server: ResultsAdminActions).
+  resultsCalculate: (params) => adminChallengeData('results.calculate', params),
+  resultsSubmit: (params) => adminChallengeData('results.submit', params),
+  resultsApprove: (params) => adminChallengeData('results.approve', params),
+  resultsReject: (params) => adminChallengeData('results.reject', params),
+  resultsPublish: (params) => adminChallengeData('results.publish', params),
+  resultsCorrect: (params) => adminChallengeData('results.correct', params),
+  tiesOpen: (params) => adminChallengeData('ties.open', params),
+  tiesPropose: (params) => adminChallengeData('ties.propose', params),
+  tiesDecide: (params) => adminChallengeData('ties.decide', params),
+  rulesAmend: (params) => adminChallengeData('rules.amend', params),
   votes: (params) => adminChallengeData('votes.get', params),
   setVoteStatus: (params) => adminChallengeData('votes.setStatus', params),
   recalcVoteTotals: (params) => adminChallengeData('votes.recalcTotals', params),

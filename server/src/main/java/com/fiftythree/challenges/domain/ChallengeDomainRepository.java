@@ -16,7 +16,7 @@ public interface ChallengeDomainRepository extends JpaRepository<ChallengeDomain
    * different status values, and that list belongs next to the code that
    * understands it rather than buried in a query.
    */
-  @Query("select d from ChallengeDomainEntity d where lower(d.fullDomain) = lower(:host) "
+  @Query("select d from ChallengeDomainEntity d where d.fullDomain = :host "
       + "order by d.createdDate desc")
   List<ChallengeDomainEntity> findByHost(@Param("host") String host);
 

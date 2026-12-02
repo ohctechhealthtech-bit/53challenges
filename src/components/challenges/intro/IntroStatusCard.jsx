@@ -61,7 +61,7 @@ export default function IntroStatusCard({ statusLabel, deadline, prize, entriesC
         </Link>
       ) : (
         <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-white/10 px-4 py-3 text-sm font-bold text-white/60">
-          Entries paused
+          Opening soon
         </div>
       )}
     </div>

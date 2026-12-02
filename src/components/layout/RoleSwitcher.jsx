@@ -8,6 +8,7 @@ const ROLE_DASHBOARDS = {
   admin: '/dashboard',
   judge: '/judge',
   host: '/host-dashboard',
+  sponsor: '/sponsor-portal',
   user: '/my-dashboard',
 };
 
@@ -15,6 +16,7 @@ const ROLE_LABELS = {
   admin: 'Admin',
   judge: 'Judge',
   host: 'Host',
+  sponsor: 'Sponsor',
   user: 'User',
 };
 

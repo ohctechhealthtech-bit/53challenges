@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ChallengeLink from '@/components/challenges/ChallengeLink';
+import EntryThumb from '@/components/challenges/EntryThumb';
 import { Trophy, Users, Heart, ArrowRight, Vote as VoteIcon } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { HeroFlare, SouthernCross } from '@/components/animations/ambient';
+import { Magnetic } from '@/components/animations/interactive';
 import { challengeApi } from '@/lib/challengeApi';
 import { useCategories } from '@/hooks/useCategories';
+import CoverMedia, { coverVideoOf } from '@/components/challenges/CoverMedia';
 import {
   normalizeCategory,
   isPublicChallenge,
   categoryMeta,
   challengePhase,
   daysLeft,
+  isVotingOpen,
 } from '@/lib/challenges-data';
 
 function useCountdown(deadline) {
@@ -41,16 +46,6 @@ const UNITS = [
   { key: 'seconds', label: 'Sec' },
 ];
 
-const FALLBACK_THUMB =
-  'https://images.unsplash.com/photo-1517457373958-b7bdd4587205?auto=format&fit=crop&w=200&q=80';
-
-function entryThumb(url) {
-  if (!url) return FALLBACK_THUMB;
-  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{11})/);
-  if (yt) return `https://img.youtube.com/vi/${yt[1]}/mqdefault.jpg`;
-  if (/\.(png|jpe?g|webp|gif)(\?|$)/i.test(url)) return url;
-  return FALLBACK_THUMB;
-}
 
 export default function ActiveChallengeBanner() {
   const navigate = useNavigate();
@@ -171,12 +166,12 @@ export default function ActiveChallengeBanner() {
       }}
     >
       <div className="absolute inset-0" style={{ backgroundColor: cat.color }}>
-        {challenge.cover_image && (
-          <img src={challenge.cover_image} alt="" className="h-full w-full object-cover opacity-70" />
-        )}
+        <CoverMedia image={challenge.cover_image} video={coverVideoOf(challenge)} eager loading="eager" className="h-full w-full object-cover opacity-70" />
       </div>
       <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/30 to-background" />
       <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-transparent" />
+      <HeroFlare colors={[cat.color || '#F97316', '#8B5CF6']} />
+      <SouthernCross className="absolute right-6 top-6 hidden h-20 w-20 text-white/50 sm:block" />
       <div key={challenge.id} className="container-tight relative py-12 text-white sm:py-[76px]">
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_260px] lg:items-center lg:gap-10">
         <div>
@@ -186,11 +181,13 @@ export default function ActiveChallengeBanner() {
           transition={{ duration: 0.6, ease: 'easeOut' }}
           className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold backdrop-blur"
         >
-          <span className={`h-2 w-2 animate-pulse rounded-full ${phase === 'upcoming' ? 'bg-amber-400' : phase === 'closed' ? 'bg-slate-400' : 'bg-emerald-400'}`} /> {phase === 'upcoming' ? 'Coming soon' : phase === 'closed' ? 'Completed' : 'Active now'} · {cat.icon} {cat.name}
+          <span className={`h-2 w-2 animate-pulse rounded-full ${phase === 'upcoming' ? 'bg-amber-400' : phase === 'closed' ? 'bg-slate-400' : 'bg-emerald-400'}`} /> {phase === 'upcoming' ? 'Coming soon' : phase === 'closed' ? 'Completed' : challenge.compliance_blocked ? 'Opening soon' : 'Active now'} · {cat.icon} {cat.name}
         </motion.span>
+        {/* Moves in but is never transparent: an invisible headline does not
+            count as painted, which delayed Largest Contentful Paint. */}
         <motion.h1
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 18 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.7, ease: 'easeOut', delay: 0.1 }}
           className="mt-5 max-w-3xl font-heading text-4xl font-extrabold leading-tight text-balance text-white drop-shadow-lg sm:text-5xl"
         >{challenge.theme}</motion.h1>
@@ -233,13 +230,23 @@ export default function ActiveChallengeBanner() {
             transition={{ duration: 0.6, ease: 'easeOut', delay: 0.3 }}
             className="mt-8 flex flex-wrap gap-3"
           >
-            {(phase === 'submit' || phase === 'upcoming') && (
+            {/* Each button goes where its label says. Both used to open the
+                challenge page itself, so on that page they appeared to do nothing.
+                A paused challenge (compliance) has no entry form to send anyone to. */}
+            {phase === 'submit' && !challenge.compliance_blocked && (
+              <Magnetic>
+                <ChallengeLink challengeId={challenge.id} path="/submit" className="btn-sweep inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-background shadow-lg transition hover:-translate-y-0.5">
+                  <Trophy className="h-4 w-4" /> Apply now
+                </ChallengeLink>
+              </Magnetic>
+            )}
+            {(phase === 'upcoming' || (phase === 'submit' && challenge.compliance_blocked)) && (
               <ChallengeLink challengeId={challenge.id} className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-background shadow-lg transition hover:-translate-y-0.5">
-                <Trophy className="h-4 w-4" /> {phase === 'upcoming' ? 'Get ready' : 'Apply now'}
+                <Trophy className="h-4 w-4" /> View challenge
               </ChallengeLink>
             )}
-            <ChallengeLink challengeId={challenge.id} className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20">
-              View finalists <ArrowRight className="h-4 w-4" />
+            <ChallengeLink challengeId={challenge.id} path="/vote" className="arrow-nudge inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-6 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20">
+              {isVotingOpen(challenge) ? 'Vote now' : 'View entries'} <ArrowRight className="h-4 w-4" />
             </ChallengeLink>
           </motion.div>
         )}
@@ -258,7 +265,7 @@ export default function ActiveChallengeBanner() {
                   className="group flex w-[230px] overflow-hidden rounded-xl border border-white/15 bg-black/30 backdrop-blur transition hover:-translate-y-1 hover:bg-black/40 lg:w-full"
                 >
                   <div className="relative h-16 w-16 shrink-0">
-                    <img src={entryThumb(e.work_url)} alt="" className="h-full w-full object-cover" />
+                    <EntryThumb entry={e} className="h-full w-full object-cover" />
                     <span className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-[10px] font-bold text-white">{i + 1}</span>
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col justify-center px-3 py-2">

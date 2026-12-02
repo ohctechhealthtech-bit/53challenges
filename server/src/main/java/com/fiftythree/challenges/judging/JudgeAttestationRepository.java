@@ -14,7 +14,7 @@ import org.springframework.data.repository.query.Param;
 public interface JudgeAttestationRepository extends JpaRepository<JudgeAttestationEntity, String> {
 
   /** Every category this judge has declared for. */
-  @Query("select a from JudgeAttestationEntity a where lower(a.judgeEmail) = :email "
+  @Query("select a from JudgeAttestationEntity a where a.judgeEmail = :email "
       + "order by a.attestedAt desc, a.id asc")
   List<JudgeAttestationEntity> findByJudge(@Param("email") String email);
 }

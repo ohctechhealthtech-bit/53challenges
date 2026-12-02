@@ -7,7 +7,7 @@
  * autosave to a server-side draft. Signed-in hosts finish on Payment; visitors
  * finish on "Your details", which creates the account and takes payment.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import WizardShell from '@/components/host/WizardShell';
@@ -97,7 +97,7 @@ export default function HostApplication({ embedded = false }) {
   const [submitted, setSubmitted] = useState(false);
   const [step, setStep] = useState(0);
   const [errors, setErrors] = useState([]);
-  const { answers, setAnswers, draftId, loaded, savedAt } = useApplicationDraft(
+  const { answers, setAnswers, draftId, loaded, savedAt, resumed, startOver } = useApplicationDraft(
     preselected ? { ...BLANK_ANSWERS, delivery_level: preselected } : BLANK_ANSWERS
   );
 
@@ -146,7 +146,10 @@ export default function HostApplication({ embedded = false }) {
   const resolvedAnswers = {
     ...answers,
     divisions: divisions.length ? divisions : defaults.divisions,
-    addons: answers.addons.length ? answers.addons : defaults.addons,
+    // Only what the host ticked. Recommendations are badged on the picker but
+    // never added for them: substituting them for an empty list re-added the
+    // last service the moment it was unticked, so it could not be removed.
+    addons: answers.addons,
     series_count: series ? Number(answers.series_count) || 0 : 0,
     series_cadence: series ? answers.series_cadence : '',
     content_type: answers.content_type || 'admin_managed',
@@ -181,6 +184,19 @@ export default function HostApplication({ embedded = false }) {
   const screens = buildScreens(answers, { packagePreselected: !!preselected, isAuthenticated });
   const safeStep = Math.min(step, screens.length - 1);
   const current = screens[safeStep];
+
+  // Each new question starts at its heading. Continue sits at the bottom of a
+  // long screen, so without this the next question opened scrolled past it.
+  const wizardTop = useRef(null);
+  const lastStep = useRef(safeStep);
+  useEffect(() => {
+    if (lastStep.current === safeStep) return;
+    lastStep.current = safeStep;
+    // scrollIntoView, not window.scrollTo: the page scrolls inside the app's
+    // own container, so moving the window did nothing. scroll-mt-* on the
+    // wrapper keeps the heading clear of the sticky header.
+    wizardTop.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [safeStep]);
 
   // Errors clear as soon as the host changes an answer on this screen.
   useEffect(() => { setErrors([]); }, [answers, safeStep]);
@@ -225,9 +241,13 @@ export default function HostApplication({ embedded = false }) {
       if (!pending.length) return;
       try {
         const res = await judgesMaster.saveHostJudges(pending);
-        const byEmail = {};
-        for (const s of res.judges || []) byEmail[(s.email || '').toLowerCase()] = s.id;
-        set('host_judges', rows.map((j) => (j.id ? j : { ...j, id: byEmail[(j.email || '').toLowerCase()] || '' })));
+        // Matched by position: the server answers with the index of each
+        // judge it saved, not their email.
+        const idByRow = new Map();
+        for (const s of res.judges || []) {
+          if (Number.isInteger(s.index) && pending[s.index]) idByRow.set(pending[s.index], s.id);
+        }
+        set('host_judges', rows.map((j) => (j.id ? j : { ...j, id: idByRow.get(j) || '' })));
       } catch (e) {
         const status = e?.response?.status || e?.status;
         if (status === 401) throw new Error('Your session has expired — please sign in to save your judges.');
@@ -276,12 +296,31 @@ export default function HostApplication({ embedded = false }) {
             <p className="mt-2 text-sm text-muted-foreground">
               Answer a few simple questions and we'll take it from there. Your progress saves automatically.
             </p>
+            {resumed && (
+              // Earlier answers come back on purpose (progress saves), but
+              // without saying so they look like choices made for the host.
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm" role="status">
+                <span>We've restored the application you started earlier. Check each answer as you go.</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm('Start over? Your saved answers for this application will be cleared.')) return;
+                    await startOver();
+                    setErrors([]);
+                    setStep(0);
+                  }}
+                  className="font-semibold text-primary underline underline-offset-2"
+                >
+                  Start over
+                </button>
+              </div>
+            )}
             <div className="mt-6">
               <OnboardingChecklist currentStep={1} />
             </div>
           </div>
 
-          <div className={inner}>
+          <div className={`${inner} scroll-mt-28`} ref={wizardTop}>
             <WizardShell
               stepIndex={safeStep}
               totalSteps={screens.length}

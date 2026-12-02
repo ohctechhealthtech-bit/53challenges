@@ -134,6 +134,13 @@ public class CorporateIntakeController {
     this.mapper = mapper;
   }
 
+  private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
+    this.catalog = catalog;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/corporateIntake")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -873,16 +880,14 @@ public class CorporateIntakeController {
     payload.put("start_date", startDate);
     payload.put("end_date", endDate);
 
-    JsonNode result = upstream.post("create_challenge", payload);
-    String upstreamId = firstNonBlank(
-        result.path("challenge").path("id").asText(""), result.path("id").asText(""));
-
-    if (notBlank(result.path("error").asText("")) || upstreamId == null) {
-      String error = notBlank(result.path("error").asText(""))
-          ? result.path("error").asText()
-          : "Main system did not return a challenge id";
-      return ResponseEntity.status(502).body(Map.of("error", error));
+    // Created in this site's own catalogue (migration/REMOVE-BASE44.md).
+    JsonNode result;
+    try {
+      result = catalog.create(payload, null);
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.status(400).body(Map.of("error", e.getMessage()));
     }
+    String upstreamId = result.path("id").asText("");
 
     draft.setChallengeId(upstreamId);
     draft.setReviewStatus("live");

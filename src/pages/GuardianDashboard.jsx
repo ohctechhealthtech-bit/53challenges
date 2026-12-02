@@ -28,8 +28,8 @@ export default function GuardianDashboard() {
 
   useEffect(() => { load(); }, [load]);
 
-  const decide = async (request_id, action, reason) => {
-    const res = await base44.functions.invoke('guardianPortal', { action, request_id, reason });
+  const decide = async (request_id, action, reason, extra = {}) => {
+    const res = await base44.functions.invoke('guardianPortal', { action, request_id, reason, ...extra });
     if (res.data?.error) throw new Error(res.data.error);
     await load();
   };

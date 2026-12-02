@@ -52,6 +52,8 @@ class ChallengeFundsTest {
   private ChallengeRepository challenges;
   private GuardianConsentQueryRepository consents;
   private ChallengeApiClient upstream;
+  private com.fiftythree.challenges.entry.SubmitChallengeEntryController submitter;
+  private com.fiftythree.challenges.verification.EmailVerificationService verification;
 
   private ChallengeFundsController controller;
 
@@ -62,6 +64,7 @@ class ChallengeFundsTest {
     challenges = mock(ChallengeRepository.class);
     consents = mock(GuardianConsentQueryRepository.class);
     upstream = mock(ChallengeApiClient.class);
+    verification = mock(com.fiftythree.challenges.verification.EmailVerificationService.class);
     CallerResolver caller = mock(CallerResolver.class);
     UserRepository users = mock(UserRepository.class);
 
@@ -74,10 +77,13 @@ class ChallengeFundsTest {
     // otherwise.
     when(consents.anyExists()).thenReturn(true);
     when(fees.feeCents(anyString(), anyString())).thenReturn(2500L);
-    when(upstream.post(anyString(), any())).thenReturn(mapper.createObjectNode());
+    submitter = mock(com.fiftythree.challenges.entry.SubmitChallengeEntryController.class);
+    org.mockito.Mockito.doReturn(ResponseEntity.ok(Map.of("success", true)))
+        .when(submitter).submitPaid(any(), anyString());
 
     controller = new ChallengeFundsController(stripe, fees, challenges, consents,
-        upstream, caller, users, new JsonColumn(mapper));
+        upstream, caller, users, new JsonColumn(mapper), verification);
+    controller.setEntrySubmitter(submitter);
   }
 
   // --------------------------------------------------------- create intent
@@ -86,14 +92,16 @@ class ChallengeFundsTest {
   void theFeeComesFromTheChallengeNotFromTheBrowser() {
     // The attack this closes: posting amount=1 to enter a $25 competition for
     // a cent.
-    when(stripe.createPaymentIntent(anyLong(), anyString(), any(), any(), any()))
+    when(stripe.createPaymentIntent(anyLong(), anyString(), any(), any(), any(), any()))
         .thenReturn(intent("pi_1", "requires_payment_method", 2500, Map.of()));
 
     controller.handle(Map.of(
         "action", "create_intent", "challenge_id", CHALLENGE, "amount", 1));
 
     ArgumentCaptor<Long> charged = ArgumentCaptor.forClass(Long.class);
-    verify(stripe).createPaymentIntent(charged.capture(), eq("aud"), any(), any(), any());
+    ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
+    verify(stripe).createPaymentIntent(charged.capture(), eq("aud"), any(), any(), any(), key.capture());
+    assertTrue(key.getValue().startsWith("entry-"), "an idempotency key, so a reload cannot double-charge");
     assertEquals(2500L, charged.getValue(), "the server-derived fee, not the posted one");
   }
 
@@ -110,15 +118,21 @@ class ChallengeFundsTest {
     verify(stripe, never()).createPaymentIntent(anyLong(), any(), any(), any(), any());
   }
 
+  /**
+   * No consent exists anywhere yet, and the payment still starts: children
+   * are protected per entry (their guardian approves it), not by refusing
+   * everyone until a first consent exists, which could never happen.
+   */
   @Test
-  void aChildsPaymentDoesNotStartWhileTheKidsFreezeHolds() {
+  void aPaymentStartsWithNoGuardianConsentOnRecordYet() throws Exception {
     when(consents.anyExists()).thenReturn(false);
+    when(stripe.createPaymentIntent(anyLong(), anyString(), any(), any(), any(), any()))
+        .thenReturn(mapper.createObjectNode().put("id", "pi_new").put("client_secret", "cs"));
 
     ResponseEntity<?> response = controller.handle(Map.of(
-        "action", "create_intent", "challenge_id", CHALLENGE, "division_id", "children"));
+        "action", "create_intent", "challenge_id", CHALLENGE, "division_id", "adults"));
 
-    assertEquals(403, response.getStatusCode().value());
-    verify(stripe, never()).createPaymentIntent(anyLong(), any(), any(), any(), any());
+    assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
   }
 
   // ---------------------------------------------------------------- record
@@ -128,7 +142,7 @@ class ChallengeFundsTest {
     // Someone else's payment intent id, replayed. The metadata is the only
     // thing tying a payment to a person.
     stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", "user-bob", "challenge_id", CHALLENGE)));
+        Map.of("email", "bob@example.com", "user_id", "user-bob", "challenge_id", CHALLENGE)));
 
     ResponseEntity<?> response = controller.handle(record("pi_1", entry()));
 
@@ -140,7 +154,7 @@ class ChallengeFundsTest {
   void aPaymentMadeForAnotherChallengeIsRefused() {
     // Pay for the cheap competition, enter the expensive one.
     stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", "ch-other")));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", "ch-other")));
 
     assertEquals(403, controller.handle(record("pi_1", entry())).getStatusCode().value());
     verifyNothingRecorded();
@@ -149,7 +163,7 @@ class ChallengeFundsTest {
   @Test
   void anAlreadyRedeemedPaymentIsRefused() {
     stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE, "entry_recorded", "1")));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE, "entry_recorded", "1")));
 
     assertEquals(409, controller.handle(record("pi_1", entry())).getStatusCode().value());
     verifyNothingRecorded();
@@ -158,7 +172,7 @@ class ChallengeFundsTest {
   @Test
   void anUnsucceededPaymentIsRefused() {
     stubIntent(intent("pi_1", "requires_payment_method", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
 
     assertEquals(402, controller.handle(record("pi_1", entry())).getStatusCode().value());
     verifyNothingRecorded();
@@ -169,7 +183,7 @@ class ChallengeFundsTest {
     // The fee could have changed since the intent was created, or the intent
     // could have been made against a different division.
     stubIntent(intent("pi_1", "succeeded", 500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
 
     assertEquals(402, controller.handle(record("pi_1", entry())).getStatusCode().value());
     verifyNothingRecorded();
@@ -189,30 +203,12 @@ class ChallengeFundsTest {
   }
 
   @Test
-  void theKidsFreezeIsCheckedBeforeThePaymentIsBurned() {
-    // The ordering that matters most here. Burning first would take the fee
-    // from a parent whose child's entry is then refused.
-    when(consents.anyExists()).thenReturn(false);
-    stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
-
-    Map<String, Object> entry = entry();
-    entry.put("division_id", "children");
-
-    ResponseEntity<?> response = controller.handle(record("pi_1", entry));
-
-    assertEquals(403, response.getStatusCode().value());
-    verify(stripe, never()).markMetadata(any(), any(), any());
-    verifyNothingRecorded();
-  }
-
-  @Test
   void aFailedBurnMeansNoEntryIsRecorded() {
     // A payment that could not be marked as spent must not produce an entry,
     // or it could be spent again. Losing the entry is recoverable; losing the
     // burn is not.
     stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
     when(stripe.markMetadata(any(), any(), any()))
         .thenThrow(new StripeClient.StripeException("network", 502));
 
@@ -225,27 +221,27 @@ class ChallengeFundsTest {
   @Test
   void aGoodPaymentBurnsThenRecordsInThatOrder() {
     stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
 
     ResponseEntity<?> response = controller.handle(record("pi_1", entry()));
 
     assertEquals(200, response.getStatusCode().value());
-    var order = org.mockito.Mockito.inOrder(stripe, upstream);
+    var order = org.mockito.Mockito.inOrder(stripe, submitter);
     order.verify(stripe).markMetadata("pi_1", "entry_recorded", "1");
-    order.verify(upstream).post(eq("submit_entry"), any());
+    order.verify(submitter).submitPaid(any(), eq(EMAIL));
   }
 
   @Test
   void theRecordedEntrantIsAlwaysTheSignedInAccount() {
     stubIntent(intent("pi_1", "succeeded", 2500,
-        Map.of("user_id", USER_ID, "challenge_id", CHALLENGE)));
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
 
     // No creator_email supplied at all — it must be filled from the session,
     // never left blank.
     controller.handle(record("pi_1", entry()));
 
     ArgumentCaptor<Map<String, Object>> sent = captor();
-    verify(upstream).post(eq("submit_entry"), sent.capture());
+    verify(submitter).submitPaid(sent.capture(), eq(EMAIL));
     @SuppressWarnings("unchecked")
     Map<String, Object> entry = (Map<String, Object>) sent.getValue().get("entry");
     assertEquals(EMAIL, entry.get("creator_email"));
@@ -274,6 +270,51 @@ class ChallengeFundsTest {
         .contains("Stripe keys not configured"));
   }
 
+  // ------------------------------------------------- email verification
+
+  /** The entrant paid, then the entry was refused for a missing token: the payment must not be spent first. */
+  @Test
+  void anUnverifiedEmailIsRefusedBeforeThePaymentIsBurned() {
+    stubIntent(intent("pi_1", "succeeded", 2500,
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
+    when(verification.check(eq(EMAIL), eq("challenge_entry"), any()))
+        .thenThrow(new IllegalStateException("Please verify your email address first."));
+
+    ResponseEntity<?> response = controller.handle(record("pi_1", entry()));
+
+    assertEquals(400, response.getStatusCode().value());
+    verify(stripe, never()).markMetadata(any(), any(), any());
+    verifyNothingRecorded();
+  }
+
+  @Test
+  void theVerificationTokenIsForwardedWithTheEntry() {
+    stubIntent(intent("pi_1", "succeeded", 2500,
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
+
+    controller.handle(record("pi_1", entry()));
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Map<String, Object>> sent = ArgumentCaptor.forClass(Map.class);
+    verify(submitter).submitPaid(sent.capture(), eq(EMAIL));
+    assertEquals("tok-1", sent.getValue().get("verification_token"));
+  }
+
+  @Test
+  void aRefusedEntryReleasesThePaymentForARetry() {
+    stubIntent(intent("pi_1", "succeeded", 2500,
+        Map.of("email", EMAIL, "user_id", USER_ID, "challenge_id", CHALLENGE)));
+    org.mockito.Mockito.doReturn(ResponseEntity.badRequest().body(Map.of("error", "Email verification required")))
+        .when(submitter).submitPaid(any(), anyString());
+
+    ResponseEntity<?> response = controller.handle(record("pi_1", entry()));
+
+    assertEquals(400, response.getStatusCode().value());
+    var order = org.mockito.Mockito.inOrder(stripe);
+    order.verify(stripe).markMetadata("pi_1", "entry_recorded", "1");
+    order.verify(stripe).markMetadata("pi_1", "entry_recorded", "");
+  }
+
   // ------------------------------------------------------------ fixtures
 
   private void stubIntent(JsonNode intent) {
@@ -282,7 +323,7 @@ class ChallengeFundsTest {
   }
 
   private void verifyNothingRecorded() {
-    verify(upstream, never()).post(eq("submit_entry"), any());
+    verify(submitter, never()).submitPaid(any(), anyString());
   }
 
   private static Map<String, Object> record(String paymentIntentId, Map<String, Object> entry) {
@@ -290,6 +331,7 @@ class ChallengeFundsTest {
     request.put("action", "record_entry_payment");
     request.put("payment_intent_id", paymentIntentId);
     request.put("entry", entry);
+    request.put("verification_token", "tok-1");
     return request;
   }
 

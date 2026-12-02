@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, Edit3, Save, X, Trophy, User, Heart, Flame } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
+import PrivacyAndSecurityCard from '@/components/PrivacyAndSecurityCard';
 
 export default function Profile() {
   const { user, setChallengeApiSession } = useAuth();
@@ -92,6 +93,7 @@ export default function Profile() {
             )}
           </div>
         </div>
+        <PrivacyAndSecurityCard />
       </div>
     </div>
   );

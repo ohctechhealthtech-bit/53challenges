@@ -1,5 +1,6 @@
 package com.fiftythree.challenges.guardian;
 
+import com.fiftythree.challenges.entity.GuardianConsentEntity;
 import com.fiftythree.challenges.entity.GuardianApprovalRequestEntity;
 import com.fiftythree.challenges.entity.GuardianChildEntity;
 import com.fiftythree.challenges.compliance.ComplianceAuditService;
@@ -221,6 +222,81 @@ public class GuardianService {
             + (nz(reason).isEmpty() ? "" : ": " + reason) + ".");
 
     return request;
+  }
+
+  /** What a guardian agrees to when approving on the guardian page (shown there word for word). */
+  public static final String PORTAL_CONSENT_VERSION = "guardian-approval-2026-11-26";
+  public static final String PORTAL_CONSENT_WORDING =
+      "I am this child's parent or legal guardian. I agree to them entering this challenge under its "
+      + "terms and competition rules; to 53 Challenges using their entry details to run the challenge; "
+      + "and to the entry being shown publicly for voting and judging with their first name, state and "
+      + "age group only. I understand I can revoke this consent at any time.";
+
+  /**
+   * Records the consent a signed-in guardian gives by approving on the
+   * guardian page: their account email is verified, the request is addressed
+   * to that email, and they ticked the statement above. Scopes are exactly
+   * what the statement covers; promotional reuse, direct contact with the
+   * child, prize payment and event travel are NOT granted here.
+   */
+  public GuardianConsentEntity grantFromPortal(GuardianApprovalRequestEntity request, String guardianEmail) {
+    Instant now = Instant.now();
+    GuardianConsentEntity c = new GuardianConsentEntity();
+    c.setId(newId());
+    c.setChallengeId(nz(request.getChallengeId()));
+    c.setEntryId(nz(request.getEntryId()));
+    c.setParticipantName(nz(request.getChildName()));
+    c.setParticipantEmail(nz(request.getChildEmail()));
+    c.setRequirementId(PORTAL_CONSENT_VERSION);
+    c.setGuardianName(nz(request.getGuardianName()));
+    c.setGuardianRelationship("");
+    c.setGuardianContact(nz(guardianEmail));
+    c.setMethodUsed("guardian_portal_verified_email");
+    c.setVerifiedAt(now);
+    c.setStatus("granted");
+    c.setScopesEnteringChallenge(true);
+    c.setScopesTermsAcceptance(true);
+    c.setScopesPersonalInfoProcessing(true);
+    c.setScopesPublicDisplayName(true);
+    c.setScopesPublicDisplayAgeBracket(true);
+    c.setScopesPublicationOfEntryMedia(true);
+    c.setScopesPublicVotingParticipation(true);
+    c.setScopesAppearsInEntry(true);
+    c.setScopesPromotionalReuse(false);
+    c.setScopesDirectCommunicationWithMinor(false);
+    c.setScopesPrizeAcceptancePayment(false);
+    c.setScopesEventTravelAttendance(false);
+    c.setConsentWordingHash(sha256(PORTAL_CONSENT_VERSION + "|" + PORTAL_CONSENT_WORDING));
+    c.setCreatedDate(now);
+    c.setUpdatedDate(now);
+    c.setCreatedById(nz(guardianEmail));
+    c.setIsSample(false);
+    return consents.save(c);
+  }
+
+  /** A revoke withdraws every granted consent on the entry, with the reason. */
+  public void withdrawConsents(String entryId, String reason) {
+    if (nz(entryId).isEmpty()) {
+      return;
+    }
+    Instant now = Instant.now();
+    for (GuardianConsentEntity c : consents.findGrantedForEntry(entryId)) {
+      c.setStatus("withdrawn");
+      c.setWithdrawnAt(now);
+      c.setWithdrawalReason(nz(reason));
+      c.setUpdatedDate(now);
+      consents.save(c);
+    }
+  }
+
+  private static String sha256(String text) {
+    try {
+      byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+          .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      return java.util.HexFormat.of().formatHex(d);
+    } catch (java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   /** Marks the guardian as a claimed, verified account. */

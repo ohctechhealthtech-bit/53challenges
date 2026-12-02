@@ -3,7 +3,7 @@
  * upstream record only carries a cover image. Keyed by challenge id and
  * merged over `challenge.intro` on the challenge page.
  */
-const MEDIA = 'https://media.base44.com/images/public/6a683318ec3c2cc96e77b420/';
+const MEDIA = '/media/';
 
 const CONTENT = {
   // Singing Challenge — Show Us Your Voice

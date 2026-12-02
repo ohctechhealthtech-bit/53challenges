@@ -13,7 +13,7 @@ export default function ChampionCard({ champion: w, position, featured = false }
   return (
     <Link
       to={w.challenge?.id ? `/challenges/${w.challenge.id}` : '/leaderboard'}
-      className={`card-lift group relative flex flex-col overflow-hidden rounded-3xl border bg-card transition ${
+      className={`card-lift group relative flex h-full flex-col overflow-hidden rounded-3xl border bg-card transition ${
         featured
           ? 'border-amber-400/50 p-8 shadow-[0_20px_60px_-25px_rgba(244,183,64,0.45)] hover:border-amber-300'
           : 'border-border p-6 hover:border-amber-400/50'

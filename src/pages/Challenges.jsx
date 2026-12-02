@@ -12,6 +12,9 @@ import { categoryMeta, challengePhase, normalizeCategory } from '@/lib/challenge
 import { useCategories } from '@/hooks/useCategories';
 import RevealOnScroll from '@/components/home/RevealOnScroll';
 import { DURATION, EASE } from '@/lib/motion';
+import AnimatedSection from '@/components/animations/AnimatedSection';
+import ViralSection from '@/components/viral/ViralSection';
+import { FadeUp, Letters } from '@/components/animations/entrance';
 
 const PHASES = [
   { id: 'all', label: 'All' },
@@ -95,12 +98,15 @@ export default function Challenges() {
   return (
     <>
       <ActiveChallengeBanner />
-      <div className="container-tight py-12">
-        <div className="text-center">
-          <p className="text-sm font-semibold uppercase tracking-wider text-primary">53 Challenges</p>
-          <h1 className="mt-2 font-heading text-4xl font-extrabold sm:text-5xl">Choose your challenge</h1>
-          <p className="mx-auto mt-3 max-w-xl text-muted-foreground">Pick a category, find a theme that moves you, and enter your original work.</p>
+      <AnimatedSection page="explore" tone="dark">
+        <div className="container-tight pb-8 pt-12 text-center">
+          <FadeUp as="p" className="text-sm font-semibold uppercase tracking-wider text-primary">53 Challenges</FadeUp>
+          <Letters as="h1" text="Choose your challenge" className="mt-2 block font-heading text-4xl font-extrabold sm:text-5xl" />
+          <FadeUp as="p" delay={0.2} className="mx-auto mt-3 max-w-xl text-muted-foreground">Pick a category, find a theme that moves you, and enter your original work.</FadeUp>
         </div>
+      </AnimatedSection>
+      <ViralSection />
+      <div className="container-tight pb-12 pt-2">
 
         {error && <p className="mt-8 rounded-xl bg-destructive/10 px-4 py-3 text-center text-sm font-medium text-destructive" role="alert">{error}</p>}
 

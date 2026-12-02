@@ -10,6 +10,24 @@ module.exports = {
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		colors: {
+  			// 53 Challenges "Play" palette. Values live in CSS variables
+  			// (src/index.css :root), so the whole site recolours from one place.
+  			// Older names map onto the new colours.
+  			brand: {
+  				blue: 'rgb(var(--c53-blue) / <alpha-value>)',
+  				yellow: 'rgb(var(--c53-yellow) / <alpha-value>)',
+  				orange: 'rgb(var(--c53-orange) / <alpha-value>)',
+  				pink: 'rgb(var(--c53-pink) / <alpha-value>)',
+  				mint: 'rgb(var(--c53-mint) / <alpha-value>)',
+  				violet: 'rgb(var(--c53-violet) / <alpha-value>)',
+  				cloud: 'rgb(var(--c53-cloud) / <alpha-value>)',
+  				indigo: 'rgb(var(--c53-indigo) / <alpha-value>)',
+  				night: 'rgb(var(--c53-indigo) / <alpha-value>)',
+  				aqua: 'rgb(var(--c53-mint) / <alpha-value>)',
+  				coral: 'rgb(var(--c53-pink) / <alpha-value>)',
+  				gold: 'rgb(var(--c53-yellow) / <alpha-value>)',
+  				mist: 'rgb(var(--c53-cloud) / <alpha-value>)'
+  			},
   			cream: 'hsl(var(--cream))',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',

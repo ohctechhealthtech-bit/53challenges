@@ -37,6 +37,8 @@ public class HostDepositController {
       "fully_managed",
       new Deposit(29900, "Challenge hosting deposit — Fully managed package"));
 
+  private static final boolean LEGACY_ENABLED = false;
+
   private final StripeClient stripe;
   private final CallerResolver caller;
   private final UserRepository users;
@@ -51,6 +53,14 @@ public class HostDepositController {
   @PostMapping("/api/apps/{appId}/functions/hostDepositCheckout")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
+    // Retired. This took a deposit and recorded nothing on our side (no
+    // invoice, no link to an application), and no page on the site uses it
+    // any more: applications are paid through hostPortal, which records an
+    // invoice for every charge.
+    if (!LEGACY_ENABLED) {
+      return ResponseEntity.status(410).body(Map.of(
+          "error", "Deposits are now paid as part of the challenge application."));
+    }
     String sessionToken = str(request.get("session_token"));
     String email = caller.email(sessionToken);
     if (email == null) {

@@ -2,6 +2,7 @@ import React from 'react';
 import { ShieldCheck, ShieldAlert, Loader2, Save, X, Check } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { unmetConditions } from '@/lib/complianceGateClient';
+import PromoterAppointmentPanel from '@/components/compliance/PromoterAppointmentPanel';
 
 const STATUS_OPTIONS = [
   { value: 'not_started', label: 'Not started' },
@@ -98,6 +99,11 @@ export default function ComplianceGateEditor({ gate, onSaved, onClose }) {
               {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
+
+          <PromoterAppointmentPanel
+            challengeId={gate.challenge_id}
+            onAppointed={() => setFields((p) => ({ ...p, promoter_confirmed: true }))}
+          />
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {BOOLEAN_FIELDS.map((f) => (

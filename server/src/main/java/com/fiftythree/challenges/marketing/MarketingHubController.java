@@ -92,6 +92,7 @@ public class MarketingHubController {
   private final CallerResolver caller;
   private final JsonColumn json;
   private final ObjectMapper mapper;
+  private final com.fiftythree.challenges.sponsor.SponsorPipeline sponsorPipeline;
 
   public MarketingHubController(
       LlmClient llm,
@@ -107,7 +108,9 @@ public class MarketingHubController {
       UserRepository users,
       CallerResolver caller,
       JsonColumn json,
-      ObjectMapper mapper) {
+      ObjectMapper mapper,
+      com.fiftythree.challenges.sponsor.SponsorPipeline sponsorPipeline) {
+    this.sponsorPipeline = sponsorPipeline;
     this.llm = llm;
     this.mail = mail;
     this.audience = audience;
@@ -142,7 +145,9 @@ public class MarketingHubController {
 
     try {
       return switch (action) {
-        case "addAudience" -> requireSignedIn(email, () -> addAudience(p));
+        // Your own address only; an admin may add someone else.
+        case "addAudience" -> requireSignedIn(email, () -> addAudience(
+            caller.isAdmin(sessionToken) ? p : withEmail(p, email)));
         case "sendLifecycle" -> sendLifecycle(p, email, sessionToken);
         case "mySponsorProfile" -> requireSignedIn(email, () -> mySponsorProfile(email));
         case "applyAsSponsor" -> requireSignedIn(email, () -> applyAsSponsor(p, email));
@@ -519,8 +524,15 @@ public class MarketingHubController {
   }
 
   private ResponseEntity<?> mySponsorProfile(String email) {
+    Optional<SponsorProfileEntity> mine = findSponsor(email);
+    // Approved on the main site but not (yet) active here: bring it across.
+    if (mine.isEmpty() || !"active".equals(mine.get().getStatus())) {
+      if (sponsorPipeline.syncFromMainSite(email)) {
+        mine = findSponsor(email);
+      }
+    }
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("profile", findSponsor(email).map(this::sponsorJson).orElse(null));
+    out.put("profile", mine.map(this::sponsorJson).orElse(null));
     return ResponseEntity.ok(out);
   }
 
@@ -1035,4 +1047,11 @@ public class MarketingHubController {
   private static String newId() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 24);
   }
+
+  private static Map<String, Object> withEmail(Map<String, Object> p, String email) {
+    Map<String, Object> copy = new java.util.LinkedHashMap<>(p);
+    copy.put("email", email);
+    return copy;
+  }
+
 }

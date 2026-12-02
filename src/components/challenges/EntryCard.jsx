@@ -6,6 +6,11 @@ import { challengeApi } from '@/lib/challengeApi';
 import { useAuth } from '@/lib/AuthContext';
 import { divisionBySlug } from '@/lib/challenges-data';
 
+// After signing in, come back to this exact entry (the vote page opens it).
+const voteReturnPath = (e) => (e?.challenge_id || e?.id)
+  ? `${window.location.pathname.replace(/\/$/, '')}?entry=${encodeURIComponent(e.id)}`
+  : undefined;
+
 export default function EntryCard({ entry, rank, votedEntryIds, onVoted, initialCount }) {
   const { isAuthenticated, user, navigateToLogin } = useAuth();
   const [count, setCount] = useState(initialCount ?? entry.vote_count ?? 0);
@@ -15,7 +20,7 @@ export default function EntryCard({ entry, rank, votedEntryIds, onVoted, initial
   const division = divisionBySlug(entry.division);
 
   const onVoteClick = async () => {
-    if (!isAuthenticated) { navigateToLogin(); return; }
+    if (!isAuthenticated) { navigateToLogin(voteReturnPath(entry)); return; }
     setBusy(true);
     try {
       const res = await challengeApi.castVoteLocal({

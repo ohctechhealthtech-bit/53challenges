@@ -59,10 +59,23 @@ function forget(key) {
  * A fresh hit is returned as before. A stale hit is ALSO returned at once,
  * and `fn` runs in the background to replace it. The caller gets the last
  * known value instead of a loading state, and the next read is fresh.
+ *
+ * Only for a few minutes, though. With no limit a tab kept serving a list
+ * from hours earlier: the page on screen never re-renders with the refresh,
+ * so the home page called a challenge "Completed" while Explore, fetched
+ * fresh, called it open for entries.
  */
+const MAX_STALE_MS = 5 * 60_000;
+
 export async function cachedCall(key, ttlMs, fn) {
-  const hit = cache.get(key);
+  let hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+  if (hit && Date.now() - hit.at > MAX_STALE_MS) {
+    // Too old to show even briefly: wait for the real answer.
+    cache.delete(key);
+    forget(key);
+    hit = undefined;
+  }
 
   const pending = inFlight.get(key);
   if (pending) return hit ? hit.value : pending;

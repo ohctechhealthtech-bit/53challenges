@@ -47,24 +47,21 @@ public class SmallFunctionsController {
   private final CustomSessionVerifier customSession;
   private final UserRepository users;
   private final ObjectMapper mapper;
-  private final String upstreamBase;
-  private final String apiKey;
   private final HostPackagesService hostPackagesService;
+  private final com.fiftythree.challenges.host.MastersService masters;
   private final CallerResolver caller;
 
   public SmallFunctionsController(
       CustomSessionVerifier customSession,
       UserRepository users,
       ObjectMapper mapper,
-      @Value("${app.upstream.base-url}") String upstreamBase,
-      @Value("${app.upstream.api-key}") String apiKey,
       HostPackagesService hostPackagesService,
+      com.fiftythree.challenges.host.MastersService masters,
       CallerResolver caller) {
     this.customSession = customSession;
     this.users = users;
     this.mapper = mapper;
-    this.upstreamBase = upstreamBase;
-    this.apiKey = apiKey;
+    this.masters = masters;
     this.hostPackagesService = hostPackagesService;
     this.caller = caller;
   }
@@ -79,17 +76,25 @@ public class SmallFunctionsController {
    * who are admins here. The token is verified server-side and the role read
    * from the local User record.
    */
+  private com.fiftythree.challenges.security.CallerResolver sessionCaller;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setSessionCaller(com.fiftythree.challenges.security.CallerResolver c) {
+    this.sessionCaller = c;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/sessionRole")
   public ResponseEntity<?> sessionRole(@RequestBody(required = false) Map<String, Object> body) {
     try {
       Map<String, Object> request = body == null ? Map.of() : body;
-      CustomSessionVerifier.Session session =
-          customSession.verify(str(request.get("session_token")));
-      if (session == null) {
+      // Through CallerResolver: a logged-out, revoked or suspended session
+      // is refused like any other.
+      String email = sessionCaller == null ? null : sessionCaller.email(str(request.get("session_token")));
+      if (email == null) {
         return ResponseEntity.status(401).body(Map.of("error", "Invalid session"));
       }
-      String role = users.findRoleByEmail(session.email()).orElse("user");
-      return ResponseEntity.ok(Map.of("email", session.email(), "role", role));
+      String role = users.findRoleByEmail(email).orElse("user");
+      return ResponseEntity.ok(Map.of("email", email, "role", role));
     } catch (Exception e) {
       log.error("sessionRole failed", e);
       return ApiErrors.internal(e);
@@ -101,18 +106,26 @@ public class SmallFunctionsController {
   /**
    * Whether an email is barred from entering this season.
    *
-   * <p>No exclusion source exists yet, so everyone is eligible — the original
-   * was a placeholder too. It is kept rather than dropped because the entry
-   * flow calls it, and a 404 here would block entries outright.
+   * <p>From the exclusion list (Admin > Exclusions). Entry submission, paid
+   * entries and voting check the same list on the server.
    */
+  private com.fiftythree.challenges.operations.ExclusionService exclusionService;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setExclusionService(com.fiftythree.challenges.operations.ExclusionService s) {
+    this.exclusionService = s;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/exclusionGuard")
   public ResponseEntity<?> exclusionGuard(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
     String email = str(request.get("email")).toLowerCase().trim();
 
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("blocked", false);
-    out.put("reason", null);
+    // Admin > Exclusions (Phase 5): organisers, judges, staff and family.
+    boolean blocked = exclusionService != null && !email.isEmpty() && exclusionService.isExcluded(email);
+    out.put("blocked", blocked);
+    out.put("reason", blocked ? exclusionService.reasonFor(email) : null);
     if (!email.isEmpty()) {
       out.put("email", email);
     }
@@ -172,10 +185,7 @@ public class SmallFunctionsController {
   // --------------------------------------------------------------- hostServices
 
   /**
-   * Read-only proxy for the parent app's {@code hostServicesApi}.
-   *
-   * <p>Only list and get are forwarded, and the API key never reaches the
-   * browser — that is the entire reason this indirection exists.
+   * The add-on services (Admin > Masters & packages), read-only: list and get.
    */
   @PostMapping("/api/apps/{appId}/functions/hostServices")
   public ResponseEntity<?> hostServices(@RequestBody(required = false) Map<String, Object> body) {
@@ -188,16 +198,14 @@ public class SmallFunctionsController {
       return ResponseEntity.badRequest().body(Map.of("error", "Unsupported action: " + action));
     }
 
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", action);
-    payload.put("api_key", apiKey);
-    putIfPresent(payload, "key", str(request.get("key")));
-    putIfPresent(payload, "id", str(request.get("id")));
-    if (Boolean.TRUE.equals(request.get("include_inactive"))) {
-      payload.put("include_inactive", true);
+    if ("get".equals(action)) {
+      String key = str(request.get("key")).isEmpty() ? str(request.get("id")) : str(request.get("key"));
+      return masters.service(key)
+          .<ResponseEntity<?>>map(svc -> ResponseEntity.ok(Map.of("service", svc)))
+          .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Service not found")));
     }
-
-    return proxy(siblingFunction("hostServicesApi"), payload);
+    var list = masters.services(Boolean.TRUE.equals(request.get("include_inactive")));
+    return ResponseEntity.ok(Map.of("services", list, "count", list.size()));
   }
 
   // --------------------------------------------------------------- hostPackages
@@ -214,35 +222,6 @@ public class SmallFunctionsController {
   }
 
   // ----------------------------------------------------------------- plumbing
-
-  /**
-   * A sibling function on the parent app, derived from the configured base URL
-   * by swapping the trailing function name — the same trick
-   * challengeApiHelper.ts used, so one setting still points at everything.
-   */
-  private String siblingFunction(String name) {
-    return upstreamBase.replaceAll("/[^/]*$", "/" + name);
-  }
-
-  /** Forwards a payload upstream and returns its response body and status verbatim. */
-  private ResponseEntity<?> proxy(String url, Map<String, Object> payload) {
-    try {
-      HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-          .timeout(Duration.ofSeconds(20))
-          .header("Content-Type", "application/json")
-          .header("x-api-key", apiKey)
-          .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
-          .build();
-
-      HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-      return ResponseEntity.status(response.statusCode())
-          .contentType(MediaType.APPLICATION_JSON)
-          .body(response.body());
-    } catch (Exception e) {
-      log.error("Upstream proxy to {} failed", url, e);
-      return ApiErrors.internal(e);
-    }
-  }
 
   private static void putIfPresent(Map<String, Object> map, String key, String value) {
     if (value != null && !value.isEmpty()) {

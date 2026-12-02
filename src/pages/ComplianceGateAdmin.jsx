@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck, ShieldAlert, Loader2, RefreshCw, ChevronRight, ScrollText } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, Loader2, ScrollText } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import ComplianceGateEditor from '@/components/compliance/ComplianceGateEditor';
 
@@ -10,9 +10,14 @@ export default function ComplianceGateAdmin() {
   const [editing, setEditing] = React.useState(null);
   const [audit, setAudit] = React.useState(null);
   const [auditGate, setAuditGate] = React.useState(null);
-  const [syncing, setSyncing] = React.useState(false);
-  const [syncResult, setSyncResult] = React.useState('');
-  const [filter, setFilter] = React.useState('');
+  // Linked from a challenge page ("Entries paused"): open on that challenge.
+  const linked = React.useMemo(() => {
+    const q = new URLSearchParams(window.location.search);
+    return { id: q.get('challenge') || '', title: q.get('title') || '' };
+  }, []);
+  const [filter, setFilter] = React.useState(linked.id);
+  const [creating, setCreating] = React.useState(false);
+  const [createError, setCreateError] = React.useState('');
 
   const load = async () => {
     setLoading(true);
@@ -25,17 +30,21 @@ export default function ComplianceGateAdmin() {
 
   React.useEffect(() => { load(); }, []);
 
-  const sync = async () => {
-    setSyncing(true); setSyncResult('');
+  // One record for one challenge, created blocked — clearing it still needs
+  // every condition. Replaces the bulk sync, which the server no longer runs.
+  const createGate = async () => {
+    setCreating(true); setCreateError('');
     try {
-      const res = await base44.functions.invoke('complianceGate', { action: 'sync' });
-      const s = res.data?.sync;
-      if (s) setSyncResult(`Created ${s.created} gates (${s.grandfathered} grandfathered live, ${s.skipped} already existed) from ${s.total} upstream challenges.`);
+      const res = await base44.functions.invoke('complianceGate', {
+        action: 'create', challenge_id: linked.id, challenge_title: linked.title,
+      });
+      if (res.data?.error) throw new Error(res.data.error);
       await load();
+      if (res.data?.gate) setEditing(res.data.gate);
     } catch (e) {
-      setSyncResult(`Sync failed: ${e?.message || ''}`);
+      setCreateError(e?.response?.data?.error || e?.message || 'Could not create the compliance record.');
     }
-    setSyncing(false);
+    setCreating(false);
   };
 
   const openAudit = async (gate) => {
@@ -60,20 +69,11 @@ export default function ComplianceGateAdmin() {
             <ShieldCheck className="h-6 w-6 text-primary" /> Interim Legal Gate
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Manual compliance containment while legal advice is obtained. Blocking is enforced server-side on every entry, vote and publish this app proxies upstream.
+            Historical records only. These no longer decide when a challenge opens: admin-created challenges open on their dates, and host-requested ones open when the host signs them off from their dashboard.
           </p>
         </div>
-        <button
-          onClick={sync}
-          disabled={syncing}
-          className="inline-flex items-center gap-2 rounded-lg border border-border bg-white/5 px-4 py-2 text-sm font-semibold disabled:opacity-50"
-        >
-          {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          Sync from Challenge API
-        </button>
       </div>
 
-      {syncResult && <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">{syncResult}</p>}
 
       <div className="mt-5">
         <input
@@ -86,9 +86,25 @@ export default function ComplianceGateAdmin() {
 
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+      ) : linked.id && !gates.some((g) => g.challenge_id === linked.id) ? (
+        <div className="mt-10 rounded-xl border border-dashed border-border p-10 text-center space-y-3">
+          <p className="text-sm text-muted-foreground">
+            <strong className="text-foreground">{linked.title || linked.id}</strong> has no compliance record yet, so it stays blocked and entries are paused.
+            Create one to review and clear it. It starts blocked; clearing still needs every check below.
+          </p>
+          <button
+            onClick={createGate}
+            disabled={creating}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+          >
+            {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Create compliance record
+          </button>
+          {createError && <p className="text-xs text-destructive">{createError}</p>}
+        </div>
       ) : filtered.length === 0 ? (
         <div className="mt-10 rounded-xl border border-dashed border-border p-10 text-center">
-          <p className="text-sm text-muted-foreground">No gates yet. Run <strong>Sync from Challenge API</strong> to create a gate for every upstream challenge.</p>
+          <p className="text-sm text-muted-foreground">No compliance records match. Open a challenge whose entries are paused and use its <strong>Review on the Compliance Gate</strong> link to create one.</p>
         </div>
       ) : (
         <div className="mt-5 overflow-hidden rounded-xl border border-border">

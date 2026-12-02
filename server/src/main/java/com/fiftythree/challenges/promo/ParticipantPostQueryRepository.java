@@ -10,7 +10,7 @@ import org.springframework.data.repository.query.Param;
 public interface ParticipantPostQueryRepository
     extends JpaRepository<ParticipantPostEntity, String> {
 
-  @Query("select p from ParticipantPostEntity p where lower(p.ownerEmail) = lower(:email) "
+  @Query("select p from ParticipantPostEntity p where p.ownerEmail = :email "
       + "order by p.createdDate desc, p.id asc")
   List<ParticipantPostEntity> findByOwner(@Param("email") String email);
 }

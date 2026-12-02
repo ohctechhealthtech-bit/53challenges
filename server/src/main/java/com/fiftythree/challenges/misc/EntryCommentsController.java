@@ -59,7 +59,10 @@ public class EntryCommentsController {
       }
 
       String authorName = resolveAuthorName(str(request.get("session_token")));
-      if (authorName == null) {
+      // Through CallerResolver too, so a suspended or signed-out-everywhere
+      // account cannot comment with a session it still holds.
+      if (authorName == null
+          || (callerResolver != null && callerResolver.email(str(request.get("session_token"))) == null)) {
         return ResponseEntity.status(401).body(Map.of("error", "Please sign in to comment."));
       }
 
@@ -102,14 +105,24 @@ public class EntryCommentsController {
       String name = claims.get("name", String.class);
       String email = claims.get("email", String.class);
       if (email != null && !email.isBlank()) {
-        return name != null && !name.isBlank() ? name : email;
+        return name != null && !name.isBlank() ? name : NO_NAME;
       }
     }
     CustomSessionVerifier.Session session = customSession.verify(sessionToken);
     if (session == null) {
       return null;
     }
-    return session.name() != null && !session.name().isBlank() ? session.name() : session.email();
+    return session.name() != null && !session.name().isBlank() ? session.name() : NO_NAME;
+  }
+
+  /** Comments are public: an email address is never shown in place of a name. */
+  static final String NO_NAME = "53 Challenges member";
+
+  private com.fiftythree.challenges.security.CallerResolver callerResolver;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setCallerResolver(com.fiftythree.challenges.security.CallerResolver callerResolver) {
+    this.callerResolver = callerResolver;
   }
 
   /** A 24-character hex id, the shape every existing row uses. */

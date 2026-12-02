@@ -3,6 +3,7 @@ import { Loader2, Upload, Save, Check, Image as ImageIcon } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { useSiteSettings, refreshSiteSettings, DEFAULT_LOGO_URL } from '@/hooks/useSiteSettings';
 import FontSettings from '@/components/dashboard/FontSettings';
+import { uploadFile } from '@/lib/uploadFile';
 
 /**
  * Admin branding panel — upload/paste a logo URL and persist it as a
@@ -26,7 +27,7 @@ export default function BrandingSettings() {
     if (!file) return;
     setUploading(true);
     try {
-      const res = await base44.integrations.Core.UploadFile({ file });
+      const res = await uploadFile(file);
       const url = res?.file_url || res?.data?.file_url;
       if (url) setLogoUrl(url);
     } catch {

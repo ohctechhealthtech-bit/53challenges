@@ -3,17 +3,13 @@ package com.fiftythree.challenges.upstream;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fiftythree.challenges.auth.LocalAccountService;
 import com.fiftythree.challenges.compliance.ComplianceAuditService;
 import com.fiftythree.challenges.lifecycle.LifecycleGateService;
 import com.fiftythree.challenges.security.CustomSessionVerifier;
 import com.fiftythree.challenges.security.JwtService;
 import com.fiftythree.challenges.support.RateLimiter;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.support.ApiErrors;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,7 +19,6 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -54,6 +49,20 @@ public class ChallengeApiController {
 
   private static final Logger log = LoggerFactory.getLogger(ChallengeApiController.class);
 
+  private com.fiftythree.challenges.catalog.AdminChallengeActions challengeActions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setChallengeActions(com.fiftythree.challenges.catalog.AdminChallengeActions a) {
+    this.challengeActions = a;
+  }
+
+  private com.fiftythree.challenges.security.SessionCookies sessionCookies;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setSessionCookies(com.fiftythree.challenges.security.SessionCookies c) {
+    this.sessionCookies = c;
+  }
+
   private static final Set<String> GET_ACTIONS =
       Set.of("challenges", "entries", "votes", "classes");
 
@@ -72,10 +81,35 @@ public class ChallengeApiController {
   private static final Set<String> GATED_WRITE_ACTIONS =
       Set.of("submit_entry", "cast_vote", "publish_challenge", "update_challenge");
 
+  /**
+   * The only writes forwarded to the parent API (which receives our API key
+   * with them). Anything else used to be passed straight through, anonymously
+   * - including cast_vote and submit_entry, which must go through castVote and
+   * submitChallengeEntry so the voter / entrant comes from the session.
+   */
+  static final Set<String> PROXY_WRITES = Set.of(
+      "login", "forgot_password", "reset_password", "verify_reset",
+      "submit_judge_application", "categories",
+      "check_email", "my_classes", "my_details");
+
+  /** Proxied actions about a person: signed-in only, and always about themselves. */
+  static final Set<String> SELF_ONLY = Set.of("check_email", "my_classes", "my_details");
+
   /** Never visible to an anonymous caller. */
   private static final Set<String> BLOCKED_STATUSES = Set.of("draft", "archived", "deleted");
 
-  /** Our action names mapped onto the parent's forgotPassword contract. */
+  /** "Create account", handled here: codes go out through our own mail server. */
+  private static final Set<String> SIGNUP_ACTIONS =
+      Set.of("register", "verify_registration", "resend_registration");
+
+  /** Google sign-in was removed; these must not fall through to the upstream. */
+  /**
+   * Google sign-in is answered here, never forwarded upstream (where the
+   * parent's own Google sign-in would otherwise accept them).
+   */
+  private static final Set<String> GOOGLE_ACTIONS = Set.of("google_login", "google_config");
+
+  /** The password-reset actions, all answered by LocalAccountService. */
   private static final Map<String, String> RESET_ACTIONS = Map.of(
       "forgot_password", "request",
       "verify_reset", "verify",
@@ -84,20 +118,37 @@ public class ChallengeApiController {
   /** How many upstream entry counts to fetch at once for the totals view. */
   private static final int TOTALS_BATCH = 6;
 
-  private final HttpClient http =
-      HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
   private final ChallengeApiClient upstream;
   private final LifecycleGateService gates;
   private final ComplianceAuditService audit;
   private final CustomSessionVerifier sessions;
   private final JwtService jwt;
+  private final LocalAccountService localAccounts;
+  private final com.fiftythree.challenges.security.CallerResolver caller;
 
   /** Sign-in attempts per address. See AuthController for the reasoning. */
+  private final RateLimiter resetLookups =
+      new RateLimiter(10, java.time.Duration.ofMinutes(15));
+
+  /** The visitor's address: the last X-Forwarded-For hop, which nginx appends itself. */
+  private static String callerIp() {
+    var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+    if (!(attrs instanceof org.springframework.web.context.request.ServletRequestAttributes s)) {
+      return "unknown";
+    }
+    var req = s.getRequest();
+    String fwd = req.getHeader("X-Forwarded-For");
+    if (fwd != null && !fwd.isBlank()) {
+      String[] hops = fwd.split(",");
+      return hops[hops.length - 1].trim();
+    }
+    return req.getRemoteAddr();
+  }
+
   private final RateLimiter loginAttempts =
       new RateLimiter(10, java.time.Duration.ofMinutes(15));
   private final ObjectMapper mapper;
-  private final String googleClientId;
 
   public ChallengeApiController(
       ChallengeApiClient upstream,
@@ -106,14 +157,29 @@ public class ChallengeApiController {
       CustomSessionVerifier sessions,
       JwtService jwt,
       ObjectMapper mapper,
-      @Value("${app.google.client-id:}") String googleClientId) {
+      LocalAccountService localAccounts,
+      com.fiftythree.challenges.security.CallerResolver caller) {
+    this.caller = caller;
+    this.localAccounts = localAccounts;
     this.upstream = upstream;
     this.gates = gates;
     this.audit = audit;
     this.sessions = sessions;
     this.jwt = jwt;
     this.mapper = mapper;
-    this.googleClientId = googleClientId;
+  }
+
+
+  /** Challenges hidden on this site (optional, so tests can build without it). */
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
+  }
+
+  private boolean hidden(String challengeId) {
+    return hidden != null && hidden.isHidden(challengeId);
   }
 
   @PostMapping("/api/apps/{appId}/functions/challengeApi")
@@ -133,6 +199,15 @@ public class ChallengeApiController {
       }
       if ("exchange_token".equals(action)) {
         return exchangeToken(request);
+      }
+      if (SIGNUP_ACTIONS.contains(action)) {
+        return signup(action, request);
+      }
+      if ("sign_out_everywhere".equals(action)) {
+        return signOutEverywhere(request);
+      }
+      if (GOOGLE_ACTIONS.contains(action)) {
+        return google(action, request);
       }
       if (RESET_ACTIONS.containsKey(action)) {
         return passwordReset(action, request);
@@ -175,34 +250,55 @@ public class ChallengeApiController {
       // A draft challenge's entries must not be exposed either, so the parent
       // challenge's own status is checked first.
       String cid = firstNonBlank(str(request.get("challenge_id")), str(request.get("id")));
-      if (!cid.isEmpty() && !isPubliclyVisible(cid)) {
+      if (!cid.isEmpty() && (hidden(cid) || !isPubliclyVisible(cid))) {
         return ResponseEntity.ok(Map.of("entries", List.of(), "count", 0));
       }
     }
 
-    UpstreamResponse res =
-        upstream.getFrom(upstream.sibling("publicChallengeApi"), action, params);
-
-    if ("challenges".equals(action) && res.status() / 100 == 2) {
-      return ResponseEntity.ok(filterChallenges(res.body()));
+    if ("challenges".equals(action)) {
+      // This site's own catalogue (migration/REMOVE-BASE44.md, Phase 1).
+      ObjectNode body = mapper.createObjectNode();
+      var list = mapper.createArrayNode();
+      upstream.challenges(params).forEach(list::add);
+      body.set("challenges", list);
+      body.put("count", list.size());
+      return ResponseEntity.ok(filterChallenges(body));
     }
-    return ResponseEntity.status(res.status()).body(res.body());
+
+    if ("entries".equals(action)) {
+      // This site's own entries (Phase 2), filtered and stripped below.
+      String cid = firstNonBlank(str(request.get("challenge_id")), str(request.get("id")));
+      ObjectNode body = mapper.createObjectNode();
+      var list = mapper.createArrayNode();
+      upstream.entries(cid, 500).forEach(list::add);
+      body.set("entries", list);
+      body.put("count", list.size());
+      return ResponseEntity.ok(dropHiddenEntries(body));
+    }
+    if ("votes".equals(action)) {
+      String cid = firstNonBlank(str(request.get("challenge_id")), str(request.get("id")));
+      Map<String, Object> counts = new LinkedHashMap<>();
+      long total = 0;
+      for (JsonNode e : upstream.entries(cid, 500)) {
+        long n = e.path("community_votes").asLong(0);
+        counts.put(e.path("id").asText(""), n);
+        total += n;
+      }
+      return ResponseEntity.ok(Map.of("counts", counts, "total", total));
+    }
+
+    // "classes": a parent-only feature with no data on this site.
+    return ResponseEntity.ok(Map.of("classes", List.of(), "count", 0));
   }
 
   /** Whether a challenge may be shown to an anonymous caller. */
   private boolean isPubliclyVisible(String challengeId) {
-    UpstreamResponse res = upstream.getFrom(upstream.sibling("publicChallengeApi"),
-        "challenges", Map.of("id", challengeId));
-    JsonNode challenge = res.body().path("challenges").isArray()
-        && res.body().path("challenges").size() > 0
-        ? res.body().path("challenges").get(0)
-        : res.body().path("challenge");
-    if (challenge.isMissingNode() || challenge.isNull()) {
-      // Unknown upstream: let the entries call answer for itself rather than
-      // hiding a challenge this proxy simply could not look up.
-      return true;
+    List<JsonNode> found = upstream.challenges(Map.of("id", challengeId));
+    if (found.isEmpty()) {
+      // Not a challenge of ours: nothing to show for it.
+      return false;
     }
-    return isPublicStatus(challenge);
+    return isPublicStatus(found.get(0));
   }
 
   /** Removes non-public challenges from a response and corrects the count. */
@@ -232,14 +328,64 @@ public class ChallengeApiController {
     return parsed;
   }
 
-  private static boolean isPublicStatus(JsonNode challenge) {
+  private boolean isPublicStatus(JsonNode challenge) {
     return !BLOCKED_STATUSES.contains(
-        challenge.path("status").asText("").toLowerCase().trim());
+        challenge.path("status").asText("").toLowerCase().trim())
+        && !hidden(challenge.path("id").asText(""));
+  }
+
+  /**
+   * Public entry lists: drops entries of hidden challenges and children's
+   * entries without guardian approval, and strips private fields (contact,
+   * guardian, date of birth, NDIS ...) — this list is open to anyone, and the
+   * browser was the only thing filtering children out.
+   */
+  private JsonNode dropHiddenEntries(JsonNode body) {
+    if (!(body instanceof ObjectNode parsed)) {
+      return body;
+    }
+    if (parsed.path("entry").isObject()) {
+      ObjectNode one = (ObjectNode) parsed.path("entry");
+      if (com.fiftythree.challenges.support.PublicEntryView.isUnapprovedChild(one)) {
+        parsed.remove("entry");
+      } else {
+        com.fiftythree.challenges.support.PublicEntryView.sanitize(one);
+      }
+    }
+    if (!parsed.path("entries").isArray()) {
+      return parsed;
+    }
+    var kept = mapper.createArrayNode();
+    for (JsonNode e : parsed.path("entries")) {
+      if (hidden(e.path("challenge_id").asText(""))
+          || com.fiftythree.challenges.support.PublicEntryView.isUnapprovedChild(e)) {
+        continue;
+      }
+      kept.add(e instanceof ObjectNode o
+          ? com.fiftythree.challenges.support.PublicEntryView.sanitize(o) : e);
+    }
+    if (kept.size() != parsed.path("entries").size()) {
+      parsed.set("entries", kept);
+      if (parsed.has("count")) parsed.put("count", kept.size());
+    }
+    return parsed;
   }
 
   // ──────────────────────────────── writes ─────────────────────────────────
 
   private ResponseEntity<?> write(String action, Map<String, Object> request) {
+    if (!PROXY_WRITES.contains(action)) {
+      return ResponseEntity.status(400).body(Map.of("error", "Unknown action: " + action));
+    }
+    if (SELF_ONLY.contains(action)) {
+      String self = caller.email(str(request.get("session_token")));
+      if (self == null) {
+        return ResponseEntity.status(401).body(Map.of("error", "Please sign in."));
+      }
+      Map<String, Object> own = new LinkedHashMap<>(request);
+      own.put("email", self);
+      request = own;
+    }
     if (GATED_WRITE_ACTIONS.contains(action)) {
       String challengeId = challengeIdFrom(request);
       if (!challengeId.isEmpty()) {
@@ -262,8 +408,11 @@ public class ChallengeApiController {
       }
     }
 
-    if ("google_login".equals(action) && !str(request.get("access_token")).isEmpty()) {
-      return googleLogin(str(request.get("access_token")));
+    if ("login".equals(action) && caller.isSuspended(str(request.get("email")))) {
+      // Suspended in user management: no session, whichever account system
+      // holds the password.
+      return ResponseEntity.status(403).body(Map.of(
+          "success", false, "error", "This account is suspended. Please contact 53 Challenges."));
     }
 
     if ("login".equals(action)) {
@@ -277,73 +426,38 @@ public class ChallengeApiController {
       }
     }
 
-    Map<String, Object> payload = new LinkedHashMap<>(request);
-    UpstreamResponse res = upstream.postTo(upstream.sibling("publicChallengeApi"), payload);
-
-    if ("login".equals(action) && res.status() / 100 == 2) {
-      loginAttempts.clear(str(request.get("email")).toLowerCase().trim());
-      return ResponseEntity.ok(attachSessionToken(res.body()));
-    }
-    if ("google_config".equals(action) && !googleClientId.isBlank()
-        && res.body() instanceof ObjectNode config) {
-      config.put("clientId", googleClientId);
-      return ResponseEntity.status(res.status()).body(config);
-    }
-    return ResponseEntity.status(res.status()).body(res.body());
-  }
-
-  /**
-   * Signs in with Google, validating the token against Google directly.
-   *
-   * <p>Deliberately not forwarded to the upstream google_login, which checks
-   * the token against a different, hardcoded client id and therefore rejects
-   * tokens issued for this app.
-   */
-  private ResponseEntity<?> googleLogin(String accessToken) {
-    try {
-      HttpRequest req = HttpRequest.newBuilder(
-              URI.create("https://www.googleapis.com/oauth2/v3/userinfo"))
-          .timeout(Duration.ofSeconds(20))
-          .header("Authorization", "Bearer " + accessToken)
-          .GET()
-          .build();
-      HttpResponse<String> response = http.send(req, HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() / 100 != 2) {
-        return ResponseEntity.status(401)
-            .body(Map.of("success", false, "error", "Invalid Google login token"));
+    if ("login".equals(action)) {
+      // Accounts are this site's own (migration/REMOVE-BASE44.md, Phase 3).
+      // One message for every failure, so it cannot reveal which addresses
+      // have accounts; it says how people from before the move get in.
+      String email = str(request.get("email")).toLowerCase().trim();
+      com.fiftythree.challenges.auth.AuthenticatedUser user =
+          localAccounts.login(email, str(request.get("password"))).orElse(null);
+      if (user == null) {
+        return ResponseEntity.status(401).body(Map.of("success", false, "error",
+            "Invalid email or password. If you joined before 30 November 2026, choose "
+                + "\"Forgot password\" once to set a new password."));
       }
-
-      JsonNode profile = mapper.readTree(response.body());
-      String email = profile.path("email").asText("");
-      if (email.isEmpty()) {
-        return ResponseEntity.badRequest()
-            .body(Map.of("success", false, "error", "Google account has no email"));
-      }
-
-      String name = firstNonBlank(
-          profile.path("name").asText(""),
-          profile.path("given_name").asText(""),
-          email.substring(0, email.indexOf('@')));
-      String uid = profile.path("sub").asText("");
-
-      Map<String, Object> user = new LinkedHashMap<>();
-      user.put("id", uid);
-      user.put("email", email);
-      user.put("full_name", name);
-      user.put("role", "user");
-
-      return ResponseEntity.ok(Map.of(
-          "success", true,
-          "user", user,
-          // Server-signed proof of identity: backend functions verify this
-          // rather than trusting an email in a request body.
-          "session_token", sessions.sign(email, name, uid),
-          "access_token", jwt.issue(email, name, uid)));
-    } catch (Exception e) {
-      log.error("Google login failed", e);
-      return ResponseEntity.status(500)
-          .body(Map.of("success", false, "error", "Google login failed: " + e.getMessage()));
+      loginAttempts.clear(email);
+      return ResponseEntity.ok(sessionFor(user));
     }
+
+    if ("submit_judge_application".equals(action)) {
+      return judgeApplication(request);
+    }
+
+    // Classes were a parent-only feature with no data on this site.
+    if ("my_classes".equals(action)) {
+      return ResponseEntity.ok(Map.of("classes", List.of(), "count", 0));
+    }
+    if ("my_details".equals(action)) {
+      return ResponseEntity.ok(myDetails(str(request.get("email"))));
+    }
+    if ("check_email".equals(action)) {
+      return ResponseEntity.ok(Map.of("exists", localAccounts.hasConfirmedAccount(str(request.get("email")))));
+    }
+    // Sponsor applications use the sponsorApplication function.
+    return ResponseEntity.status(400).body(Map.of("error", "Unknown action: " + action));
   }
 
 
@@ -359,32 +473,267 @@ public class ChallengeApiController {
    * proof of the same identity, and an invalid one is refused outright.
    */
   private ResponseEntity<?> exchangeToken(Map<String, Object> request) {
-    CustomSessionVerifier.Session session =
-        sessions.verify(str(request.get("session_token")));
-    if (session == null) {
-      return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
-    }
-    return ResponseEntity.ok(Map.of(
-        "success", true,
-        "access_token", jwt.issue(session.email(), session.name(), session.uid())));
+    // Retired: it minted a fresh credential from an old one without the
+    // revocation and suspension checks, so a stolen token outlived "sign out
+    // everywhere". Old browsers move to the cookie via authAdopt.
+    return ResponseEntity.status(410).body(Map.of("error", "Please sign in again."));
   }
-  /** Attaches both credentials — session token and JWT — to a successful login. */
-  private JsonNode attachSessionToken(JsonNode body) {
-    if (!(body instanceof ObjectNode parsed)) {
-      return body;
+
+  /**
+   * "Create account": register emails a code through our own mail server,
+   * verify_registration confirms it and signs the person in (same reply as a
+   * login), resend_registration emails a new code.
+   */
+  private ResponseEntity<?> signup(String action, Map<String, Object> request) {
+    String email = str(request.get("email"));
+    // Age gate, on the server: "Create account" needs a date of birth showing
+    // 16 or over. It is checked (not recorded) when the code is requested —
+    // the address is not proven yet, so nothing is written against it — and
+    // recorded once the code proves the person owns the address.
+    boolean needsAge = !"resend_registration".equals(action);
+    if (needsAge) {
+      if (ages == null) {
+        return ResponseEntity.status(503).body(Map.of(
+            "success", false, "error", "Sign-up is not available right now. Please try again later."));
+      }
+      var age = ages.check(str(request.get("date_of_birth")));
+      if (age.invalid()) {
+        return ResponseEntity.status(400).body(Map.of(
+            "success", false, "needs_age_confirmation", true,
+            "error", "Please enter your date of birth."));
+      }
+      if (age.blocked()) {
+        return ResponseEntity.status(403).body(Map.of(
+            "success", false, "underage", true,
+            "error", com.fiftythree.challenges.misc.AgeAttestationService.UNDERAGE_MESSAGE));
+      }
     }
-    String email = parsed.path("user").path("email").asText("");
-    if (!parsed.path("success").asBoolean(false) || email.isEmpty()) {
-      return parsed;
+    LocalAccountService.Outcome outcome = switch (action) {
+      case "register" -> localAccounts.register(
+          email, str(request.get("password")), str(request.get("full_name")));
+      case "verify_registration" -> localAccounts.verify(
+          email, str(request.get("code")), str(request.get("password")));
+      default -> localAccounts.resend(email);
+    };
+    if (!outcome.succeeded()) {
+      return ResponseEntity.status(outcome.status())
+          .body(Map.of("success", false, "error", outcome.error()));
     }
-    String name = parsed.path("user").path("full_name").asText("");
-    String uid = parsed.path("user").path("id").asText("");
-    parsed.put("session_token", sessions.sign(email, name, uid));
-    // The same identity as a JWT, which is what the entity API reads. The SDK
-    // sends it as a bearer header, where a body field cannot reach; the
-    // session token stays because every ported function still expects it.
-    parsed.put("access_token", jwt.issue(email, name, uid));
-    return parsed;
+    if (outcome.user() != null) {
+      // The code proved the address: record the date of birth. The first one
+      // on record wins, so this can still refuse (an earlier under-16 record).
+      var age = ages.record(outcome.user().email(), str(request.get("date_of_birth")));
+      if (age.blocked()) {
+        return ResponseEntity.status(403).body(Map.of(
+            "success", false, "underage", true,
+            "error", com.fiftythree.challenges.misc.AgeAttestationService.UNDERAGE_MESSAGE));
+      }
+      return ResponseEntity.ok(sessionFor(outcome.user()));
+    }
+    return ResponseEntity.ok(Map.of("success", true));
+  }
+
+  /** "Sign in with Google" (optional: off until GOOGLE_CLIENT_ID is set). */
+  private com.fiftythree.challenges.auth.GoogleIdTokenVerifier googleVerifier;
+
+  /** Records and checks the date of birth for new Google accounts (optional, so tests can build without it). */
+  private com.fiftythree.challenges.engine.EntryQueryRepository myEntries;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setMyEntries(com.fiftythree.challenges.engine.EntryQueryRepository entries) {
+    this.myEntries = entries;
+  }
+
+  /**
+   * What forms may fill in for the signed-in person: the name given at sign-up
+   * (or on their last entry), the date of birth recorded at sign-up, and the
+   * state of their last entry. Only ever their own (SELF_ONLY).
+   */
+  private Map<String, Object> myDetails(String email) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    String name = localAccounts.fullNameOf(email).orElse("");
+    String state = "";
+    if (myEntries != null) {
+      com.fiftythree.challenges.entity.EntryEntity last = myEntries.findByCreatorEmail(email).stream()
+          .filter(e -> e.getCreatedDate() != null)
+          .max(java.util.Comparator.comparing(com.fiftythree.challenges.entity.EntryEntity::getCreatedDate))
+          .orElse(null);
+      if (last != null) {
+        if (name.isEmpty() && last.getCreatorName() != null && !last.getCreatorName().contains("@")) {
+          name = last.getCreatorName().trim();
+        }
+        state = last.getState() == null ? "" : last.getState();
+      }
+    }
+    out.put("full_name", name);
+    out.put("date_of_birth", ages == null ? "" : ages.dateOfBirthOnRecord(email).orElse(""));
+    out.put("state", state);
+    return out;
+  }
+
+  private com.fiftythree.challenges.misc.AgeAttestationService ages;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAgeAttestationService(com.fiftythree.challenges.misc.AgeAttestationService ages) {
+    this.ages = ages;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setGoogleVerifier(com.fiftythree.challenges.auth.GoogleIdTokenVerifier googleVerifier) {
+    this.googleVerifier = googleVerifier;
+  }
+
+  /**
+   * google_config -> {enabled, client_id} for the button;
+   * google_login {credential} -> the same reply as a password login.
+   * The token must be Google-signed, for this site's client, unexpired and
+   * carry a verified email; the account is signed in, or created on first use.
+   */
+  private ResponseEntity<?> google(String action, Map<String, Object> request) {
+    boolean on = googleVerifier != null && googleVerifier.enabled();
+    if ("google_config".equals(action)) {
+      return ResponseEntity.ok(on
+          ? Map.of("enabled", true, "client_id", googleVerifier.clientId())
+          : Map.of("enabled", false));
+    }
+    if (!on) {
+      return ResponseEntity.status(503).body(Map.of(
+          "success", false, "error", "Google sign-in is not available. Please use your email and password."));
+    }
+    var google = googleVerifier.verify(str(request.get("credential"))).orElse(null);
+    if (google == null) {
+      return ResponseEntity.status(401).body(Map.of(
+          "success", false, "error", "We couldn't confirm your Google sign-in. Please try again."));
+    }
+    if (caller.isSuspended(google.email())) {
+      return ResponseEntity.status(403).body(Map.of(
+          "success", false, "error", "This account is suspended. Please contact 53 Challenges."));
+    }
+    // Age gate: Google says nothing about age, so a NEW account (no confirmed
+    // account here yet) needs a date of birth first, under the same 16+ rule
+    // as email sign-up. It is recorded (age_attestation) either way, so an
+    // under-age attempt leaves a trail. Existing accounts sign straight in.
+    if (!localAccounts.hasConfirmedAccount(google.email())) {
+      String dob = str(request.get("date_of_birth")).trim();
+      if (dob.isEmpty()) {
+        return ResponseEntity.status(409).body(Map.of(
+            "success", false, "needs_age_confirmation", true, "email", google.email(),
+            "error", "Please confirm your date of birth to create your account."));
+      }
+      if (ages == null) {
+        return ResponseEntity.status(503).body(Map.of(
+            "success", false, "error", "Google sign-up is not available right now. Please create an account with your email."));
+      }
+      com.fiftythree.challenges.misc.AgeAttestationService.Result age = ages.record(google.email(), dob);
+      if (age.invalid()) {
+        return ResponseEntity.status(400).body(Map.of(
+            "success", false, "needs_age_confirmation", true, "error", "Please enter a real date of birth."));
+      }
+      if (age.blocked()) {
+        return ResponseEntity.status(403).body(Map.of(
+            "success", false, "underage", true,
+            "error", com.fiftythree.challenges.misc.AgeAttestationService.UNDERAGE_MESSAGE));
+      }
+    }
+    return localAccounts.signInWithVerifiedEmail(google.email(), google.name())
+        .<ResponseEntity<?>>map(user -> ResponseEntity.ok(sessionFor(user)))
+        .orElseGet(() -> ResponseEntity.status(400).body(Map.of(
+            "success", false, "error", "That Google account has no usable email address.")));
+  }
+
+  /** The login reply for an account verified somewhere other than upstream. */
+  private Map<String, Object> sessionFor(com.fiftythree.challenges.auth.AuthenticatedUser user) {
+    Map<String, Object> profile = new LinkedHashMap<>();
+    profile.put("id", user.uid());
+    profile.put("email", user.email());
+    profile.put("full_name", user.name());
+    profile.put("role", "user");
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("success", true);
+    out.put("user", profile);
+    // The session goes in the HttpOnly cookie only; no token in the body.
+    sessionCookies.issue(user.email(), user.name(), user.uid());
+    return out;
+  }
+
+
+
+  /**
+   * "Become a judge": saved on this site's judges register as an application
+   * (Phase 4). The address must be confirmed with an emailed code first.
+   */
+  private ResponseEntity<?> judgeApplication(Map<String, Object> request) {
+    String email = str(request.get("email")).toLowerCase().trim();
+    if (judgingStore == null || emailVerification == null) {
+      return ResponseEntity.status(503).body(Map.of("success", false, "error", "Applications are unavailable."));
+    }
+    com.fiftythree.challenges.entity.EmailVerificationEntity verified;
+    try {
+      verified = emailVerification.check(email, "judge_application", str(request.get("verification_token")));
+    } catch (IllegalStateException e) {
+      return ResponseEntity.status(400).body(Map.of("success", false, "error", e.getMessage(),
+          "needs_verification", true));
+    }
+    Map<String, Object> result = judgingStore.submitApplication(request, email);
+    if (Boolean.TRUE.equals(result.get("success"))) {
+      emailVerification.consume(verified);
+      claimFiles(request.get("supporting_files"), request.get("works"));
+      inviteToLogin(email, str(request.get("full_name")));
+      return ResponseEntity.ok(result);
+    }
+    return ResponseEntity.status(Boolean.TRUE.equals(result.get("duplicate")) ? 409 : 400).body(result);
+  }
+
+  private com.fiftythree.challenges.auth.LocalAccountService loginInvites;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLoginInvites(com.fiftythree.challenges.auth.LocalAccountService s) {
+    this.loginInvites = s;
+  }
+
+  /** A login for someone who has just used a form without one (never fails the form). */
+  private void inviteToLogin(String email, String name) {
+    if (loginInvites == null || email == null || email.isBlank()) return;
+    try {
+      loginInvites.inviteContact(email, name);
+    } catch (Exception e) {
+      org.slf4j.LoggerFactory.getLogger(getClass()).warn("Login invitation for {} failed: {}", email, e.toString());
+    }
+  }
+
+  private com.fiftythree.challenges.media.MediaStorage mediaStorage;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setMediaStorage(com.fiftythree.challenges.media.MediaStorage s) {
+    this.mediaStorage = s;
+  }
+
+  /** Makes the form's uploaded files public now that it has been submitted. */
+  private void claimFiles(Object... urls) {
+    if (mediaStorage == null) return;
+    for (Object u : urls) {
+      if (u instanceof java.util.Collection<?> c) {
+        for (Object item : c) {
+          if (item instanceof Map<?, ?> m) {
+            claimFiles(m.get("url"), m.get("file_url"));
+          } else {
+            claimFiles(item);
+          }
+        }
+      } else if (u != null) {
+        mediaStorage.claim(String.valueOf(u));
+      }
+    }
+  }
+
+  private com.fiftythree.challenges.judging.local.JudgingStore judgingStore;
+  private com.fiftythree.challenges.verification.EmailVerificationService emailVerification;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudging(com.fiftythree.challenges.judging.local.JudgingStore judgingStore,
+      com.fiftythree.challenges.verification.EmailVerificationService emailVerification) {
+    this.judgingStore = judgingStore;
+    this.emailVerification = emailVerification;
   }
 
   // ───────────────────────────── other actions ─────────────────────────────
@@ -402,10 +751,11 @@ public class ChallengeApiController {
     if (truthy(request.get("include_inactive"))) {
       params.put("include_inactive", "true");
     }
-    UpstreamResponse direct =
-        upstream.getFrom(upstream.sibling("publicChallengeApi"), "categories", params);
-    if (direct.status() / 100 == 2 && direct.body().path("categories").isArray()) {
-      return ResponseEntity.ok(direct.body());
+    if (challengeActions != null) {
+      List<Map<String, Object>> local = challengeActions.categoryList();
+      if (!local.isEmpty()) {
+        return ResponseEntity.ok(Map.of("categories", local, "count", local.size()));
+      }
     }
 
     Map<String, String[]> seen = new LinkedHashMap<>();
@@ -442,11 +792,9 @@ public class ChallengeApiController {
    */
   private ResponseEntity<?> entryTotals() {
     List<JsonNode> challenges = upstream.challenges(Map.of("limit", "500"));
-    int entries = 0;
-    for (int i = 0; i < challenges.size(); i += TOTALS_BATCH) {
-      for (JsonNode c : challenges.subList(i, Math.min(i + TOTALS_BATCH, challenges.size()))) {
-        entries += upstream.entries(c.path("id").asText(""), 500).size();
-      }
+    long entries = 0;
+    for (JsonNode c : challenges) {
+      entries += c.path("submission_count").asLong(0);
     }
     return ResponseEntity.ok(Map.of("challenges", challenges.size(), "entries", entries));
   }
@@ -457,22 +805,59 @@ public class ChallengeApiController {
    * <p>No API key is sent: the parent's forgotPassword is a public endpoint,
    * and forwarding the key would widen where it travels for no benefit.
    */
+  /** Ends every session of the signed-in person, on every device (this one too). */
+  private ResponseEntity<?> signOutEverywhere(Map<String, Object> request) {
+    String email = caller.email(str(request.get("session_token")));
+    if (email == null) {
+      return ResponseEntity.status(401).body(Map.of("error", "Please sign in."));
+    }
+    if (revocations == null || !revocations.revokeAll(email)) {
+      return ResponseEntity.status(503).body(Map.of(
+          "error", "Signing out other devices is not available right now."));
+    }
+    return ResponseEntity.ok(Map.of("success", true));
+  }
+
+  private com.fiftythree.challenges.security.SessionRevocations revocations;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setRevocations(com.fiftythree.challenges.security.SessionRevocations revocations) {
+    this.revocations = revocations;
+  }
+
   private ResponseEntity<?> passwordReset(String action, Map<String, Object> request) {
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", RESET_ACTIONS.get(action));
+    // Every reset is this site's own (Phase 3). A link from the main 53 site
+    // no longer works: the reply asks for a new one, which comes from here.
+    String token = str(request.get("token"));
     if ("forgot_password".equals(action)) {
-      payload.put("email", str(request.get("email")));
+      // The reply says whether an account exists, so lookups are limited
+      // per IP address: enough for a person, not for checking a list.
+      if (!resetLookups.allow("ip:" + callerIp())) {
+        return ResponseEntity.status(429).body(Map.of("success", false,
+            "error", "Too many attempts. Please wait a few minutes and try again."));
+      }
+      LocalAccountService.Outcome outcome = localAccounts.requestReset(str(request.get("email")));
+      if (outcome.status() == 404) {
+        return ResponseEntity.status(404).body(Map.of("success", false, "no_account", true,
+            "error", outcome.error()));
+      }
+      return localReset(outcome, Map.of("success", true));
     }
     if ("verify_reset".equals(action)) {
-      payload.put("token", str(request.get("token")));
+      LocalAccountService.Outcome outcome = localAccounts.checkReset(token);
+      // The reset page reads `valid`, and expects a 200 either way.
+      return ResponseEntity.ok(outcome.succeeded()
+          ? Map.of("valid", true)
+          : Map.of("valid", false, "error", outcome.error()));
     }
-    if ("reset_password".equals(action)) {
-      payload.put("token", str(request.get("token")));
-      payload.put("newPassword", firstNonBlank(
-          str(request.get("new_password")), str(request.get("newPassword"))));
-    }
-    UpstreamResponse res = upstream.postTo(upstream.sibling("forgotPassword"), payload);
-    return ResponseEntity.status(res.status()).body(res.body());
+    return localReset(localAccounts.completeReset(token, firstNonBlank(
+        str(request.get("new_password")), str(request.get("newPassword")))), Map.of("success", true));
+  }
+
+  private static ResponseEntity<?> localReset(LocalAccountService.Outcome outcome, Map<String, Object> ok) {
+    return outcome.succeeded()
+        ? ResponseEntity.ok(ok)
+        : ResponseEntity.status(outcome.status()).body(Map.of("success", false, "error", outcome.error()));
   }
 
   // ─────────────────────────────── plumbing ────────────────────────────────

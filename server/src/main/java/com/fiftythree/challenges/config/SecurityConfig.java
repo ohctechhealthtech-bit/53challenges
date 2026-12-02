@@ -51,6 +51,9 @@ public class SecurityConfig {
             // real problem is a route that does not exist. Permitting it lets
             // a 404 report itself as a 404.
             .requestMatchers("/error").permitAll()
+            // Stripe's server calls this; it is authenticated by the
+            // Stripe-Signature HMAC inside StripeWebhookController.
+            .requestMatchers("/api/stripe/webhook").permitAll()
             .anyRequest().authenticated())
         // Security headers on every API response.
         //

@@ -103,24 +103,6 @@ public class MyStuffController {
         out.add(row);
       }
 
-      // Entries submitted on the main site stay editable until a reviewer has
-      // decided on them; the update is pushed back to that site.
-      JsonNode upstreamBody = upstream.postTo(
-          upstream.sibling("publicChallengeApi"),
-          Map.of("action", "my_entries", "email", email)).body();
-      for (JsonNode e : upstreamBody.path("entries")) {
-        Map<String, Object> row = toMap(e);
-        String status = e.path("status").asText("pending");
-        boolean pending = "pending".equals(status) || "rejected".equals(status);
-        row.put("main_site", true);
-        row.put("editable", pending);
-        row.put("locked_reason", pending
-            ? ""
-            : firstNonBlank(e.path("locked_reason").asText(""),
-                "This entry has been reviewed — it can no longer be edited."));
-        out.add(row);
-      }
-
       return ResponseEntity.ok(Map.of("entries", out, "count", out.size()));
     } catch (Exception e) {
       log.error("myEntries failed", e);
@@ -180,8 +162,7 @@ public class MyStuffController {
       List<Map<String, Object>> out = new ArrayList<>();
       Set<String> resolvedLocally = new HashSet<>();
       for (EntryEntity e : entries.findByIdIn(allEntryIds)) {
-        Map<String, Object> row = toMap(e);
-        row.remove("creator_email");
+        Map<String, Object> row = publicEntry(toMap(e));
         row.put("voted_at", votedAt.get(e.getId()));
         out.add(row);
         resolvedLocally.add(e.getId());
@@ -207,7 +188,7 @@ public class MyStuffController {
           if (!group.getValue().contains(id) || resolvedLocally.contains(id)) {
             continue;
           }
-          Map<String, Object> row = toMap(e);
+          Map<String, Object> row = publicEntry(toMap(e));
           row.put("challenge_title", title);
           row.put("challenge_id", challengeId);
           row.put("voted_at", votedAt.get(id));
@@ -223,6 +204,33 @@ public class MyStuffController {
   }
 
   // ------------------------------------------------------------------ plumbing
+
+  /**
+   * Fields of SOMEONE ELSE's entry a voter may see. An allow-list: the whole
+   * entry used to go out minus the entrant's email, which still carried the
+   * guardian's name, email, mobile and address and the reviewer's email.
+   */
+  private static final Set<String> PUBLIC_ENTRY_FIELDS = Set.of(
+      "id", "challenge_id", "challenge_title", "title", "description", "creator_name",
+      "category", "division", "work_type", "work_text", "work_link", "status",
+      "vote_count", "is_winner", "is_finalist", "finalist_week", "submitted_at",
+      "created_date", "media_url", "image_url", "video_url", "file_url",
+      "thumbnail_url", "cover_image", "file_urls", "media_urls", "community_votes");
+
+  static Map<String, Object> publicEntry(Map<String, Object> full) {
+    Map<String, Object> row = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> f : full.entrySet()) {
+      if (PUBLIC_ENTRY_FIELDS.contains(f.getKey())) {
+        row.put(f.getKey(), f.getValue());
+      }
+    }
+    // A child's surname is not shown to other people.
+    if (Boolean.TRUE.equals(full.get("is_minor")) && row.get("creator_name") instanceof String name) {
+      String first = name.trim().split("\\s+")[0];
+      row.put("creator_name", first);
+    }
+    return row;
+  }
 
   private Map<String, Object> toMap(Object o) {
     return mapper.convertValue(o, new com.fasterxml.jackson.core.type.TypeReference<>() {});

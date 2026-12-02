@@ -4,8 +4,10 @@
  */
 export default function RecommendedBadge() {
   return (
-    <span className="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
-      Recommended for you
+    // Solid colours rather than tints: it sits on the white host wizard and on
+    // dark photo tiles, and the pale tint was unreadable on both at 10px.
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-semibold leading-none text-white shadow-sm">
+      Recommended
     </span>
   );
 }

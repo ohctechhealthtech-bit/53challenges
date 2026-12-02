@@ -54,8 +54,8 @@ Suggest one challenge with:
   };
 
   return (
-    <div className="rounded-lg border border-orange-200 bg-orange-50 p-3 space-y-2">
-      <div className="flex items-center gap-2 text-sm font-medium text-orange-800">
+    <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 p-3 space-y-2">
+      <div className="flex items-center gap-2 text-sm font-medium text-orange-400">
         <Sparkles className="w-4 h-4" /> AI Suggestion
       </div>
       <div className="flex gap-2">
@@ -63,7 +63,7 @@ Suggest one challenge with:
           value={hint}
           onChange={e => setHint(e.target.value)}
           placeholder="Optional idea, e.g. spring, pottery, nature..."
-          className="bg-white"
+          className="bg-card"
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); generate(); } }}
         />
         <Button type="button" onClick={generate} disabled={loading} className="bg-orange-600 hover:bg-orange-700 text-white shrink-0 gap-1.5">
@@ -71,7 +71,7 @@ Suggest one challenge with:
           Suggest
         </Button>
       </div>
-      <p className="text-xs text-orange-700/80">Only fills fields that are still empty — anything you've already written is kept.</p>
+      <p className="text-xs text-orange-400/80">Only fills fields that are still empty — anything you've already written is kept.</p>
     </div>
   );
 }

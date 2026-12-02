@@ -10,7 +10,6 @@ import com.fiftythree.challenges.entity.JudgeProfileEntity;
 import com.fiftythree.challenges.entity.MessageEntity;
 import com.fiftythree.challenges.entity.PartnerInquiryEntity;
 import com.fiftythree.challenges.entity.SponsorProfileEntity;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -34,17 +33,17 @@ public class AdminQueueService {
 
   private final EntryQueryRepository entries;
   private final AdminQueueRepositories repos;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.host.HostRequestStore hostRequests;
   private final ObjectMapper mapper;
 
   public AdminQueueService(
       EntryQueryRepository entries,
       AdminQueueRepositories repos,
-      ChallengeApiClient upstream,
+      com.fiftythree.challenges.host.HostRequestStore hostRequests,
       ObjectMapper mapper) {
     this.entries = entries;
     this.repos = repos;
-    this.upstream = upstream;
+    this.hostRequests = hostRequests;
     this.mapper = mapper;
   }
 
@@ -115,19 +114,14 @@ public class AdminQueueService {
   }
 
   /**
-   * Ideas submitted through "Tell us your idea", which live on the parent app.
+   * Ideas submitted through "Tell us your idea" (Admin > Host requests).
    *
    * <p>Returns empty when the parent is unreachable, matching the original: one
    * upstream outage should cost a tile, not the whole dashboard.
    */
   private List<Map<String, Object>> newIdeas() {
     try {
-      JsonNode body = upstream.postTo(upstream.sibling("hostIdeaApi"),
-          Map.of("action", "ideas", "limit", "200")).body();
-      JsonNode list = body.path("ideas").isArray() ? body.path("ideas") : body.path("requests");
-      if (!list.isArray()) {
-        return List.of();
-      }
+      List<com.fasterxml.jackson.databind.node.ObjectNode> list = hostRequests.byGroup("ideas");
       List<Map<String, Object>> out = new ArrayList<>();
       for (JsonNode rec : list) {
         String status = rec.path("status").asText("new");
@@ -142,7 +136,7 @@ public class AdminQueueService {
       }
       return out;
     } catch (Exception e) {
-      log.warn("Could not load challenge ideas from the parent app: {}", e.toString());
+      log.warn("Could not load challenge ideas: {}", e.toString());
       return List.of();
     }
   }

@@ -15,17 +15,17 @@ public interface MessageQueryRepository extends JpaRepository<MessageEntity, Str
    * unread — so the predicate spells that out rather than testing
    * {@code read = false}, which in SQL never matches null.
    */
-  @Query("select m from MessageEntity m where lower(m.participantEmail) = :email "
+  @Query("select m from MessageEntity m where m.participantEmail = :email "
       + "and m.sender = 'team' and (m.read is null or m.read = false)")
   List<MessageEntity> findUnreadFromTeam(@Param("email") String email);
 
   /** Unread messages a participant sent to the team, for one thread. */
-  @Query("select m from MessageEntity m where lower(m.participantEmail) = :email "
+  @Query("select m from MessageEntity m where m.participantEmail = :email "
       + "and m.sender = 'user' and (m.read is null or m.read = false)")
   List<MessageEntity> findUnreadFromUser(@Param("email") String email);
 
   /** One participant's thread, oldest first, as a conversation reads. */
-  @Query("select m from MessageEntity m where lower(m.participantEmail) = :email "
+  @Query("select m from MessageEntity m where m.participantEmail = :email "
       + "order by m.createdDate asc, m.id asc")
   List<MessageEntity> findThread(@Param("email") String email);
 

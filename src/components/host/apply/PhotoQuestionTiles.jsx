@@ -13,7 +13,7 @@ export default function PhotoQuestionTiles({ options, images, value, onChange, r
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-labelledby="wizard-question">
       {options.map((o) => (
         <PhotoTile
           key={o.value}

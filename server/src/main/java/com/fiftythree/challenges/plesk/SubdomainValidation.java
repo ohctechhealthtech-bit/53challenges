@@ -159,7 +159,8 @@ public final class SubdomainValidation {
         return Result.invalid("Git URL must use HTTPS (https://).");
       }
       String host = parsed.getHost();
-      if (host == null || !host.contains("github.com")) {
+      // Exact host: contains("github.com") accepted github.com.attacker.example.
+      if (host == null || !(host.equalsIgnoreCase("github.com") || host.equalsIgnoreCase("www.github.com"))) {
         return Result.invalid("Git URL must point to a GitHub repository.");
       }
       String path = parsed.getPath();

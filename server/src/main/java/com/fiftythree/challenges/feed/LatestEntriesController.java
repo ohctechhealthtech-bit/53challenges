@@ -80,16 +80,37 @@ public class LatestEntriesController {
     this.entries = entries;
   }
 
+  /** Challenges hidden on this site contribute no entries (optional for tests). */
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
+  }
+
+  private static final long CACHE_MS = 30_000;
+
+  private record Cached(long at, Map<String, Object> body) {}
+
+  private final java.util.concurrent.ConcurrentHashMap<Integer, Cached> recentCache = new java.util.concurrent.ConcurrentHashMap<>();
+
   @PostMapping("/api/apps/{appId}/functions/latestEntries")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
     int limit = Math.min(parseLimit(request.get("limit")), MAX_LIMIT);
+    // Building this walks every challenge's entries upstream (~2 s). The
+    // result is public and changes slowly, so it is reused for 30 seconds.
+    Cached hit = recentCache.get(limit);
+    if (hit != null && System.currentTimeMillis() - hit.at() < CACHE_MS) {
+      return ResponseEntity.ok(hit.body());
+    }
 
     try {
       // Seeded challenges are dropped before their entries are fetched, which
       // also avoids an upstream round trip per junk challenge.
       List<JsonNode> challenges = upstream.challenges(Map.of()).stream()
           .filter(c -> !isBadChallenge(c))
+          .filter(c -> hidden == null || !hidden.isHidden(c.path("id").asText("")))
           .toList();
 
       List<Map<String, Object>> all = new ArrayList<>();
@@ -110,7 +131,9 @@ public class LatestEntriesController {
           if (isUnapprovedChild(e)) {
             continue;
           }
-          Map<String, Object> row = toMap(e);
+          Map<String, Object> row = toMap(e instanceof com.fasterxml.jackson.databind.node.ObjectNode o
+              ? com.fiftythree.challenges.support.PublicEntryView.sanitize(o.deepCopy())
+              : e);
           row.put("challenge_id", challengeId);
           row.put("challenge_title", challengeTitle);
           row.put("challenge_voting_ends_at", votingEnds);
@@ -178,10 +201,12 @@ public class LatestEntriesController {
         finalists.add(out);
       }
 
-      return ResponseEntity.ok(Map.of(
+      Map<String, Object> result = Map.of(
           "entries", recent,
           "finalists", finalists,
-          "count", recent.size()));
+          "count", recent.size());
+      recentCache.put(limit, new Cached(System.currentTimeMillis(), result));
+      return ResponseEntity.ok(result);
     } catch (Exception e) {
       log.error("latestEntries failed", e);
       return ApiErrors.internal(e);

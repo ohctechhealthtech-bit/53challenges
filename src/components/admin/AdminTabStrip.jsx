@@ -1,6 +1,7 @@
 export const ADMIN_TABS = [
   { key: 'requests', label: 'Host requests' },
   { key: 'approvals', label: 'Content approvals' },
+  { key: 'users', label: 'Users' },
   { key: 'challenges', label: 'All challenges' },
   { key: 'judges', label: 'Judge roster' },
   { key: 'masters', label: 'Masters & packages' },
@@ -14,6 +15,7 @@ export const ADMIN_TABS = [
   { key: 'funds', label: 'Funds' },
   { key: 'sponsors', label: 'Sponsors' },
   { key: 'stats', label: 'Stats' },
+  { key: 'viral', label: '53 Second Viral' },
   { key: 'branding', label: 'Branding' },
 ];
 

@@ -13,6 +13,11 @@ import { STATE_NAMES, CATEGORY_EMOJIS, highlightMatch } from './discoverConstant
 import { ConfettiBurst, VoteSuccessBadge } from '@/components/motion/VoteCelebration';
 import { DURATION, EASE } from '@/lib/motion';
 
+// After signing in, come back to this exact entry (the vote page opens it).
+const voteReturnPath = (e) => (e?.challenge_id || e?.id)
+  ? `${window.location.pathname.replace(/\/$/, '')}?entry=${encodeURIComponent(e.id)}`
+  : undefined;
+
 // One entry on the Discover & Vote page, in the main site's card design. The
 // voting, comments and lightbox behaviour is this app's own and unchanged;
 // what moved is the presentation around it.
@@ -48,7 +53,7 @@ export default function VoteCard({ entry, rank, challengeTheme, onOpen, index, f
     // Voting requires a signed-in account: either a platform session or the
     // signed token from the challenge login portal.
     if (!isAuthenticated && !getSessionToken()) {
-      navigateToLogin();
+      navigateToLogin(voteReturnPath(entry));
       return;
     }
     setBusy(true);
@@ -80,7 +85,7 @@ export default function VoteCard({ entry, rank, challengeTheme, onOpen, index, f
         clearChallengeApiSession?.();
         setMsg('Your sign-in has expired. Taking you to the login page…');
         setMsgType('error');
-        setTimeout(navigateToLogin, 1500);
+        setTimeout(() => navigateToLogin(voteReturnPath(entry)), 1500);
       } else {
         setMsg(res?.error || 'Vote could not be registered.');
         setMsgType('error');
@@ -125,7 +130,7 @@ export default function VoteCard({ entry, rank, challengeTheme, onOpen, index, f
         <div className="flex items-start gap-3">
           <span className="mt-0.5 text-2xl leading-none">{emoji}</span>
           <div className="min-w-0 flex-1">
-            <h3 className="text-lg font-bold leading-snug text-stone-900">{highlightMatch(entry.title, search)}</h3>
+            <h3 className="text-lg font-bold leading-snug text-stone-900">{highlightMatch(entry.title || 'Untitled entry', search)}</h3>
             <p className="mt-0.5 text-base text-stone-600">
               by <span className="font-medium text-stone-800">{highlightMatch(entry.creator_name, search)}</span>
             </p>
@@ -179,6 +184,14 @@ export default function VoteCard({ entry, rank, challengeTheme, onOpen, index, f
         )}
 
         <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-4 sm:gap-3">
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onView(); }}
+            className="order-last inline-flex items-center gap-1.5 rounded-full border border-stone-200 px-3.5 py-2 text-sm font-bold text-stone-800 transition hover:border-stone-400 sm:order-none"
+            aria-label={`View entry: ${entry.title || 'untitled entry'}`}
+          >
+            View entry
+          </button>
           <div className="mr-auto flex flex-wrap items-baseline gap-1.5">
             {finished && (
               <>

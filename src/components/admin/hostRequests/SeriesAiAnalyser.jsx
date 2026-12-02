@@ -88,18 +88,18 @@ export default function SeriesAiAnalyser({ challenges = [], proposal, org }) {
 
   const verdictStyle = {
     ready: { tone: 'bg-[#dcfce7] text-[#15803d]', icon: CheckCircle2, label: 'Ready to publish' },
-    needs_attention: { tone: 'bg-amber-100 text-amber-700', icon: AlertTriangle, label: 'Needs attention' },
-    blocked: { tone: 'bg-red-100 text-red-700', icon: XCircle, label: 'Blocked' },
-  }[result?.verdict] || { tone: 'bg-stone-100 text-stone-600', icon: AlertTriangle, label: '' };
+    needs_attention: { tone: 'bg-amber-500/15 text-amber-400', icon: AlertTriangle, label: 'Needs attention' },
+    blocked: { tone: 'bg-red-500/15 text-red-400', icon: XCircle, label: 'Blocked' },
+  }[result?.verdict] || { tone: 'bg-muted text-muted-foreground', icon: AlertTriangle, label: '' };
 
   const VerdictIcon = verdictStyle.icon;
 
   return (
-    <div className="rounded-lg border border-stone-200 bg-white">
+    <div className="rounded-lg border border-border bg-card">
       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-violet-600" />
-          <span className="text-sm font-medium text-stone-700">AI readiness check</span>
+          <span className="text-sm font-medium text-foreground">AI readiness check</span>
           {result && (
             <Badge className={`${verdictStyle.tone} gap-1`}>
               <VerdictIcon className="w-3 h-3" /> {verdictStyle.label}
@@ -113,14 +113,14 @@ export default function SeriesAiAnalyser({ challenges = [], proposal, org }) {
       </div>
 
       {loading && (
-        <div className="px-3 pb-3 text-xs text-stone-500 flex items-center gap-2">
+        <div className="px-3 pb-3 text-xs text-muted-foreground flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reviewing {challenges.length} part{challenges.length > 1 ? 's' : ''}…
         </div>
       )}
 
       {result && !loading && (
         <div className="px-3 pb-3 space-y-2.5">
-          <p className="text-xs text-stone-600">{result.summary}</p>
+          <p className="text-xs text-muted-foreground">{result.summary}</p>
           {result.parts?.length > 0 && (
             <div className="space-y-1.5">
               {result.parts.map((p, i) => {
@@ -133,17 +133,17 @@ export default function SeriesAiAnalyser({ challenges = [], proposal, org }) {
                 return (
                   <div key={i} className="flex items-start gap-1.5 text-xs">
                     <Icon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${tone}`} />
-                    <span className="text-stone-600"><span className="font-medium">Part {p.part}:</span> {p.note}</span>
+                    <span className="text-muted-foreground"><span className="font-medium">Part {p.part}:</span> {p.note}</span>
                   </div>
                 );
               })}
             </div>
           )}
           {result.suggestions?.length > 0 && (
-            <div className="rounded-md bg-violet-50 border border-violet-200 px-2.5 py-2 space-y-1">
-              <p className="text-xs font-medium text-violet-700">Suggestions</p>
+            <div className="rounded-md bg-violet-500/10 border border-violet-500/30 px-2.5 py-2 space-y-1">
+              <p className="text-xs font-medium text-violet-400">Suggestions</p>
               {result.suggestions.map((s, i) => (
-                <p key={i} className="text-xs text-violet-800">• {s}</p>
+                <p key={i} className="text-xs text-violet-400">• {s}</p>
               ))}
             </div>
           )}

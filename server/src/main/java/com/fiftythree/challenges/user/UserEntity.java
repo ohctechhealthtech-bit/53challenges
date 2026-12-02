@@ -28,6 +28,39 @@ public class UserEntity {
   @Column(name = "email", length = 255)
   private String email;
 
+  // Columns the table always had; mapped for user management (suspend,
+  // names, join date). Nullable on the table, so old rows read as null.
+  @Column(name = "full_name", length = 255)
+  private String fullName;
+
+  @Column(name = "disabled")
+  private Boolean disabled;
+
+  @Column(name = "disabled_reason", length = 255)
+  private String disabledReason;
+
+  @Column(name = "created_date")
+  private java.time.Instant createdDate;
+
+  @Column(name = "updated_date")
+  private java.time.Instant updatedDate;
+
+  @Column(name = "is_sample", nullable = false)
+  private boolean isSample;
+
+  public String getFullName() { return fullName; }
+  public void setFullName(String fullName) { this.fullName = fullName; }
+  public boolean isDisabled() { return Boolean.TRUE.equals(disabled); }
+  public void setDisabled(Boolean disabled) { this.disabled = disabled; }
+  public String getDisabledReason() { return disabledReason; }
+  public void setDisabledReason(String disabledReason) { this.disabledReason = disabledReason; }
+  public java.time.Instant getCreatedDate() { return createdDate; }
+  public void setCreatedDate(java.time.Instant createdDate) { this.createdDate = createdDate; }
+  public java.time.Instant getUpdatedDate() { return updatedDate; }
+  public void setUpdatedDate(java.time.Instant updatedDate) { this.updatedDate = updatedDate; }
+  public boolean isSample() { return isSample; }
+  public void setIsSample(boolean isSample) { this.isSample = isSample; }
+
   public String getId() {
     return id;
   }

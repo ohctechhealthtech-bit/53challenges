@@ -101,6 +101,9 @@ public class HostChallengeRequestController {
     this.mapper = mapper;
   }
 
+  private static final com.fiftythree.challenges.support.RateLimiter SUGGEST_LIMIT =
+      new com.fiftythree.challenges.support.RateLimiter(20, java.time.Duration.ofHours(1));
+
   @PostMapping("/api/apps/{appId}/functions/hostChallengeRequest")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -110,7 +113,15 @@ public class HostChallengeRequestController {
       return switch (action) {
         case "submit_idea" -> submitIdea(request);
         case "my_ideas" -> myIdeas(request);
-        case "suggest_description" -> suggestDescription(request);
+        // An AI call anyone can make: capped per person (and shared for
+        // visitors who are not signed in) so it cannot be used to run up cost.
+        case "suggest_description" -> {
+          String who = caller.email(str(request.get("session_token")));
+          yield SUGGEST_LIMIT.allow(who == null ? "anonymous" : who)
+              ? suggestDescription(request)
+              : ResponseEntity.status(429).body(Map.of(
+                  "error", "Too many suggestions just now. Please try again later."));
+        }
         case "list_idea_templates" -> listTemplates();
         default -> submitApplication(request);
       };
@@ -148,6 +159,8 @@ public class HostChallengeRequestController {
           "Something went wrong on our end — we couldn't save your idea. "
               + "Please try again in a moment."));
     }
+
+    inviteToLogin(str(request.get("email")), str(request.get("name")));
 
     String activityLabel = ACTIVITY_LABELS.getOrDefault(
         orEmpty(str(request.get("activity_type"))), "To be confirmed");
@@ -354,7 +367,25 @@ public class HostChallengeRequestController {
       return ResponseEntity.status(502).body(Map.of("error",
           "We couldn't confirm your submission with our system. Please try again."));
     }
+    inviteToLogin(str(form.get("contact_email")), str(form.get("contact_name")));
     return ResponseEntity.ok(Map.of("success", true, "request_id", requestId));
+  }
+
+  private com.fiftythree.challenges.auth.LocalAccountService loginInvites;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLoginInvites(com.fiftythree.challenges.auth.LocalAccountService s) {
+    this.loginInvites = s;
+  }
+
+  /** A login for someone who has just used a form without one (never fails the form). */
+  private void inviteToLogin(String email, String name) {
+    if (loginInvites == null || email == null || email.isBlank()) return;
+    try {
+      loginInvites.inviteContact(email, name);
+    } catch (Exception e) {
+      org.slf4j.LoggerFactory.getLogger(getClass()).warn("Login invitation for {} failed: {}", email, e.toString());
+    }
   }
 
   /**

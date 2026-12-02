@@ -4,6 +4,7 @@ import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-
 import { Loader2, Lock, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { base44 } from '@/api/base44Client';
+import PaymentDisclosure from '@/components/PaymentDisclosure';
 
 function CheckoutForm({ fee, onPaid }) {
   const stripe = useStripe();
@@ -33,6 +34,7 @@ function CheckoutForm({ fee, onPaid }) {
     <form onSubmit={handlePay} className="space-y-4">
       <div className="rounded-xl border border-border bg-card p-3">
         <PaymentElement />
+        <PaymentDisclosure kind="entry" />
       </div>
       {message && (
         <p className="text-sm text-destructive flex items-center gap-1">

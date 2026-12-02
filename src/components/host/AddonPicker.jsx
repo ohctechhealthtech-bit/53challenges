@@ -31,7 +31,7 @@ export default function AddonPicker({ value = [], onChange, recommended = [] }) 
   }
 
   return (
-    <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
+    <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1" role="group" aria-labelledby="wizard-question">
       {services.map((a) => {
         const active = value.includes(a.key);
         return (
@@ -40,6 +40,7 @@ export default function AddonPicker({ value = [], onChange, recommended = [] }) 
             type="button"
             role="checkbox"
             aria-checked={active}
+            aria-label={`${a.name}, A$${a.price?.toLocaleString?.() ?? a.price}${a.price_note ? ` ${a.price_note}` : ''}${recommended.includes(a.key) ? ', recommended' : ''}`}
             onClick={() => toggle(a.key)}
             className={`flex w-full items-start justify-between gap-3 rounded-xl border p-4 text-left transition ${
               active

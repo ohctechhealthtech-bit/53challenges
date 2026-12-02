@@ -10,11 +10,11 @@ import org.springframework.data.repository.query.Param;
 public interface SocialAccountQueryRepository
     extends JpaRepository<ParticipantSocialAccountEntity, String> {
 
-  @Query("select a from ParticipantSocialAccountEntity a where lower(a.ownerEmail) = lower(:email) "
+  @Query("select a from ParticipantSocialAccountEntity a where a.ownerEmail = :email "
       + "order by a.createdDate desc, a.id asc")
   List<ParticipantSocialAccountEntity> findByOwner(@Param("email") String email);
 
-  @Query("select a from ParticipantSocialAccountEntity a where lower(a.ownerEmail) = lower(:email) "
+  @Query("select a from ParticipantSocialAccountEntity a where a.ownerEmail = :email "
       + "and a.platform = :platform order by a.createdDate desc, a.id asc")
   List<ParticipantSocialAccountEntity> findByOwnerAndPlatform(
       @Param("email") String email, @Param("platform") String platform);

@@ -13,7 +13,6 @@ import { challengeApi } from '@/lib/challengeApi';
 import { getSessionToken } from '@/lib/customSession';
 import { functionErrorMessage, isSessionExpired } from '@/lib/functionErrors';
 import { useAuth } from '@/lib/AuthContext';
-import { clearAgeOk } from '@/lib/ageGate';
 import { categoryMeta, STATES, isComplianceBlocked, isOpenForEntries } from '@/lib/challenges-data';
 import { sendLifecycle } from '@/lib/marketing';
 import {
@@ -26,6 +25,11 @@ import StepErrorSummary from '@/components/challenges/StepErrorSummary';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
 import PromoCallout from '@/components/promo/PromoCallout';
 import ShareButtons from '@/components/promo/ShareButtons';
+import { viralApi } from '@/lib/viralApi';
+import { celebrate } from '@/lib/confetti';
+import { DrawCheck } from '@/components/animations/interactive';
+import ViralEntryConsent, { EMPTY_CONSENT, checkVideoFile, consentComplete } from '@/components/viral/ViralEntryConsent';
+import { uploadFile, uploadFileWithProgress } from '@/lib/uploadFile';
 
 const STEP_LABELS = ['Participant Info', 'Submission Details', 'Content', 'Review & Submit'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -59,17 +63,67 @@ export default function SubmitEntry() {
   const { user, isAuthenticated, isLoadingAuth, navigateToLogin, clearChallengeApiSession } = useAuth();
   const [challenge, setChallenge] = useState(null);
   const [step, setStep] = useState(1);
+  // 53 Second Viral challenges: video-only, length-checked, with consents.
+  const [viral, setViral] = useState(null);
+  const [viralConsent, setViralConsent] = useState(EMPTY_CONSENT);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploaded, setUploaded] = useState(null); // { key, workUrl, mediaType }
+  const [uploadPct, setUploadPct] = useState(null); // 0-100 while the first file goes up
+  const uploadJob = useRef(null); // { key, promise } for the upload in flight
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [errors, setErrors] = useState({});
   const [phase, setPhase] = useState('form');
   const [linkInput, setLinkInput] = useState('');
   const [submittedTitle, setSubmittedTitle] = useState('');
+  // Draft: the written parts of an entry are kept in this browser while you
+  // work (and across a sign-in), and cleared once the entry is submitted.
+  // Files cannot be kept this way, so they are added again if needed.
+  const draftKey = `c53-entry-draft:${id}`;
+  // A draft belongs to the account that typed it and lasts three days; it is
+  // restored only for that account, and cleared once the entry is submitted.
+  const DRAFT_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftReady = useRef(false);
+  useEffect(() => {
+    const me = (user?.email || '').toLowerCase();
+    if (!me || draftReady.current) return;
+    try {
+      const d = JSON.parse(localStorage.getItem(draftKey) || 'null');
+      const usable = d && typeof d === 'object' && d.email === me
+        && typeof d.at === 'number' && Date.now() - d.at < DRAFT_MAX_AGE_MS;
+      if (usable) {
+        setFormData((prev) => ({
+          ...prev,
+          title: prev.title || String(d.title || ''),
+          description: prev.description || String(d.description || ''),
+          textContent: prev.textContent || String(d.textContent || ''),
+          externalLinks: prev.externalLinks.length ? prev.externalLinks
+            : (Array.isArray(d.externalLinks) ? d.externalLinks.filter((l) => l && typeof l.url === 'string').slice(0, 10) : []),
+        }));
+        setDraftRestored(true);
+      } else if (d) {
+        localStorage.removeItem(draftKey); // someone else's, or too old
+      }
+    } catch { /* no draft */ }
+    draftReady.current = true;
+  }, [user?.email, draftKey]);
+  useEffect(() => {
+    const me = (user?.email || '').toLowerCase();
+    if (!draftReady.current || !me) return;
+    const { title, description, textContent, externalLinks } = formData;
+    const empty = !title && !description && !textContent && !externalLinks.length;
+    try {
+      if (empty) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify({ email: me, title, description, textContent, externalLinks: externalLinks.map((l) => ({ url: l.url, id: l.id })), at: Date.now() }));
+    } catch { /* storage full or off */ }
+  }, [formData.title, formData.description, formData.textContent, formData.externalLinks, draftKey, user?.email]);
   const [divisions] = useState(getDivisions());
   const [pendingPayload, setPendingPayload] = useState(null);
+  // A payment already taken whose entry is not recorded yet. While set, the
+  // payment step offers a retry with this payment instead of a new one.
+  const [paidIntentId, setPaidIntentId] = useState('');
   const [guardianPending, setGuardianPending] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [guardianToken, setGuardianToken] = useState('');
@@ -94,6 +148,24 @@ export default function SubmitEntry() {
     if (user?.email) setFormData((prev) => ({ ...prev, email: user.email }));
   }, [user?.email]);
 
+  // Signed in: fill the name, date of birth and state from the account
+  // (sign-up and the last entry). Only empty fields, so nothing typed or
+  // restored from a draft is overwritten.
+  useEffect(() => {
+    if (!user?.email) return undefined;
+    let cancelled = false;
+    challengeApi.myDetails().then((d) => {
+      if (cancelled || !d) return;
+      setFormData((prev) => ({
+        ...prev,
+        fullName: prev.fullName || d.full_name || user.full_name || '',
+        dateOfBirth: prev.dateOfBirth || d.date_of_birth || '',
+        state: prev.state || d.state || '',
+      }));
+    }).catch(() => { /* typed by hand instead */ });
+    return () => { cancelled = true; };
+  }, [user?.email]);
+
   useEffect(() => {
     (async () => {
       try {
@@ -108,21 +180,17 @@ export default function SubmitEntry() {
           setLoadError('This challenge is not currently open for entries.');
           return;
         }
-        // Interim compliance gate (Prompt 13) — block the wizard before any
-        // field entry or fee payment for a launch-blocked challenge.
+        // A host-requested challenge the host has not signed off yet — stop
+        // before any field entry or fee payment.
         if (isComplianceBlocked(ch)) {
-          setLoadError('This challenge is temporarily blocked pending legal/compliance review.');
+          setLoadError("This challenge isn't open for entries yet.");
           return;
         }
-        // Paid entry is deliberately disabled until the payment-safety stage.
-        // Refuse the wizard outright rather than collecting a fee we can't
-        // yet guarantee is refundable or eligibility-checked.
-        const fee = Number(ch?.entry_fee ?? 0) || 0;
-        if (fee > 0) {
-          setLoadError('Paid entry is not available yet. This challenge is not currently accepting entries.');
-          return;
-        }
+        // Paid challenges go through the payment step (step 5). The fee is
+        // charged by Stripe and checked server-side (challengeFunds) before
+        // the entry is recorded; this page no longer refuses them outright.
         setChallenge(ch);
+        viralApi.get({ upstream_challenge_id: ch.id }).then(setViral).catch(() => setViral(null));
       } catch (e) {
         setLoadError(e?.message || 'Could not load this challenge.');
       }
@@ -242,6 +310,7 @@ export default function SubmitEntry() {
       setCheckingEmail(true);
       try {
         if (await checkDuplicate()) {
+          try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
           blockStep({ email: 'This email has already entered this challenge', duplicate: true });
           return;
         }
@@ -262,10 +331,20 @@ export default function SubmitEntry() {
         setErrors({ content: contentError });
         return;
       }
-      // Upload now, so the email code is confirmed immediately before submit.
-      if (!(await prepareUpload())) return;
+      if (viral) {
+        const max = viral.content?.max_seconds || 53;
+        if (!formData.videos[0]) { setErrors({ content: `Please add your video (up to ${max} seconds).` }); return; }
+        const msg = await checkVideoFile(formData.videos[0].file, max);
+        if (msg) { setErrors({ content: msg }); return; }
+      }
+      // Nothing is uploaded yet: the file stays in this browser until the
+      // entry is verified and submitted (see handleSubmit).
     }
     if (step === 4) {
+      if (viral && !consentComplete(viralConsent, !!viral.content?.involves_children)) {
+        blockStep({ viralConsent: 'Please confirm each statement before submitting.' });
+        return;
+      }
       if (!entryToken) {
         blockStep({ entryVerification: 'Please verify your email with the code we send you.' });
         return;
@@ -280,35 +359,33 @@ export default function SubmitEntry() {
   const mediaKey = (f) => (f ? `${f.name}:${f.size}:${f.lastModified}` : '');
 
   /**
-   * Uploads the entrant's file on leaving the Content step, rather than during
-   * submit.
-   *
-   * The upstream Challenge API validates the forwarded verification_token
-   * against its own, shorter window. Uploading during submit spent that window
-   * between confirming the emailed code and the upstream call, so a large video
-   * made the token stale and the entry was rejected with "Email verification
-   * required" even though the address had just been verified. Uploading first
-   * means the code is confirmed immediately before the submit.
+   * The entrant's file stays in this browser until the final submit: it is
+   * uploaded only once the details, email code and checks have passed, so a
+   * failed or abandoned entry leaves nothing behind. The server holds entry
+   * uploads privately until the entry is saved (and deletes them after a day
+   * if it never is), which covers a submit that fails after the upload.
    */
-  const prepareUpload = async () => {
-    const firstMedia = formData.images[0] || formData.videos[0] || formData.audios[0] || formData.documents[0];
-    if (!firstMedia) return true;                  // a link or text entry: nothing to upload
-    const key = mediaKey(firstMedia.file);
-    if (uploaded?.key === key) return true;        // this exact file is already up
-    setUploading(true);
-    try {
-      const up = await base44.integrations.Core.UploadFile({ file: firstMedia.file });
-      const mediaType = formData.images[0] ? 'image'
-        : formData.videos[0] ? 'video'
-          : formData.audios[0] ? 'audio' : 'document';
-      setUploaded({ key, workUrl: up.file_url, mediaType });
-      return true;
-    } catch {
-      setErrors({ content: 'Could not upload your file. Please check your connection and try again.' });
-      return false;
-    } finally {
-      setUploading(false);
-    }
+  const firstMediaNow = () => formData.images[0] || formData.videos[0] || formData.audios[0] || formData.documents[0];
+  const mediaTypeNow = () => (formData.images[0] ? 'image'
+    : formData.videos[0] ? 'video'
+      : formData.audios[0] ? 'audio' : 'document');
+
+  // One upload per file, at submit; a retry reuses it if the file is unchanged.
+  const startUpload = (file, mediaType) => {
+    const key = mediaKey(file);
+    if (uploadJob.current?.key === key) return uploadJob.current.promise;
+    setUploadPct(0);
+    const promise = uploadFileWithProgress(file, (pct) => {
+      if (uploadJob.current?.key === key) setUploadPct(pct);
+    }, { purpose: 'entry' }).then((up) => {
+      if (uploadJob.current?.key === key) setUploaded({ key, workUrl: up.file_url, mediaType });
+      return up;
+    }).catch((e) => {
+      if (uploadJob.current?.key === key) { uploadJob.current = null; setUploadPct(null); }
+      throw e;
+    });
+    uploadJob.current = { key, promise };
+    return promise;
   };
 
   const buildEntryPayload = async (pendingLink) => {
@@ -320,19 +397,20 @@ export default function SubmitEntry() {
     let workUrl = firstLink?.url;
     let mediaType = 'link';
     if (firstMedia) {
-      // Normally already uploaded by prepareUpload on leaving the Content step;
-      // re-upload only if that was skipped or the file changed since.
+      // Uploaded only now, at the final submit, after every check has passed;
+      // a retry after a failed submit reuses the same upload. The server keeps
+      // it private until the entry is saved and deletes it after a day if not.
       if (uploaded?.key === mediaKey(firstMedia.file)) {
         workUrl = uploaded.workUrl;
         mediaType = uploaded.mediaType;
       } else {
-        const up = await base44.integrations.Core.UploadFile({ file: firstMedia.file });
+        mediaType = mediaTypeNow();
+        const up = await startUpload(firstMedia.file, mediaType);
         workUrl = up.file_url;
-        mediaType = formData.images[0] ? 'image' : formData.videos[0] ? 'video' : formData.audios[0] ? 'audio' : 'document';
       }
     } else if (!firstLink && formData.textContent.trim()) {
       const textFile = new File([formData.textContent], 'content.txt', { type: 'text/plain' });
-      const up = await base44.integrations.Core.UploadFile({ file: textFile });
+      const up = await uploadFile(textFile, { purpose: 'entry' });
       workUrl = up.file_url;
       mediaType = 'text';
     }
@@ -385,15 +463,6 @@ export default function SubmitEntry() {
     if (!data) return false;
     // The token is no longer accepted, so the green "verified" is a lie.
     if (data.needs_verification) setEntryToken('');
-    if (data.needs_age_check) {
-      // The browser's age gate is a localStorage flag and can be skipped, so
-      // the server insists on its own evidence. Clearing it makes
-      // needsAgeGate true and App redirects to /age-gate, which records the
-      // attestation properly — better than an error with nowhere to go.
-      clearAgeOk(user?.email);
-      navigate('/age-gate');
-      return true;
-    }
     return false;
   };
   const handleSubmit = async () => {
@@ -421,6 +490,7 @@ export default function SubmitEntry() {
         return;
       }
       if (await checkDuplicate()) {
+        try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
         setErrors({ email: 'This email has already entered this challenge', duplicate: true });
         setStep(1);
         return;
@@ -432,7 +502,16 @@ export default function SubmitEntry() {
         return;
       }
 
-      const payload = await buildEntryPayload(pendingLink);
+      let payload;
+      setUploading(true);
+      try {
+        payload = await buildEntryPayload(pendingLink);
+      } catch {
+        setErrors({ form: 'Could not upload your file. Please check your connection and try again.' });
+        return;
+      } finally {
+        setUploading(false);
+      }
 
       // Paid challenge — hold the payload; entry is created only after payment.
       if (entryFee > 0) {
@@ -446,6 +525,7 @@ export default function SubmitEntry() {
         entry: payload,
         verification_token: entryToken,
         session_token: getSessionToken(),
+        ...(viral ? { viral: viralConsent } : {}),
       });
       if (subRes.data?.error) {
         if (applyServerFlags(subRes.data)) return;
@@ -456,6 +536,8 @@ export default function SubmitEntry() {
       sendLifecycle('entry_confirmed', payload.creator_email, payload.creator_name, { title: payload.title, challenge: challenge.title || challenge.theme }).catch(() => {});
       setSubmittedTitle(payload.title);
       setPhase('success');
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+      celebrate();
     } catch (e) {
       // An expired / missing sign-in is the common cause here: say so plainly
       // and send them back to log in, instead of a bare status code.
@@ -478,18 +560,34 @@ export default function SubmitEntry() {
 
   const handlePaid = async (paymentIntentId) => {
     setSubmitting(true);
+    setPaidIntentId(paymentIntentId);
     try {
       const res = await base44.functions.invoke('challengeFunds', {
         action: 'record_entry_payment',
         payment_intent_id: paymentIntentId,
         entry: pendingPayload,
+        // The email verification from step 1. The main site refuses an entry
+        // without it, and this path used to leave it out — so a paid entry
+        // was always refused after the payment had gone through.
+        verification_token: entryToken,
       });
-      if (res.data?.error) throw new Error(res.data.error);
+      if (res.data?.error) throw Object.assign(new Error(res.data.error), { data: res.data });
       sendLifecycle('entry_confirmed', pendingPayload.creator_email, pendingPayload.creator_name, { title: pendingPayload.title, challenge: challenge.title || challenge.theme }).catch(() => {});
+      setPaidIntentId('');
       setSubmittedTitle(pendingPayload.title);
       setPhase('success');
-    } catch {
-      setErrors({ form: 'Your payment went through but the entry could not be recorded. Please contact support — do not pay again.' });
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+      celebrate();
+    } catch (e) {
+      const data = e?.response?.data ?? e?.data;
+      if (data?.payment_reusable || data?.needs_verification) {
+        // Nothing was recorded and the payment was not used up: the entrant
+        // can retry with the same payment once the problem is fixed.
+        if (data?.needs_verification) setEntryToken('');
+        setErrors({ form: `Your payment is safe and you won't be charged again. ${data.error || 'The entry could not be recorded.'} Please try again below.` });
+      } else {
+        setErrors({ form: 'Your payment went through but the entry could not be recorded. Please contact support — do not pay again.' });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -501,7 +599,19 @@ export default function SubmitEntry() {
     <div className="mt-2 space-y-1.5">
       {items.map((it) => (
         <div key={it.id} className="flex items-center justify-between rounded border border-border bg-secondary p-2">
-          <span className="truncate text-xs font-medium">{it.file.name}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium">{it.file.name}</span>
+            {it.file === firstMediaNow()?.file && (uploaded?.key === mediaKey(it.file) ? (
+              <span className="mt-1 block text-[11px] font-medium text-emerald-600">Uploaded ✓</span>
+            ) : uploadPct !== null && uploadJob.current?.key === mediaKey(it.file) ? (
+              <span className="mt-1 flex items-center gap-2">
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
+                  <span className="block h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${uploadPct}%` }} />
+                </span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{uploadPct}%</span>
+              </span>
+            ) : null)}
+          </span>
           <button onClick={() => removeFile(field, it.id)} className="shrink-0 rounded p-1 text-destructive hover:bg-destructive/10"><X className="h-4 w-4" /></button>
         </div>
       ))}
@@ -533,8 +643,9 @@ export default function SubmitEntry() {
   if (phase === 'success') {
     return (
       <div className="container-tight py-16 text-center">
-        <div className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-500/15 text-emerald-400">
-          <Check className="h-10 w-10" />
+        <div className="relative mx-auto grid h-24 w-24 place-items-center rounded-full bg-emerald-500/15 shadow-[0_0_60px_-10px_rgba(16,185,129,0.6)]">
+          <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/20 motion-reduce:hidden" aria-hidden="true" />
+          <DrawCheck size={56} className="relative text-emerald-400" />
         </div>
         <h1 className="mt-6 font-heading text-3xl font-extrabold">Your entry has been submitted</h1>
         <div className="mx-auto my-5 max-w-sm rounded-xl border border-border bg-card p-4 text-sm">
@@ -549,6 +660,7 @@ export default function SubmitEntry() {
         <p className="mx-auto max-w-sm text-sm text-muted-foreground">Your submission will be reviewed before appearing publicly. We'll email you when it's live.</p>
         <div className="mt-8 flex justify-center gap-3">
           <Link to={`/challenges/${challenge.id}`} className="rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">View challenge</Link>
+          <Link to="/my-entries" className="rounded-full border border-border bg-card px-6 py-3 text-sm font-semibold">Track my entry</Link>
           <Link to="/challenges" className="rounded-full border border-border bg-card px-6 py-3 text-sm font-semibold">Browse more</Link>
         </div>
         <div className="mx-auto mt-8 flex max-w-sm justify-center">
@@ -612,6 +724,11 @@ export default function SubmitEntry() {
           )}
 
           {/* Step 1: Participant Info */}
+          {draftRestored && step <= 3 && (
+            <p className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300" role="status">
+              Welcome back: we kept your draft title, description and links. Please add any photos or videos again.
+            </p>
+          )}
           {step === 1 && (
             <div className="space-y-4">
               <div>
@@ -818,6 +935,15 @@ export default function SubmitEntry() {
                   {linkInput.trim() && <p>🔗 1 link (auto-captured on submit)</p>}
                 </div>
               </div>
+              {viral && (
+                <ViralEntryConsent
+                  value={viralConsent}
+                  onChange={(v) => { setViralConsent(v); setErrors((e) => { const n = { ...e }; delete n.viralConsent; return n; }); }}
+                  involvesChildren={!!viral.content?.involves_children}
+                  title={viral.title}
+                  error={errors.viralConsent}
+                />
+              )}
               <EmailVerifyGate
                 email={formData.email.trim()}
                 purpose="challenge_entry"
@@ -831,7 +957,7 @@ export default function SubmitEntry() {
           )}
 
           {/* Step 5: Entry fee payment */}
-          {step === 5 && pendingPayload && (
+          {step === 5 && pendingPayload && !paidIntentId && (
             <EntryFeePaymentStep
               challengeId={challenge.id}
               divisionId={division?.slug}
@@ -839,6 +965,26 @@ export default function SubmitEntry() {
               fee={entryFee}
               onPaid={handlePaid}
             />
+          )}
+          {step === 5 && pendingPayload && paidIntentId && (
+            // Paid already; only the recording failed. Never ask to pay twice.
+            <div className="rounded-xl border border-border bg-card p-5 text-sm">
+              <p className="font-semibold">Your payment has been received.</p>
+              <p className="mt-1 text-muted-foreground">
+                {entryToken
+                  ? 'Submit your entry again — this uses the payment you already made.'
+                  : 'Verify your email again, then come back here to submit — you will not be charged again.'}
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {entryToken ? (
+                  <Button onClick={() => handlePaid(paidIntentId)} disabled={submitting}>
+                    {submitting ? 'Submitting…' : 'Try again'}
+                  </Button>
+                ) : (
+                  <Button onClick={() => { setErrors({}); setStep(1); }}>Verify email again</Button>
+                )}
+              </div>
+            </div>
           )}
 
           {/* Actions */}
@@ -850,7 +996,7 @@ export default function SubmitEntry() {
               </div>
               <Button className="bg-primary text-primary-foreground hover:brightness-110" onClick={handleNext} disabled={submitting || checkingEmail || uploading || !challenge}>
                 {(submitting || checkingEmail || uploading) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {uploading ? 'Uploading…' : step === 4 ? (submitting ? (entryFee > 0 ? 'Preparing...' : 'Submitting...') : (entryFee > 0 ? 'Continue to Payment' : 'Submit Entry')) : checkingEmail ? 'Checking...' : 'Next'}
+                {uploading ? (uploadPct !== null && uploadPct < 100 ? `Uploading ${uploadPct}%` : 'Uploading…') : step === 4 ? (submitting ? (entryFee > 0 ? 'Preparing...' : 'Submitting...') : (entryFee > 0 ? 'Continue to Payment' : 'Submit Entry')) : checkingEmail ? 'Checking...' : 'Next'}
                 {!submitting && !checkingEmail && !uploading && <ArrowRight className="ml-2 h-4 w-4" />}
               </Button>
             </div>

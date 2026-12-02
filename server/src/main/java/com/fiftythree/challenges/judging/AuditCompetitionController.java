@@ -150,7 +150,7 @@ public class AuditCompetitionController {
         case "close_audit" -> closeAudit(review, competitionId);
         case "set_check" -> setCheck(review, request);
         case "add_finding" -> addFinding(review, request, competitionId, email);
-        case "resolve_finding" -> resolveFinding(request, email);
+        case "resolve_finding" -> resolveFinding(request, email, competitionId);
         case "sign_off" -> signOff(review, request, email);
         case "route" -> route(review, request);
         default -> ResponseEntity.badRequest()
@@ -344,13 +344,15 @@ public class AuditCompetitionController {
     return ResponseEntity.ok(Map.of("success", true, "finding", findings.save(f)));
   }
 
-  private ResponseEntity<?> resolveFinding(Map<String, Object> request, String email) {
+  private ResponseEntity<?> resolveFinding(Map<String, Object> request, String email, String competitionId) {
     String id = str(request.get("finding_id"));
     if (id.isEmpty()) {
       return ResponseEntity.badRequest().body(Map.of("error", "Missing finding_id"));
     }
     AuditFindingEntity f = findings.findById(id).orElse(null);
-    if (f == null) {
+    // Only a finding of the competition this auditor is assigned to: an
+    // auditor of one competition could otherwise clear another's findings.
+    if (f == null || !competitionId.equals(f.getCompetitionId())) {
       return ResponseEntity.status(404).body(Map.of("error", "Finding not found"));
     }
     Instant now = Instant.now();

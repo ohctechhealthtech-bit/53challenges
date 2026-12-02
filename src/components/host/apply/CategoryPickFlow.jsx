@@ -20,6 +20,7 @@ import { CATEGORY_OPTIONS } from '@/components/host/applySteps';
 
 function ShortlistStep({ answers, set, setAnswers }) {
   const [templates, setTemplates] = useState([]);
+  const [categoryMatched, setCategoryMatched] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const custom = !!answers.custom_challenge_idea;
@@ -41,7 +42,11 @@ function ShortlistStep({ answers, set, setAnswers }) {
         },
         4
       )
-      .then((res) => alive && setTemplates(res.templates || []))
+      .then((res) => {
+        if (!alive) return;
+        setTemplates(res.templates || []);
+        setCategoryMatched(res.category_matched !== false);
+      })
       .catch(() => alive && setError('We could not load our challenge library just now.'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
@@ -136,6 +141,8 @@ function ShortlistStep({ answers, set, setAnswers }) {
   return (
     <TemplateShortlist
       templates={templates}
+      categoryMatched={categoryMatched}
+      categoryLabel={categoryLabel}
       loading={loading}
       error={error}
       selectedId={answers.template_id}

@@ -1,53 +1,66 @@
-// The credentials issued by the custom (Challenge-API) login.
+import { appParams } from '@/lib/app-params';
+
+// The session lives in an HttpOnly cookie set by the server at sign-in, and
+// page scripts never see it. This module used to keep two credentials in
+// localStorage (challengeApi_session_token and base44_access_token, plus the
+// Base44 SDK's copy under "token" and a profile under challengeApi_session);
+// anything that could run a script on the page could read and replay them.
 //
-// There are two, because two backends read them. Ported functions verify the
-// signed session token, which arrives in the request body. The entity API
-// cannot read a body — a GET has none — so it reads a JWT from the
-// Authorization header, which is where the Base44 SDK puts ACCESS_KEY. Both
-// are minted from the same login and carry the same identity.
-const KEY = 'challengeApi_session_token';
+// The old functions are kept, so the ~150 call sites that pass
+// `session_token: getSessionToken()` keep working: it is now always empty,
+// and the server identifies the caller from the cookie.
 
-// The SDK reads this key itself at module load (see lib/app-params.js), so the
-// name is not ours to choose.
-const ACCESS_KEY = 'base44_access_token';
+/** Keys an older version of the site stored. Removed after migration. */
+export const LEGACY_KEYS = [
+  'challengeApi_session_token',
+  'base44_access_token',
+  'token',
+  'challengeApi_session',
+];
 
-export function setSessionToken(token) {
-  try {
-    if (token) localStorage.setItem(KEY, token);
-  } catch { /* storage unavailable */ }
-}
+export function setSessionToken() { /* the server sets the cookie */ }
+export function setAccessToken() { /* the server sets the cookie */ }
+export function getSessionToken() { return ''; }
+export function getAccessToken() { return ''; }
 
-export function getSessionToken() {
-  try {
-    return localStorage.getItem(KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-/** The JWT the entity API authenticates. Ignores a missing value. */
-export function setAccessToken(token) {
-  try {
-    if (token) localStorage.setItem(ACCESS_KEY, token);
-  } catch { /* storage unavailable */ }
-}
-
-export function getAccessToken() {
-  try {
-    return localStorage.getItem(ACCESS_KEY) || '';
-  } catch {
-    return '';
+/** Removes every credential an older version stored in this browser. */
+export function clearSessionToken() {
+  for (const k of LEGACY_KEYS) {
+    try { localStorage.removeItem(k); } catch { /* storage unavailable */ }
+    try { sessionStorage.removeItem(k); } catch { /* storage unavailable */ }
   }
 }
 
 /**
- * Ends the session.
+ * One-time move of a session stored by an older version into the cookie, so
+ * nobody is signed out by the change. The server checks the old token exactly
+ * as before (signature, expiry, sign-out-everywhere, suspension) and sets the
+ * cookie; the stored copies are deleted whatever the answer.
  *
- * Clears both credentials deliberately: they are one session, and a JWT
- * left behind would keep the entity API treating a signed-out browser as
- * signed in until the token expired fourteen days later.
+ * Returns the signed-in user, or null.
  */
-export function clearSessionToken() {
-  try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ }
-  try { localStorage.removeItem(ACCESS_KEY); } catch { /* storage unavailable */ }
+export async function adoptLegacySession() {
+  let sessionToken = '';
+  let accessToken = '';
+  try {
+    sessionToken = localStorage.getItem('challengeApi_session_token') || '';
+    accessToken = localStorage.getItem('base44_access_token') || localStorage.getItem('token') || '';
+  } catch { /* storage unavailable */ }
+  if (!sessionToken && !accessToken) {
+    clearSessionToken();
+    return null;
+  }
+  let user = null;
+  try {
+    const res = await fetch(`/api/apps/${appParams.appId}/functions/authAdopt`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ session_token: sessionToken, access_token: accessToken }),
+    });
+    const data = await res.json().catch(() => null);
+    user = data?.authenticated ? data.user : null;
+  } catch { /* offline: they simply sign in again */ }
+  clearSessionToken();
+  return user;
 }

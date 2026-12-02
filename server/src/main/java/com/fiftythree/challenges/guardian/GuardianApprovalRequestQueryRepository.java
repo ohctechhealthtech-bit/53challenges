@@ -19,6 +19,6 @@ public interface GuardianApprovalRequestQueryRepository
    * ever edited wrongly.
    */
   @Query("select r from GuardianApprovalRequestEntity r "
-      + "where lower(r.guardianEmail) = :email order by r.createdDate desc, r.id asc")
+      + "where r.guardianEmail = :email order by r.createdDate desc, r.id asc")
   List<GuardianApprovalRequestEntity> findByGuardianEmail(@Param("email") String email);
 }

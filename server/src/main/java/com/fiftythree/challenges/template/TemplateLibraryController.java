@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fiftythree.challenges.entity.ChallengeDraftEntity;
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -74,19 +72,19 @@ public class TemplateLibraryController {
   private final TemplateQueryRepository templates;
   private final TemplateDefaults defaults;
   private final TemplateValidator validator;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.host.MastersService masterTemplates;
   private final CallerResolver caller;
 
   public TemplateLibraryController(
       TemplateQueryRepository templates,
       TemplateDefaults defaults,
       TemplateValidator validator,
-      ChallengeApiClient upstream,
+      com.fiftythree.challenges.host.MastersService masterTemplates,
       CallerResolver caller) {
     this.templates = templates;
     this.defaults = defaults;
     this.validator = validator;
-    this.upstream = upstream;
+    this.masterTemplates = masterTemplates;
     this.caller = caller;
   }
 
@@ -136,24 +134,79 @@ public class TemplateLibraryController {
 
   // ---------------------------------------------------------------- host side
 
+  /** The wizard's category keys, mapped onto the words the master API's categories use. */
+  private static final Map<String, List<String>> CATEGORY_WORDS = Map.of(
+      "art-craft-making", List.of("art", "craft", "making", "visual", "paint", "draw"),
+      "food-farming-community", List.of("food", "farm", "garden", "community", "cook"),
+      "music-dance-performance", List.of("music", "dance", "perform", "voice", "sing", "song", "theatre"),
+      "outdoor-adventure", List.of("outdoor", "adventure", "sport", "nature", "explor"),
+      "photography-film-digital", List.of("photo", "film", "video", "digital", "media"),
+      "writing-ideas-innovation", List.of("writ", "story", "poem", "poetry", "idea", "innovat", "spoken"));
+
   /**
    * The ready-to-run challenges a host starts from, straight off the master
-   * API. Sorted by the master's own {@code sort_order} — the curator's running
-   * order, not a relevance score — and the first one is flagged as the best
-   * match because the wizard highlights exactly one card.
+   * API, for the category the host picked.
+   *
+   * <p>This used to ignore the host's answers and return the curator's first
+   * few, flagging whichever came first as the "best match" — so choosing
+   * Writing put a Photography challenge on top. Now only challenges in the
+   * chosen category are returned, ranked by how well the audience fits and
+   * then by the curator's order. When none exist for that category the others
+   * come back with {@code category_matched: false} and no best match, so the
+   * wizard can say so honestly.
    */
   private ResponseEntity<?> recommend(Map<String, Object> request) {
     List<ObjectNode> list = wizardTemplates(
-        upstream.getFrom(templatesApi(), "templates", Map.of("status", "active")), "templates");
+        localTemplates(null), "templates");
 
-    list.sort(Comparator.comparingDouble(t -> t.path("sort_order").asDouble(0)));
+    // The wizard sends its answers nested; read them flat as well.
+    Map<?, ?> answers = request.get("answers") instanceof Map<?, ?> m ? m : request;
+    String category = str(answers.get("category")).toLowerCase(java.util.Locale.ROOT);
+    String ageGroup = str(answers.get("age_group")).toLowerCase(java.util.Locale.ROOT);
+    List<String> words = CATEGORY_WORDS.getOrDefault(category, List.of());
+
+    List<ObjectNode> matching = new ArrayList<>();
+    for (ObjectNode t : list) {
+      if (!words.isEmpty() && inCategory(t.path("category").asText(""), words)) {
+        matching.add(t);
+      }
+    }
+    boolean matched = !matching.isEmpty();
+    List<ObjectNode> pool = matched ? matching : list;
+    pool.sort(Comparator
+        .comparingInt((ObjectNode t) -> fitsAge(t, ageGroup) ? 0 : 1)
+        .thenComparingDouble(t -> t.path("sort_order").asDouble(0)));
 
     int limit = intOr(request.get("limit"), 5);
     ArrayNode out = defaults.array();
-    for (int i = 0; i < Math.min(limit, list.size()); i++) {
-      out.add(list.get(i).put("is_best_match", i == 0));
+    for (int i = 0; i < Math.min(limit, pool.size()); i++) {
+      out.add(pool.get(i).put("is_best_match", matched && i == 0));
     }
-    return ResponseEntity.ok(Map.of("templates", out));
+    return ResponseEntity.ok(Map.of("templates", out, "category_matched", matched));
+  }
+
+  private static boolean inCategory(String templateCategory, List<String> words) {
+    String c = templateCategory.toLowerCase(java.util.Locale.ROOT);
+    for (String w : words) {
+      if (c.contains(w)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** True when the template names the host's audience, or the host gave none to compare. */
+  private static boolean fitsAge(JsonNode template, String ageGroup) {
+    if (ageGroup.isEmpty()) {
+      return true;
+    }
+    for (JsonNode g : template.path("age_groups")) {
+      String v = g.asText("").toLowerCase(java.util.Locale.ROOT);
+      if (!v.isEmpty() && (ageGroup.contains(v) || v.contains(ageGroup))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -166,9 +219,7 @@ public class TemplateLibraryController {
   private ResponseEntity<?> selectTemplate(Map<String, Object> request) {
     String templateId = str(request.get("template_id"));
     List<ObjectNode> found = wizardTemplates(
-        upstream.getFrom(templatesApi(), "template",
-            templateId == null ? Map.of() : Map.of("id", templateId)),
-        "template");
+        localTemplates(templateId), "template");
 
     if (found.isEmpty()) {
       return ResponseEntity.status(404).body(Map.of("error", "Template is not available"));
@@ -742,9 +793,20 @@ public class TemplateLibraryController {
    * Accepts either the list response or the single-template one, so both
    * callers share the null handling.
    */
-  private List<ObjectNode> wizardTemplates(UpstreamResponse response, String field) {
+  /** Active templates ({@code id} null) or one template, shaped as the master API answered. */
+  private JsonNode localTemplates(String id) {
+    ObjectNode body = defaults.object();
+    if (id == null) {
+      ArrayNode list = body.putArray("templates");
+      masterTemplates.templates("active").forEach(list::add);
+    } else if (!id.isBlank()) {
+      masterTemplates.template(id).ifPresent(t -> body.set("template", t));
+    }
+    return body;
+  }
+
+  private List<ObjectNode> wizardTemplates(JsonNode body, String field) {
     List<ObjectNode> out = new ArrayList<>();
-    JsonNode body = response == null ? null : response.body();
     JsonNode payload = body == null ? null : body.get(field);
     if (payload == null || payload.isNull()) {
       return out;
@@ -793,10 +855,6 @@ public class TemplateLibraryController {
     return value instanceof ArrayNode array ? array : defaults.array();
   }
 
-  /** The template API lives on the parent app, alongside every other function. */
-  private String templatesApi() {
-    return upstream.sibling("ideaTemplatesApi");
-  }
 
   private Optional<ChallengeDraftEntity> byId(Object id) {
     String key = str(id);

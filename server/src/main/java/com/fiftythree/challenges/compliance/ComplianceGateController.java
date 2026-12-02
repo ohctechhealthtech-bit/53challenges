@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   get      -> {gate}                                             (admin)
  *   audit    -> {logs}                                             (admin)
  *   update   -> {gate}   enforced and audit-logged                 (admin)
+ *   create   -> {gate}   one challenge, always starts blocked      (admin)
+ *   promoter         -> {appointment}  current promoter, or null   (admin)
+ *   appoint_promoter -> {appointment}  records the legal promoter  (admin)
  * </pre>
  *
  * <p>{@code sync} is not ported: it created gate records in bulk from the
@@ -46,6 +50,8 @@ public class ComplianceGateController {
   private final ComplianceGateService rules;
   private final ComplianceAuditService audit;
   private final CallerResolver caller;
+  private final PromoterAppointmentQueryRepository promoters;
+  private final com.fiftythree.challenges.signoff.HostSignoffService signoffs;
 
   public ComplianceGateController(
       ComplianceGateQueryRepository gates,
@@ -53,7 +59,11 @@ public class ComplianceGateController {
       GateCheckQueryRepository gateChecks,
       ComplianceGateService rules,
       ComplianceAuditService audit,
-      CallerResolver caller) {
+      CallerResolver caller,
+      PromoterAppointmentQueryRepository promoters,
+      com.fiftythree.challenges.signoff.HostSignoffService signoffs) {
+    this.promoters = promoters;
+    this.signoffs = signoffs;
     this.gates = gates;
     this.logs = logs;
     this.gateChecks = gateChecks;
@@ -102,6 +112,10 @@ public class ComplianceGateController {
       return switch (action) {
         case "list" -> ResponseEntity.ok(Map.of("gates", gates.findAll()));
         case "get" -> get(request);
+        case "create" -> create(request, email);
+        case "promoter" -> ResponseEntity.ok(java.util.Collections.singletonMap("appointment",
+            promoters.findLatestFor(str(request.get("challenge_id")).trim()).stream().findFirst().orElse(null)));
+        case "appoint_promoter" -> appointPromoter(request, email);
         case "audit" -> auditLog(request);
         case "update" -> update(request, email);
         default -> ResponseEntity.badRequest().body(Map.of("error", "Unknown action"));
@@ -113,48 +127,35 @@ public class ComplianceGateController {
   }
 
   /**
-   * Launch-blocked state for a set of challenges, for annotating the UI.
+   * Whether each challenge is held, for annotating the UI.
    *
-   * <p>Every id starts blocked. A challenge with no gate on record is treated
-   * as blocked, not permitted — missing is not the same as cleared, and a
-   * catalogue that showed unassessed challenges as open would invite exactly
-   * the entries the gate exists to prevent.
+   * <p>A challenge is held only while it is waiting for its host's sign-off
+   * (see HostSignoffService). Challenges an admin created, and everything
+   * created before host sign-off existed, are not held. This used to report
+   * every challenge without a cleared compliance gate as blocked — which was
+   * all of them — so nothing could be entered.
+   *
+   * <p>The field names stay as they were, because every page reads
+   * {@code launch_blocked}.
    */
   private ResponseEntity<?> statuses(Map<String, Object> request) {
     List<?> raw = request.get("challenge_ids") instanceof List<?> l ? l : List.of();
     LinkedHashSet<String> ids = new LinkedHashSet<>();
     for (Object o : raw) {
       String id = str(o);
-      if (!id.isEmpty()) {
+      if (!id.isEmpty() && ids.size() < 500) {
         ids.add(id);
       }
     }
-
+    java.util.Set<String> awaiting = signoffs.awaitingAmong(ids);
     Map<String, Object> out = new LinkedHashMap<>();
     for (String id : ids) {
+      boolean held = awaiting.contains(id);
       out.put(id, Map.of(
-          "launch_blocked", true,
-          "legal_review_status", "not_started",
+          "launch_blocked", held,
+          "awaiting_host_signoff", held,
+          "legal_review_status", held ? "awaiting_host_signoff" : "not_required",
           "grandfathered_live", false));
-    }
-
-    if (!ids.isEmpty()) {
-      // One batched query rather than a lookup per id: a per-id loop hit the
-      // entity API's rate limit on catalogue loads.
-      LinkedHashSet<String> resolved = new LinkedHashSet<>();
-      for (ComplianceGateEntity g : gates.findByChallengeIds(ids)) {
-        String id = nz(g.getChallengeId());
-        // Rows arrive newest-first, so the first gate seen for an id is the
-        // current one and any later row for it is superseded.
-        if (!out.containsKey(id) || resolved.contains(id)) {
-          continue;
-        }
-        resolved.add(id);
-        out.put(id, Map.of(
-            "launch_blocked", Boolean.TRUE.equals(g.getLaunchBlocked()),
-            "legal_review_status", firstNonBlank(g.getLegalReviewStatus(), "not_started"),
-            "grandfathered_live", Boolean.TRUE.equals(g.getGrandfatheredLive())));
-      }
     }
     return ResponseEntity.ok(Map.of("statuses", out));
   }
@@ -167,6 +168,106 @@ public class ComplianceGateController {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("gate", gates.findLatestFor(challengeId).stream().findFirst().orElse(null));
     return ResponseEntity.ok(out);
+  }
+
+  /**
+   * Opens a compliance record for one challenge that has none, so it can be
+   * reviewed and cleared. Without a record there was nothing to clear: the
+   * bulk {@code sync} that used to create them is not ported (see above).
+   *
+   * <p>Always created blocked and unreviewed. Clearing still goes through
+   * {@code update} and its rules; this cannot let a challenge past the gate.
+   * Returns the existing record unchanged when there already is one.
+   */
+  private ResponseEntity<?> create(Map<String, Object> request, String email) {
+    String challengeId = str(request.get("challenge_id")).trim();
+    if (challengeId.isEmpty() || challengeId.length() > 64) {
+      return ResponseEntity.badRequest().body(Map.of("error", "challenge_id required"));
+    }
+    ComplianceGateEntity existing = gates.findLatestFor(challengeId).stream().findFirst().orElse(null);
+    if (existing != null) {
+      return ResponseEntity.ok(Map.of("gate", existing, "created", false));
+    }
+    Instant now = Instant.now();
+    ComplianceGateEntity gate = new ComplianceGateEntity();
+    gate.setId(java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+    gate.setChallengeId(challengeId);
+    String title = str(request.get("challenge_title")).trim();
+    gate.setChallengeTitle(title.length() > 255 ? title.substring(0, 255) : title);
+    gate.setLegalReviewStatus("not_started");
+    gate.setPromoterConfirmed(false);
+    gate.setTermsApproved(false);
+    gate.setMinorParticipationReviewed(false);
+    gate.setVotingReviewed(false);
+    gate.setPermitPositionRecorded(false);
+    gate.setPrizeFundingConfirmed(false);
+    gate.setLaunchBlocked(true);
+    gate.setGrandfatheredLive(false);
+    gate.setCreatedDate(now);
+    gate.setUpdatedDate(now);
+    gate.setIsSample(false);
+    ComplianceGateEntity saved = gates.save(gate);
+    audit.gateLog(saved.getId(), challengeId, "gate_created", "", "Created blocked, for review.", email);
+    return ResponseEntity.ok(Map.of("gate", saved, "created", true));
+  }
+
+  private static final Set<String> PROMOTER_TYPES = Set.of("platform53", "host_organisation", "joint");
+
+  /**
+   * Records who the legal promoter of a challenge is.
+   *
+   * <p>Clearing a gate requires this record (see ComplianceGateService), but
+   * nothing in the app could create one: the entity API refuses the table and
+   * no screen wrote it, so every clearance failed on "promoter_appointment".
+   * Each call adds a new appointment; the latest one is the current promoter,
+   * and the earlier ones stay as history.
+   */
+  private ResponseEntity<?> appointPromoter(Map<String, Object> request, String email) {
+    String challengeId = str(request.get("challenge_id")).trim();
+    String type = str(request.get("promoter_type")).trim();
+    String name = str(request.get("promoter_entity_name")).trim();
+    String basis = str(request.get("basis_document")).trim();
+    if (challengeId.isEmpty() || challengeId.length() > 64) {
+      return ResponseEntity.badRequest().body(Map.of("error", "challenge_id required"));
+    }
+    if (!PROMOTER_TYPES.contains(type)) {
+      return ResponseEntity.badRequest().body(Map.of("error",
+          "Choose who the promoter is: 53 Challenges, the host organisation, or both jointly."));
+    }
+    if (name.isEmpty()) {
+      return ResponseEntity.badRequest().body(Map.of("error", "The promoter's legal entity name is required."));
+    }
+    // The owner, sponsor or host is never the promoter by assumption: a host
+    // or joint promoter needs the agreement that appoints them.
+    if (!"platform53".equals(type) && basis.isEmpty()) {
+      return ResponseEntity.badRequest().body(Map.of("error",
+          "A host or joint promoter needs the appointing contract or agreement (a document link or reference)."));
+    }
+    Instant now = Instant.now();
+    com.fiftythree.challenges.entity.PromoterAppointmentEntity row =
+        new com.fiftythree.challenges.entity.PromoterAppointmentEntity();
+    row.setId(java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 24));
+    row.setChallengeId(challengeId);
+    row.setPromoterType(type);
+    row.setPromoterEntityName(clip(name, 255));
+    row.setAbn(clip(str(request.get("abn")).trim(), 64));
+    row.setContact(clip(str(request.get("contact")).trim(), 255));
+    row.setBasisDocument(clip(basis, 255));
+    row.setNotes(clip(str(request.get("notes")).trim(), 2000));
+    row.setAppointedBy(email);
+    row.setAppointedAt(now);
+    row.setCreatedDate(now);
+    row.setUpdatedDate(now);
+    row.setIsSample(false);
+    var saved = promoters.save(row);
+    ComplianceGateEntity gate = gates.findLatestFor(challengeId).stream().findFirst().orElse(null);
+    audit.gateLog(gate == null ? "" : gate.getId(), challengeId, "promoter_appointed", "promoter_appointment",
+        type + ": " + name, email);
+    return ResponseEntity.ok(Map.of("appointment", saved));
+  }
+
+  private static String clip(String v, int max) {
+    return v.length() <= max ? v : v.substring(0, max);
   }
 
   private ResponseEntity<?> auditLog(Map<String, Object> request) {

@@ -136,6 +136,12 @@ export function buildScreens(answers = {}, ctx = {}) {
 const looksLikeEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
 const filled = (v, min = 2) => String(v || '').trim().length >= min;
 
+/** Today as YYYY-MM-DD in the host's own timezone (toISOString would be UTC). */
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Validates a single screen. Returns [] when the screen is complete. */
 export function validateQuestion(key, answers = {}, ctx = {}) {
   const a = answers;
@@ -223,6 +229,9 @@ export function validateQuestion(key, answers = {}, ctx = {}) {
 
     case 'dates':
       if (!a.start_date) add('start_date', 'Start date is required — the day entries open.');
+      // Compared as YYYY-MM-DD in local time. A date saved in a draft can be
+      // in the past by the time the host comes back to it.
+      else if (a.start_date < localToday()) add('start_date', 'The start date has passed. Pick today or a later date.');
       if (!a.end_date) add('end_date', 'End date is required — the day entries close.');
       if (a.start_date && a.end_date && a.end_date <= a.start_date) {
         add('end_date', 'End date has to be after the start date.');

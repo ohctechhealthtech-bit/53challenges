@@ -1,4 +1,5 @@
 import { Trophy, Users, CalendarDays, Ticket } from 'lucide-react';
+import { FadeUp } from '@/components/animations/entrance';
 
 /** Four-up snapshot: prize, eligibility, deadline and entry cost. */
 export default function IntroSnapshotRow({ items }) {
@@ -12,7 +13,7 @@ export default function IntroSnapshotRow({ items }) {
 
   return (
     <div className="container-tight mt-6">
-      <div className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+      <FadeUp className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
         {items.map((it) => {
           const Icon = icons[it.key];
           return (
@@ -28,7 +29,7 @@ export default function IntroSnapshotRow({ items }) {
             </div>
           );
         })}
-      </div>
+      </FadeUp>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 /** Renders the body for one wizard screen key (see src/lib/applyWizardModel.js). */
 import QuestionTiles from '@/components/host/QuestionTiles';
+import { setHostGuestProof } from '@/lib/hostPortalClient';
 import AddonPicker from '@/components/host/AddonPicker';
 import OrganisationStep from '@/components/host/apply/OrganisationStep';
 import WinnerPolicyStep from '@/components/host/apply/WinnerPolicyStep';
@@ -38,7 +39,14 @@ export default function ApplyScreenBody({
       return <QuestionTiles options={PARTICIPANT_OPTIONS} value={answers.participant_range} onChange={(v) => set('participant_range', v)} recommended={defaults.participant_range} />;
 
     case 'winner_method':
-      return <WinnerPolicyStep accepted={answers.judging_policy_accepted} onAccept={(v) => set('judging_policy_accepted', v)} />;
+      return (
+        <WinnerPolicyStep
+          accepted={answers.judging_policy_accepted}
+          onAccept={(v) => set('judging_policy_accepted', v)}
+          rules={answers.results_rules}
+          onRules={(v) => set('results_rules', v)}
+        />
+      );
 
     case 'judges':
       return <JudgesStep answers={answers} set={set} />;
@@ -56,14 +64,14 @@ export default function ApplyScreenBody({
       return <DatesStep answers={answers} set={set} />;
 
     case 'addons':
-      return <AddonPicker value={answers.addons?.length ? answers.addons : defaults.addons} onChange={(v) => set('addons', v)} recommended={defaults.addons} />;
+      return <AddonPicker value={answers.addons || []} onChange={(v) => set('addons', v)} recommended={defaults.addons} />;
 
     case 'email_verify':
       return (
         <EmailVerifyStep
           email={verifyEmail}
           verified={!!answers.email_verified && answers.verified_email === verifyEmail}
-          onVerified={() => { set('email_verified', true); set('verified_email', verifyEmail); }}
+          onVerified={(token) => { setHostGuestProof(verifyEmail, token); set('email_verified', true); set('verified_email', verifyEmail); }}
           onAdvance={onAdvance}
         />
       );

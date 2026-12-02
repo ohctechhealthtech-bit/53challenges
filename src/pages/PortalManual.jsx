@@ -432,7 +432,6 @@ const SECTIONS = [
     body: (
       <div className="space-y-3 text-sm text-muted-foreground">
         <p><span className="font-semibold text-foreground">Email & Password:</span> Register with your email, receive an OTP verification code, verify it, and you're in.</p>
-        <p><span className="font-semibold text-foreground">Google Sign-In:</span> One-click login with your Google account.</p>
         <p><span className="font-semibold text-foreground">Password recovery:</span> Use the "Forgot password" link to receive a reset email.</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="flex items-center gap-2 rounded-lg border border-border bg-card p-2.5"><LogIn className="h-4 w-4 text-primary" /><span className="text-xs">Register → OTP → Verify → Login</span></div>

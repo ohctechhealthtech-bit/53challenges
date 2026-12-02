@@ -112,8 +112,34 @@
     color-scheme: light;
     @apply bg-background text-foreground;
   }
-  .host-light .c53-input {
+  .host-light .c53-input,
+  .theme-light .c53-input {
     @apply bg-white;
+  }
+  /* Light surface for forms, applications, account pages and dashboards
+     (turned on per route in Layout.jsx, and by the sign-in pages): Cloud
+     White page, white cards, Deep Indigo text, Electric Blue actions.
+     Every shadcn component reads these tokens, so they follow at once. */
+  .theme-light {
+    --background: 228 100% 99%;
+    --foreground: 228 50% 18%;
+    --card: 0 0% 100%;
+    --card-foreground: 228 50% 18%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 228 50% 18%;
+    --primary: 223 72% 49%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 228 60% 96%;
+    --secondary-foreground: 228 50% 18%;
+    --muted: 228 45% 96%;
+    --muted-foreground: 228 14% 42%;
+    --accent: 262 72% 56%;
+    --accent-foreground: 0 0% 100%;
+    --border: 228 30% 88%;
+    --input: 228 30% 85%;
+    --ring: 223 72% 49%;
+    color-scheme: light;
+    @apply bg-background text-foreground;
   }
   .c53-input {
     @apply w-full rounded-xl border border-input bg-white/5 px-4 py-2.5 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--ring];
@@ -122,6 +148,24 @@
   select option {
     @apply bg-white text-black;
   }
+}
+
+
+/* ---- 53 Challenges "Play" palette: global theme tokens (R G B) ---------- */
+:root {
+  --c53-blue: 35 87 217;      /* Electric Blue      #2357D9 primary actions, nav */
+  --c53-yellow: 255 212 59;   /* Celebration Yellow #FFD43B rewards, trophies */
+  --c53-orange: 255 159 67;   /* Mango Orange       #FF9F43 energy, accents */
+  --c53-pink: 255 79 129;     /* Candy Pink         #FF4F81 social, trending */
+  --c53-mint: 32 217 181;     /* Fresh Mint         #20D9B5 positive, open */
+  --c53-violet: 116 61 224;   /* Vibrant Violet     #743DE0 creativity, premium */
+  --c53-cloud: 248 250 255;   /* Cloud White        #F8FAFF page background */
+  --c53-indigo: 23 32 68;     /* Deep Indigo        #172044 headings, dark bands */
+  --c53-grad-blue-violet: linear-gradient(100deg, rgb(var(--c53-blue)), rgb(var(--c53-violet)));
+  --c53-grad-pink-orange: linear-gradient(100deg, rgb(var(--c53-pink)), rgb(var(--c53-orange)));
+  --c53-grad-yellow-peach: linear-gradient(120deg, rgb(var(--c53-yellow)), #FFC9A8);
+  --c53-grad-mint-sky: linear-gradient(120deg, rgb(var(--c53-mint)), #5EC8FF);
+  --c53-grad-lavender-cloud: linear-gradient(180deg, #EEE8FF, rgb(var(--c53-cloud)));
 }
 
 @layer utilities {
@@ -429,3 +473,184 @@
   body { background: #fff !important; color: #000 !important; }
   .container-tight { max-width: 100% !important; padding: 0 !important; }
 }
+/* ─── Animation system: micro-interactions and ambient keyframes ───────────
+   Used by src/components/animations. Transform and opacity only, so nothing
+   here triggers layout. Under prefers-reduced-motion only the gentle effects
+   remain; everything stops when an admin turns animations off
+   (html.c53-motion-off). */
+@keyframes c53-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes c53-drift { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(6%,4%) scale(1.08); } }
+@keyframes c53-twinkle { 0%,100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.1); } }
+@keyframes c53-travel { from { left: -2%; } to { left: 100%; } }
+@keyframes c53-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes c53-sweep { from { transform: translateX(-120%) skewX(-20deg); } to { transform: translateX(220%) skewX(-20deg); } }
+@keyframes c53-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+@keyframes c53-spin { to { transform: rotate(360deg); } }
+@keyframes c53-heartbeat { 0%,100% { transform: scale(1); } 15% { transform: scale(1.18); } 30% { transform: scale(.96); } 45% { transform: scale(1.08); } }
+
+.c53-drift { animation: c53-drift 22s ease-in-out infinite; }
+.c53-twinkle { transform-box: fill-box; transform-origin: center; animation: c53-twinkle 3.2s ease-in-out infinite; }
+.c53-travel { animation: c53-travel 4s linear infinite; }
+.c53-marquee { animation: c53-marquee 40s linear infinite; }
+.c53-marquee:hover { animation-play-state: paused; }
+
+/* Lift + shadow for cards */
+.c53-hover-lift { transition: transform .28s cubic-bezier(.16,1,.3,1), box-shadow .28s ease, border-color .28s ease; }
+.c53-hover-lift:hover { transform: translateY(-4px); box-shadow: 0 18px 40px -18px rgba(22,119,200,.45); }
+
+/* Premium sweep of light across a primary button */
+.btn-sweep { position: relative; overflow: hidden; isolation: isolate; }
+.btn-sweep::after { content: ''; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent); transform: translateX(-120%) skewX(-20deg); pointer-events: none; }
+.btn-sweep:hover::after, .btn-sweep:focus-visible::after { animation: c53-sweep .9s ease-out; }
+
+/* Arrow (last svg) nudges right on hover */
+.arrow-nudge svg:last-child { transition: transform .25s ease; }
+.arrow-nudge:hover svg:last-child, .arrow-nudge:focus-visible svg:last-child { transform: translateX(4px); }
+
+/* Gold shimmer text for highlighted keywords */
+.shimmer-gold { background: linear-gradient(100deg, #F5C44E 20%, #fff6d6 40%, #F5C44E 60%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: c53-shimmer 4s linear infinite; }
+
+/* Background fills from the left on hover (secondary buttons) */
+.fill-left { position: relative; isolation: isolate; }
+.fill-left::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: currentColor; opacity: .12; transform: scaleX(0); transform-origin: left; transition: transform .35s cubic-bezier(.16,1,.3,1); }
+.fill-left:hover::before, .fill-left:focus-visible::before { transform: scaleX(1); }
+
+.spin-slow { animation: c53-spin 12s linear infinite; }
+.heartbeat { animation: c53-heartbeat 1.1s ease-in-out 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Gentle tier: things that travel, spin or pulse stop; colour shimmer,
+     the hover sweep and the small hover lift (user-triggered) stay. */
+  .c53-drift, .c53-twinkle, .c53-travel, .c53-marquee, .spin-slow, .heartbeat { animation: none !important; }
+}
+html.c53-motion-off .c53-drift, html.c53-motion-off .c53-twinkle, html.c53-motion-off .c53-travel,
+html.c53-motion-off .c53-marquee, html.c53-motion-off .shimmer-gold, html.c53-motion-off .spin-slow,
+html.c53-motion-off .heartbeat { animation: none !important; }
+html.c53-motion-off .btn-sweep::after { display: none; }
+
+/* Pointer spotlight on cards (vars set by AnimationProvider). It sits under
+   the card's content (z-index -1 inside the card's own stacking context), so
+   text is never tinted. :where() keeps specificity at zero so a card's own
+   positioning classes still win. */
+:where(.card-lift, .c53-hover-lift) { position: relative; isolation: isolate; }
+.card-lift::before, .c53-hover-lift::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(245,196,78,.18), transparent 65%);
+  opacity: 0; transition: opacity .3s ease;
+}
+.card-lift:hover::before, .c53-hover-lift:hover::before { opacity: 1; }
+@media (hover: none) { .card-lift::before, .c53-hover-lift::before { display: none; } }
+html.c53-motion-off .card-lift::before, html.c53-motion-off .c53-hover-lift::before { display: none; }
+
+/* ---- Homepage redesign: layout and signature effects ------------------- */
+@layer utilities {
+  /* Wider container for image-led sections (about 1280-1440px on large screens). */
+  .container-wide { margin-inline: auto; width: 100%; max-width: 1440px; padding-inline: 1.25rem; }
+  @media (min-width: 640px) { .container-wide { padding-inline: 1.5rem; } }
+  @media (min-width: 1024px) { .container-wide { padding-inline: 2rem; } }
+  /* Frosted glass panel */
+  .glass { background: rgba(255,255,255,.08); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); border: 1px solid rgba(255,255,255,.14); }
+  .glass-light { background: rgba(255,255,255,.72); backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%); border: 1px solid rgba(20,11,41,.08); }
+}
+@keyframes c53-gradient-pan { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+/* Animated gradient headline text */
+.gradient-text-live {
+  background: linear-gradient(90deg, rgb(var(--c53-blue)), rgb(var(--c53-violet)), rgb(var(--c53-pink)), rgb(var(--c53-orange)), rgb(var(--c53-blue)));
+  background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: c53-gradient-pan 6s linear infinite;
+}
+/* Animated gradient border ("magic border"): a rotating gradient ring masked to the edge. */
+@property --c53-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes c53-spin-angle { to { --c53-angle: 360deg; } }
+.magic-border { position: relative; isolation: isolate; }
+.magic-border::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none; z-index: 2;
+  background: conic-gradient(from var(--c53-angle), rgb(var(--c53-blue)), rgb(var(--c53-mint)), rgb(var(--c53-yellow)), rgb(var(--c53-pink)), rgb(var(--c53-violet)), rgb(var(--c53-blue)));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity .35s ease; animation: c53-spin-angle 4s linear infinite;
+}
+.magic-border:hover::after, .magic-border:focus-within::after { opacity: 1; }
+@keyframes c53-float { 0%,100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-10px) rotate(var(--r, 0deg)); } }
+.c53-float { animation: c53-float 7s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  /* Gentle tier: colour shifts and the border glow stay; floating stops. */
+  .c53-float { animation: none !important; }
+}
+html.c53-motion-off .gradient-text-live, html.c53-motion-off .magic-border::after, html.c53-motion-off .c53-float { animation: none !important; }
+/* Hero parallax: elements with data-depth follow --px/--py (set on pointer move, desktop only). */
+.c53-parallax { translate: calc(var(--px, 0) * var(--depth, 10) * 1px) calc(var(--py, 0) * var(--depth, 10) * 1px); transition: translate .25s ease-out; }
+.c53-parallax[data-depth="6"] { --depth: 12; }
+.c53-parallax[data-depth="18"] { --depth: 30; }
+.c53-parallax[data-depth="26"] { --depth: 44; }
+@media (prefers-reduced-motion: reduce) { .c53-parallax { translate: none; } }
+html.c53-motion-off .c53-parallax { translate: none; }
+/* Bright homepage decorations */
+@keyframes c53-shine-sweep { 0%, 60% { transform: translateX(0) skewX(-18deg); } 100% { transform: translateX(170px) skewX(-18deg); } }
+.c53-trophy-shine { animation: c53-shine-sweep 3.6s ease-in-out infinite; }
+@keyframes c53-wave-slide { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.c53-wave { animation: c53-wave-slide 22s linear infinite; }
+@keyframes c53-bob { 0%,100% { transform: translateY(0) rotate(var(--r, 0deg)); } 50% { transform: translateY(-14px) rotate(calc(var(--r, 0deg) + 6deg)); } }
+.c53-bob { animation: c53-bob 5.5s ease-in-out infinite; }
+@keyframes c53-twirl { 0%,100% { transform: rotate(0) scale(1); } 50% { transform: rotate(25deg) scale(1.15); } }
+.c53-twirl { animation: c53-twirl 4s ease-in-out infinite; }
+@keyframes c53-underline { from { stroke-dashoffset: 300; } to { stroke-dashoffset: 0; } }
+.c53-underline path { stroke-dasharray: 300; animation: c53-underline 1.2s .4s cubic-bezier(.16,1,.3,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .c53-wave, .c53-bob, .c53-twirl { animation: none !important; }
+}
+html.c53-motion-off .c53-trophy-shine, html.c53-motion-off .c53-wave, html.c53-motion-off .c53-bob,
+html.c53-motion-off .c53-twirl, html.c53-motion-off .c53-underline path { animation: none !important; }
+/* "Challenge" in the hero: blue -> violet, slowly shifting. */
+.c53-grad-word {
+  background: linear-gradient(90deg, rgb(var(--c53-blue)), rgb(var(--c53-violet)), rgb(var(--c53-pink)), rgb(var(--c53-violet)), rgb(var(--c53-blue)));
+  background-size: 250% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: c53-gradient-pan 7s linear infinite;
+}
+html.c53-motion-off .c53-grad-word { animation: none; }
+/* Success confirmation (lib/confetti.js successTick) */
+.c53-success-toast { position: fixed; left: 50%; bottom: 28px; z-index: 9999; display: flex; align-items: center; gap: 10px; padding: 12px 18px 12px 12px; border-radius: 999px; background: #fff; color: rgb(var(--c53-indigo)); font-weight: 800; box-shadow: 0 18px 40px -16px rgba(23,32,68,.45); transform: translateX(-50%); animation: c53-toast-in .35s cubic-bezier(.16,1,.3,1) both; }
+.c53-success-toast.is-leaving { animation: c53-toast-out .4s ease both; }
+.c53-success-toast path { stroke-dasharray: 20; stroke-dashoffset: 20; animation: c53-tick-draw .5s .15s ease-out forwards; }
+@keyframes c53-toast-in { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes c53-toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes c53-tick-draw { to { stroke-dashoffset: 0; } }
+html.c53-motion-off .c53-success-toast, html.c53-motion-off .c53-success-toast path { animation: none; stroke-dashoffset: 0; }
+/* Video hero: festival mesh background, frame border, sparkles, poster zoom */
+.c53-mesh {
+  background:
+    radial-gradient(40% 55% at 12% 20%, rgba(35,87,217,.28), transparent 70%),
+    radial-gradient(38% 50% at 88% 12%, rgba(255,79,129,.26), transparent 70%),
+    radial-gradient(42% 55% at 78% 88%, rgba(32,217,181,.24), transparent 70%),
+    radial-gradient(36% 45% at 22% 92%, rgba(255,212,59,.30), transparent 70%),
+    radial-gradient(50% 60% at 50% 50%, rgba(116,61,224,.14), transparent 75%),
+    linear-gradient(180deg, #F3EEFF 0%, #F8FAFF 100%);
+  background-size: 140% 140%;
+  animation: c53-mesh-move 20s ease-in-out infinite alternate;
+}
+@keyframes c53-mesh-move { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+.c53-frame-border { background: conic-gradient(from var(--c53-angle), rgb(var(--c53-blue)), rgb(var(--c53-mint)), rgb(var(--c53-yellow)), rgb(var(--c53-orange)), rgb(var(--c53-pink)), rgb(var(--c53-violet)), rgb(var(--c53-blue))); animation: c53-spin-angle 6s linear infinite; }
+@keyframes c53-sparkle { 0%,100% { opacity: .25; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.3); } }
+.c53-sparkle { animation: c53-sparkle 3.2s ease-in-out infinite; }
+@keyframes c53-kenburns { from { transform: scale(1); } to { transform: scale(1.08); } }
+.c53-kenburns { animation: c53-kenburns 16s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .c53-sparkle, .c53-kenburns { animation: none !important; }
+  .c53-mesh { animation-duration: 60s; }
+}
+html.c53-motion-off .c53-mesh, html.c53-motion-off .c53-frame-border, html.c53-motion-off .c53-sparkle, html.c53-motion-off .c53-kenburns { animation: none !important; }
+
+/* Light pages: colours that were chosen for dark backgrounds (pale text,
+   see-through white panels) are swapped for readable ones on white. */
+.theme-light .text-emerald-200, .theme-light .text-emerald-300 { color: rgb(4 120 87); }
+.theme-light .text-emerald-400 { color: rgb(5 150 105); }
+.theme-light .text-amber-200, .theme-light .text-amber-300 { color: rgb(180 83 9); }
+.theme-light .text-amber-400 { color: rgb(217 119 6); }
+.theme-light .text-violet-200, .theme-light .text-violet-300, .theme-light .text-purple-300 { color: rgb(109 40 217); }
+.theme-light .text-sky-300, .theme-light .text-blue-300 { color: rgb(3 105 161); }
+.theme-light .text-red-300, .theme-light .text-rose-300 { color: rgb(190 18 60); }
+.theme-light .text-yellow-300 { color: rgb(161 98 7); }
+.theme-light .bg-white\/5, .theme-light .bg-white\/\[0\.03\], .theme-light .bg-white\/\[0\.04\] { background-color: hsl(var(--secondary)); }
+.theme-light .bg-white\/10 { background-color: hsl(var(--muted)); }
+.theme-light .border-white\/5, .theme-light .border-white\/10, .theme-light .border-white\/15 { border-color: hsl(var(--border)); }
+.theme-light .shadow-purple-900\/40 { --tw-shadow-color: rgb(35 87 217 / .25); }

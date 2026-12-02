@@ -16,7 +16,7 @@ public interface CompetitionAssignmentQueryRepository
    * judge or manager role here.
    */
   @Query("select a from CompetitionAssignmentEntity a where a.competitionId = :competitionId "
-      + "and lower(a.judgeEmail) = :email and a.status = 'active'")
+      + "and a.judgeEmail = :email and a.status = 'active'")
   List<CompetitionAssignmentEntity> findActiveFor(
       @Param("competitionId") String competitionId, @Param("email") String email);
 }

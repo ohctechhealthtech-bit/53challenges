@@ -1,32 +1,97 @@
 package com.fiftythree.challenges.misc;
 
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
-import com.fiftythree.challenges.upstream.ChallengeApiClient.UpstreamResponse;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import com.fiftythree.challenges.payments.StripeClient;
+import com.fiftythree.challenges.quote.HostQuoteService;
+import com.fiftythree.challenges.quote.HostRequestLookup;
+import com.fiftythree.challenges.signoff.HostSignoffService;
+import com.fiftythree.challenges.moderation.ModerationRouting;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Optional;
 
 /**
- * Admin-only proxies to the parent app: {@code adminChallenge} and
- * {@code hostRequestQuote}.
- *
- * <p>Both exist for one reason — the API key must never reach a browser. The
- * admin check happens here, before anything is forwarded, so an unauthenticated
- * caller cannot use this app as an open relay to the parent's admin API.
+ * Admin-only endpoints: {@code adminChallenge} (every Admin dashboard action,
+ * dispatched to this site's own action classes) and {@code hostRequestQuote}.
+ * The caller must be an admin of this site; the acting admin is taken from the
+ * session, never from the request.
  */
 @RestController
 public class AdminProxyController {
 
-  private final ChallengeApiClient upstream;
-  private final CallerResolver caller;
+  private static final org.slf4j.Logger log =
+      org.slf4j.LoggerFactory.getLogger(AdminProxyController.class);
 
-  public AdminProxyController(ChallengeApiClient upstream, CallerResolver caller) {
-    this.upstream = upstream;
+  private final CallerResolver caller;
+  private final HostQuoteService quotes;
+  private final HostRequestLookup requests;
+  private final HostSignoffService signoffs;
+  private final com.fiftythree.challenges.admin.DraftRepo hostApplications;
+  private final com.fasterxml.jackson.databind.ObjectMapper jsonMapper;
+  private com.fiftythree.challenges.catalog.AdminChallengeActions challengeActions;
+  private com.fiftythree.challenges.catalog.AdminEntryActions entryActions;
+  private com.fiftythree.challenges.judging.local.AdminJudgingActions judgingActions;
+  private com.fiftythree.challenges.results.ResultsAdminActions resultsActions;
+  private com.fiftythree.challenges.operations.OperationsAdminActions operationsActions;
+  private com.fiftythree.challenges.host.HostRequestAdminActions hostRequestActions;
+  private com.fiftythree.challenges.host.MastersService mastersActions;
+  private com.fiftythree.challenges.host.HostRequestStore hostRequestStore;
+  private com.fiftythree.challenges.sponsor.SponsorAdminActions sponsorActions;
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setSponsorActions(com.fiftythree.challenges.sponsor.SponsorAdminActions a) {
+    this.sponsorActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setHostSideActions(com.fiftythree.challenges.host.HostRequestAdminActions h,
+      com.fiftythree.challenges.host.MastersService m, com.fiftythree.challenges.host.HostRequestStore store) {
+    this.hostRequestStore = store;
+    this.hostRequestActions = h;
+    this.mastersActions = m;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setOperationsActions(com.fiftythree.challenges.operations.OperationsAdminActions a) {
+    this.operationsActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setResultsActions(com.fiftythree.challenges.results.ResultsAdminActions a) {
+    this.resultsActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setJudgingActions(com.fiftythree.challenges.judging.local.AdminJudgingActions a) {
+    this.judgingActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setEntryActions(com.fiftythree.challenges.catalog.AdminEntryActions a) {
+    this.entryActions = a;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setChallengeActions(com.fiftythree.challenges.catalog.AdminChallengeActions a) {
+    this.challengeActions = a;
+  }
+
+  public AdminProxyController(
+      CallerResolver caller, HostQuoteService quotes,
+      HostRequestLookup requests, HostSignoffService signoffs,
+      com.fiftythree.challenges.admin.DraftRepo hostApplications,
+      com.fasterxml.jackson.databind.ObjectMapper jsonMapper) {
+    this.hostApplications = hostApplications;
+    this.jsonMapper = jsonMapper;
     this.caller = caller;
+    this.quotes = quotes;
+    this.requests = requests;
+    this.signoffs = signoffs;
   }
 
   @PostMapping("/api/apps/{appId}/functions/adminChallenge")
@@ -57,20 +122,167 @@ public class AdminProxyController {
     params.put("actingEmail", actor);
     params.put("acting_email", actor);
 
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", action);
-    payload.put("params", params);
+    // Challenges are this site's own now (migration/REMOVE-BASE44.md, Phase 1).
+    if (challengeActions != null && challengeActions.handles(action)) {
+      return challengeActions.handle(action, params, actor);
+    }
+    // Entries, approvals, votes and results too (Phase 2).
+    if (entryActions != null && entryActions.handles(action)) {
+      return entryActions.handle(action, params, actor);
+    }
+    // Judges, panels and scoring too (Phase 4).
+    if (judgingActions != null && judgingActions.handles(action)) {
+      return judgingActions.handle(action, params, actor);
+    }
+    // Results, ties and winners (Phase 4).
+    if (resultsActions != null && resultsActions.handles(action)) {
+      return resultsActions.handle(action, params, actor);
+    }
+    // Host requests and Masters & packages (Phase 6).
+    if (hostRequestActions != null && hostRequestActions.handles(action)) {
+      ResponseEntity<?> out = hostRequestActions.handle(action, params, actor);
+      if ("hostRequests.convert".equals(action) && out.getStatusCode().is2xxSuccessful()
+          && out.getBody() instanceof Map<?, ?> b) {
+        holdForHost(str(params.get("id")), jsonMapper.valueToTree(b), actor);
+      }
+      return out;
+    }
+    if (mastersActions != null && mastersActions.handles(action)) {
+      return mastersActions.handle(action, params, actor);
+    }
+    if (sponsorActions != null && sponsorActions.handles(action)) {
+      return sponsorActions.handle(action, params, actor);
+    }
+    // Host requests audit download: the requests plus the /host-apply applications.
+    if ("audit.export".equals(action) && "requests".equals(str(params.get("section")))) {
+      return ResponseEntity.ok(withLocalApplications(requestsAudit()));
+    }
+    // Stage & config, funds, exclusions, scrutineer, stats, audit (Phase 5).
+    if (operationsActions != null && operationsActions.handles(action)) {
+      return operationsActions.handle(action, params, actor);
+    }
 
-    UpstreamResponse res = upstream.postTo(upstream.sibling("adminChallengeApi"), payload);
-
-    // The parent reports failure in the body as ok:false while still answering
-    // 200, so the status is taken from the payload when it disagrees.
-    int status = res.body().path("ok").isBoolean() && !res.body().path("ok").asBoolean()
-        ? (res.status() >= 400 ? res.status() : 400)
-        : 200;
-    return ResponseEntity.status(status).body(res.body());
+    // Everything is this site's own now (migration/REMOVE-BASE44.md); there is
+    // no other admin API to pass an unknown action to.
+    log.warn("Unknown admin action {} from {}", action, actor);
+    return error(400, "unknown_action", "Unknown admin action: " + action);
   }
 
+  /** Admin > Host requests as audit rows ({ok, data: {rows}}). */
+  private JsonNode requestsAudit() {
+    com.fasterxml.jackson.databind.node.ObjectNode root = jsonMapper.createObjectNode();
+    root.put("ok", true);
+    com.fasterxml.jackson.databind.node.ArrayNode rows = root.putObject("data").putArray("rows");
+    if (hostRequestStore != null) {
+      for (JsonNode r : hostRequestStore.list()) {
+        com.fasterxml.jackson.databind.node.ObjectNode o = rows.addObject();
+        o.put("company", r.path("company_name").asText(""));
+        o.put("contact", r.path("contact_name").asText(""));
+        o.put("email", r.path("contact_email").asText(""));
+        o.put("working_title", r.path("working_title").asText(""));
+        o.put("status", r.path("status").asText(""));
+        o.put("is_read", r.path("is_read").asBoolean(false));
+        o.put("expected_participants", r.path("expected_participants").asText(""));
+        o.put("budget_range", r.path("budget_range").asText(""));
+        o.put("converted_challenge_id", r.path("converted_challenge_id").asText(""));
+        o.put("submitted_at", r.path("submitted_at").asText(""));
+        o.put("source", r.path("group").asText("enquiries"));
+      }
+    }
+    return root;
+  }
+
+  /**
+   * The Host requests tab lists the main site's requests AND this site's
+   * /host-apply applications, but the main site's audit export only knows the
+   * first. With none of those it returned no rows and no headers, so the
+   * download was an empty file. This site's applications are added here.
+   */
+  private JsonNode withLocalApplications(JsonNode body) {
+    if (!(body instanceof com.fasterxml.jackson.databind.node.ObjectNode root)
+        || !(root.path("data") instanceof com.fasterxml.jackson.databind.node.ObjectNode data)) {
+      return body;
+    }
+    com.fasterxml.jackson.databind.node.ArrayNode rows = data.path("rows").isArray()
+        ? (com.fasterxml.jackson.databind.node.ArrayNode) data.path("rows") : data.putArray("rows");
+    for (JsonNode r : rows) {
+      if (r instanceof com.fasterxml.jackson.databind.node.ObjectNode o && !o.has("source")) {
+        o.put("source", "enquiry");
+      }
+    }
+    try {
+      for (com.fiftythree.challenges.entity.ChallengeDraftEntity d : hostApplications.findHostApplications()) {
+        JsonNode a = d.getAnswers() == null || d.getAnswers().isBlank()
+            ? jsonMapper.createObjectNode() : jsonMapper.readTree(d.getAnswers());
+        com.fasterxml.jackson.databind.node.ObjectNode o = rows.addObject();
+        o.put("company", firstText(a.path("organisation_name"), a.path("org_name")));
+        o.put("contact", firstText(a.path("contact_name"), a.path("name")));
+        o.put("email", firstText(a.path("contact_email"), a.path("org_contact_email"), a.path("host_email")));
+        o.put("working_title", d.getChallengeTitle() == null ? "" : d.getChallengeTitle());
+        o.put("status", d.getReviewStatus() == null ? "" : d.getReviewStatus());
+        o.put("is_read", true);
+        o.put("expected_participants", d.getScaleBand() == null ? "" : d.getScaleBand());
+        o.put("budget_range", firstText(a.path("budget")));
+        o.put("converted_challenge_id", d.getChallengeId() == null ? "" : d.getChallengeId());
+        o.put("submitted_at", d.getCreatedDate() == null ? "" : d.getCreatedDate().toString());
+        o.put("source", "host application (/host-apply)");
+      }
+    } catch (Exception e) {
+      log.warn("Host requests audit: could not add host applications: {}", e.toString());
+    }
+    com.fasterxml.jackson.databind.node.ArrayNode headers = data.putArray("headers");
+    java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<>();
+    rows.forEach(r -> r.fieldNames().forEachRemaining(keys::add));
+    if (keys.isEmpty()) {
+      // Still a usable file with no rows: the columns it would have.
+      keys.addAll(java.util.List.of("company", "contact", "email", "working_title", "status",
+          "expected_participants", "budget_range", "converted_challenge_id", "submitted_at", "source"));
+    }
+    keys.forEach(headers::add);
+    data.put("count", rows.size());
+    return root;
+  }
+
+  /**
+   * A challenge made from a host's request waits for that host to sign it
+   * off (see HostSignoffService). Never fails the conversion: the challenge
+   * already exists on the main site, and the admin needs to see that.
+   */
+  private void holdForHost(String requestId, JsonNode body, String actor) {
+    try {
+      JsonNode data = body.path("data");
+      String challengeId = firstText(
+          data.path("challenge").path("id"), data.path("challenge_id"),
+          data.path("request").path("converted_challenge_id"), data.path("request").path("challenge_id"),
+          data.path("converted_challenge_id"), data.path("id"));
+      Optional<HostRequestLookup.Applicant> applicant = requests.find(requestId, actor);
+      if (challengeId.isEmpty()) {
+        // The reply did not name the new challenge; the request itself does.
+        challengeId = applicant.map(HostRequestLookup.Applicant::convertedChallengeId).orElse("");
+      }
+      String id = challengeId;
+      applicant.ifPresentOrElse(
+          a -> signoffs.register(id, requestId, a.source(), a.email(), a.title(), actor),
+          () -> log.warn("Converted request {} not found; challenge {} not held for host sign-off", requestId, id));
+    } catch (Exception e) {
+      log.error("Could not hold converted challenge for host sign-off (request {})", requestId, e);
+    }
+  }
+
+  private static String firstText(JsonNode... nodes) {
+    for (JsonNode n : nodes) {
+      if (n != null && n.isValueNode() && !n.asText("").isBlank()) {
+        return n.asText().trim();
+      }
+    }
+    return "";
+  }
+
+  /**
+   * Quotes are made here, not forwarded: the main site's hostRequestQuote only
+   * accepts a session the main site issued, so it refused every admin once
+   * sign-in moved to this app. See {@link HostQuoteService}.
+   */
   @PostMapping("/api/apps/{appId}/functions/hostRequestQuote")
   public ResponseEntity<?> hostRequestQuote(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -78,24 +290,27 @@ public class AdminProxyController {
     if (denied != null) {
       return denied;
     }
-
     String action = str(request.get("action"));
-    if (action.isEmpty()) {
-      return error(400, "missing_action", "Missing action");
+    String requestId = str(request.get("request_id"));
+    if (requestId.isBlank()) {
+      return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "request_id is required"));
     }
-
-    // The parent handles Stripe payment links and applicant emails itself, so
-    // the session token is forwarded — it identifies the admin who issued the
-    // quote on the parent's side too.
-    Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("action", action);
-    payload.put("session_token", str(request.get("session_token")));
-    payload.put("request_id", request.get("request_id"));
-    payload.put("amount", request.get("amount"));
-    payload.put("notes", request.get("notes"));
-
-    UpstreamResponse res = upstream.postTo(upstream.sibling("hostRequestQuote"), payload);
-    return ResponseEntity.status(res.status()).body(res.body());
+    try {
+      HostQuoteService.Reply reply = switch (action) {
+        case "send_quote" -> quotes.send(requestId, request.get("amount"), str(request.get("notes")),
+            str(caller.email(str(request.get("session_token")))));
+        case "check_status", "status" -> quotes.status(requestId);
+        default -> HostQuoteService.Reply.error(400, "Unknown action");
+      };
+      return ResponseEntity.status(reply.status()).body(reply.body());
+    } catch (StripeClient.StripeException e) {
+      return ResponseEntity.status(e.status() >= 400 ? e.status() : 502)
+          .body(Map.of("ok", false, "error", e.getMessage()));
+    } catch (Exception e) {
+      log.error("hostRequestQuote '{}' failed for {}", action, requestId, e);
+      return ResponseEntity.status(500)
+          .body(Map.of("ok", false, "error", "Could not process the quote. Please try again."));
+    }
   }
 
   /** Null when the caller is an admin, otherwise the 403 to return. */

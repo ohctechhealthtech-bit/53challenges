@@ -3,6 +3,7 @@ import { Mail, MessageSquare, ArrowRight, CheckCircle2 } from 'lucide-react';
 import TrustPageLayout from '@/components/TrustPageLayout';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 import { base44 } from '@/api/base44Client';
+import { FadeUp } from '@/components/animations/entrance';
 
 export default function ContactUs() {
   const [submitted, setSubmitted] = useState(false);
@@ -36,7 +37,7 @@ export default function ContactUs() {
     <TrustPageLayout title="Contact Us" subtitle="Get in touch with the 53 Challenges team.">
       <div className="space-y-8">
         {/* Contact methods */}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FadeUp className="grid gap-4 sm:grid-cols-2">
           <a
             href={`mailto:${SITE_CONFIG.contact.email}`}
             className="flex items-center gap-3 rounded-2xl border border-border bg-card p-5 transition hover:border-primary"
@@ -58,7 +59,7 @@ export default function ContactUs() {
               <p className="text-sm text-muted-foreground">We reply within 1–2 business days</p>
             </div>
           </div>
-        </div>
+        </FadeUp>
 
         {/* Contact form */}
         {submitted ? (

@@ -35,6 +35,7 @@ public class StripeClient {
   private static final Logger log = LoggerFactory.getLogger(StripeClient.class);
 
   private static final String INTENTS = "https://api.stripe.com/v1/payment_intents";
+  private static final String SESSIONS = "https://api.stripe.com/v1/checkout/sessions";
 
   private final HttpClient http = HttpClient.newBuilder()
       .connectTimeout(Duration.ofSeconds(10))
@@ -49,8 +50,33 @@ public class StripeClient {
       @Value("${app.stripe.secret-key:}") String secretKey,
       @Value("${app.stripe.publishable-key:}") String publishableKey) {
     this.mapper = mapper;
-    this.secretKey = secretKey == null ? "" : secretKey.trim();
-    this.publishableKey = publishableKey == null ? "" : publishableKey.trim();
+    String sk = secretKey == null ? "" : secretKey.trim();
+    String pk = publishableKey == null ? "" : publishableKey.trim();
+    // The publishable key is sent to every payer's browser. If the two
+    // settings were swapped, sending "publishable" would publish the secret.
+    if (isSecretKey(pk) && isPublishableKey(sk)) {
+      log.error("STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY are swapped; using them the right way round. Fix the settings.");
+      String t = sk; sk = pk; pk = t;
+    }
+    if (!pk.isEmpty() && !isPublishableKey(pk)) {
+      log.error("STRIPE_PUBLISHABLE_KEY does not start with pk_; payments are disabled so it is never sent to a browser.");
+      pk = "";
+    }
+    if (!sk.isEmpty() && !isSecretKey(sk)) {
+      log.error("STRIPE_SECRET_KEY does not start with sk_ or rk_; payments are disabled.");
+      sk = "";
+    }
+    this.secretKey = sk;
+    this.publishableKey = pk;
+  }
+
+  static boolean isPublishableKey(String k) {
+    return k.startsWith("pk_live_") || k.startsWith("pk_test_");
+  }
+
+  static boolean isSecretKey(String k) {
+    return k.startsWith("sk_live_") || k.startsWith("sk_test_")
+        || k.startsWith("rk_live_") || k.startsWith("rk_test_");
   }
 
   /** Both keys are needed: the secret to call Stripe, the publishable for the browser. */
@@ -83,6 +109,21 @@ public class StripeClient {
       String receiptEmail,
       String description,
       Map<String, String> metadata) {
+    return createPaymentIntent(amountCents, currency, receiptEmail, description, metadata, null);
+  }
+
+  /**
+   * As above, with a Stripe idempotency key: the same key within 24 hours
+   * returns the SAME intent instead of a new one, so a reloaded or
+   * double-clicked payment page can never set up a second charge.
+   */
+  public JsonNode createPaymentIntent(
+      long amountCents,
+      String currency,
+      String receiptEmail,
+      String description,
+      Map<String, String> metadata,
+      String idempotencyKey) {
 
     Map<String, String> form = new LinkedHashMap<>();
     form.put("amount", String.valueOf(amountCents));
@@ -97,7 +138,7 @@ public class StripeClient {
     for (Map.Entry<String, String> entry : metadata.entrySet()) {
       form.put("metadata[" + entry.getKey() + "]", entry.getValue() == null ? "" : entry.getValue());
     }
-    return post(INTENTS, form, "Could not start payment");
+    return post(INTENTS, form, "Could not start payment", idempotencyKey);
   }
 
   /** Reads a payment intent back, to verify it before trusting it. */
@@ -132,14 +173,95 @@ public class StripeClient {
         "Could not update payment");
   }
 
-  private JsonNode post(String url, Map<String, String> form, String fallbackMessage) {
+  /**
+   * Refunds a payment in full. The idempotency key makes a repeated request
+   * (double click, retry) return the same refund instead of a second one.
+   */
+  public JsonNode refund(String paymentIntentId, String idempotencyKey) {
+    return post("https://api.stripe.com/v1/refunds", Map.of("payment_intent", paymentIntentId),
+        "Could not refund the payment", idempotencyKey);
+  }
+
+  /**
+   * Creates a hosted Checkout page — a payment link that can be emailed.
+   *
+   * @param expiresAtEpochSeconds Stripe allows 30 minutes to 24 hours from now.
+   */
+  public JsonNode createCheckoutSession(
+      long amountCents,
+      String currency,
+      String customerEmail,
+      String productName,
+      String productDescription,
+      String successUrl,
+      String cancelUrl,
+      long expiresAtEpochSeconds,
+      Map<String, String> metadata) {
+    Map<String, String> form = new LinkedHashMap<>();
+    form.put("mode", "payment");
+    form.put("line_items[0][quantity]", "1");
+    form.put("line_items[0][price_data][currency]", currency);
+    form.put("line_items[0][price_data][unit_amount]", String.valueOf(amountCents));
+    form.put("line_items[0][price_data][product_data][name]", productName);
+    if (productDescription != null && !productDescription.isBlank()) {
+      form.put("line_items[0][price_data][product_data][description]", productDescription);
+    }
+    if (customerEmail != null && !customerEmail.isBlank()) {
+      form.put("customer_email", customerEmail);
+    }
+    form.put("success_url", successUrl);
+    form.put("cancel_url", cancelUrl);
+    form.put("expires_at", String.valueOf(expiresAtEpochSeconds));
+    for (Map.Entry<String, String> entry : metadata.entrySet()) {
+      String value = entry.getValue() == null ? "" : entry.getValue();
+      form.put("metadata[" + entry.getKey() + "]", value);
+      // Also on the payment itself, so it is identifiable in the Stripe
+      // dashboard's payments list and not only on the session.
+      form.put("payment_intent_data[metadata][" + entry.getKey() + "]", value);
+    }
+    return post(SESSIONS, form, "Could not create the payment link");
+  }
+
+  /** Reads a Checkout session back: its status and payment_status are the truth about payment. */
+  public JsonNode getCheckoutSession(String sessionId) {
+    return get(SESSIONS + "/" + sessionId, "Could not check the payment link");
+  }
+
+  /** Stops an open Checkout session from being paid. Fails if it was already completed. */
+  public JsonNode expireCheckoutSession(String sessionId) {
+    return post(SESSIONS + "/" + sessionId + "/expire", Map.of(), "Could not cancel the old payment link");
+  }
+
+  private JsonNode get(String url, String fallbackMessage) {
     try {
       HttpRequest request = HttpRequest.newBuilder(URI.create(url))
           .timeout(Duration.ofSeconds(30))
           .header("Authorization", "Bearer " + secretKey)
-          .header("Content-Type", "application/x-www-form-urlencoded")
-          .POST(HttpRequest.BodyPublishers.ofString(encode(form)))
+          .GET()
           .build();
+      return read(http.send(request, HttpResponse.BodyHandlers.ofString()), fallbackMessage);
+    } catch (StripeException e) {
+      throw e;
+    } catch (Exception e) {
+      log.error("Stripe read of {} failed: {}", url, e.toString());
+      throw new StripeException(fallbackMessage, 502);
+    }
+  }
+
+  private JsonNode post(String url, Map<String, String> form, String fallbackMessage) {
+    return post(url, form, fallbackMessage, null);
+  }
+
+  private JsonNode post(String url, Map<String, String> form, String fallbackMessage, String idempotencyKey) {
+    try {
+      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+          .timeout(Duration.ofSeconds(30))
+          .header("Authorization", "Bearer " + secretKey)
+          .header("Content-Type", "application/x-www-form-urlencoded");
+      if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+        builder.header("Idempotency-Key", idempotencyKey);
+      }
+      HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(encode(form))).build();
       return read(http.send(request, HttpResponse.BodyHandlers.ofString()), fallbackMessage);
     } catch (StripeException e) {
       throw e;

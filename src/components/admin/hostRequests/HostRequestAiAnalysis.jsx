@@ -20,14 +20,14 @@ const SCHEMA = {
   required: ['summary', 'fit_score', 'fit_label', 'strengths', 'gaps', 'questions_for_applicant', 'recommended_next_step'],
 };
 
-const scoreTone = (n) => (n >= 75 ? 'bg-green-100 text-green-800' : n >= 50 ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800');
+const scoreTone = (n) => (n >= 75 ? 'bg-green-500/15 text-green-400' : n >= 50 ? 'bg-amber-500/15 text-amber-400' : 'bg-red-500/15 text-red-400');
 
 function List({ title, items }) {
   if (!items?.length) return null;
   return (
     <div>
-      <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">{title}</p>
-      <ul className="list-disc pl-5 space-y-0.5 text-sm text-stone-800">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">{title}</p>
+      <ul className="list-disc pl-5 space-y-0.5 text-sm text-foreground">
         {items.map((it, i) => <li key={i}>{it}</li>)}
       </ul>
     </div>
@@ -70,9 +70,9 @@ ${JSON.stringify(facts, null, 2)}`,
   };
 
   return (
-    <div className="border rounded-lg p-4 bg-violet-50/40 border-violet-200 space-y-3">
+    <div className="border rounded-lg p-4 bg-violet-500/10 border-violet-500/30 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="font-semibold text-stone-900 flex items-center gap-2">
+        <h3 className="font-semibold text-foreground flex items-center gap-2">
           <Bot className="w-4 h-4 text-violet-600" /> AI analysis
         </h3>
         <Button size="sm" variant="outline" onClick={analyse} disabled={loading} className="gap-2">
@@ -82,7 +82,7 @@ ${JSON.stringify(facts, null, 2)}`,
       </div>
 
       {!result && !loading && !error && (
-        <p className="text-sm text-stone-500">Get a quick read on fit, gaps, risks and the questions worth asking the applicant.</p>
+        <p className="text-sm text-muted-foreground">Get a quick read on fit, gaps, risks and the questions worth asking the applicant.</p>
       )}
       {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -91,7 +91,7 @@ ${JSON.stringify(facts, null, 2)}`,
           <div className="flex items-center gap-2">
             <Badge className={`${scoreTone(result.fit_score)} text-xs`}>{result.fit_label} · {Math.round(result.fit_score)}/100</Badge>
           </div>
-          <p className="text-sm text-stone-800">{result.summary}</p>
+          <p className="text-sm text-foreground">{result.summary}</p>
           <div className="grid md:grid-cols-2 gap-4">
             <List title="Strengths" items={result.strengths} />
             <List title="Gaps to clarify" items={result.gaps} />
@@ -99,8 +99,8 @@ ${JSON.stringify(facts, null, 2)}`,
             <List title="Questions for the applicant" items={result.questions_for_applicant} />
           </div>
           <div>
-            <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide">Recommended next step</p>
-            <p className="text-sm text-stone-900">{result.recommended_next_step}</p>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Recommended next step</p>
+            <p className="text-sm text-foreground">{result.recommended_next_step}</p>
           </div>
         </div>
       )}

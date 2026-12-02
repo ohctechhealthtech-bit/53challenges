@@ -3,6 +3,7 @@ import SectionToolbar from '@/components/admin/SectionToolbar';
 import ChallengeFormDialog from '@/components/admin/ChallengeFormDialog';
 import ChallengeFilterBar from '@/components/admin/challenges/ChallengeFilterBar';
 import ChallengeTable from '@/components/admin/challenges/ChallengeTable';
+import AddJudgesDialog from '@/components/admin/challenges/AddJudgesDialog';
 import { adminChallengeApi } from '@/lib/adminChallengeApi';
 
 const EMPTY = { status: '', stage: '', season: '', sort: '-created_date' };
@@ -16,6 +17,7 @@ export default function AllChallengesTab({ categories, reference, onReload, open
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
   const [open, setOpen] = useState(false);
+  const [addingJudges, setAddingJudges] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,8 +69,9 @@ export default function AllChallengesTab({ categories, reference, onReload, open
       <SectionToolbar
         section="challenges"
         title="All challenges"
-        description="Every challenge in the parent platform with its season, stage, status, entry counts and judging weights."
+        description="Every challenge on this site with its season, stage, status, entry counts and judging weights."
       />
+
 
       <ChallengeFilterBar
         filters={filters}
@@ -84,7 +87,11 @@ export default function AllChallengesTab({ categories, reference, onReload, open
       {loading ? (
         <p className="mt-6 text-sm text-muted-foreground">Loading challenges…</p>
       ) : (
-        <ChallengeTable challenges={rows} onEdit={(c) => { setEditing(c); setOpen(true); }} onToggleFeatured={toggleFeatured} />
+        <ChallengeTable challenges={rows} onEdit={(c) => { setEditing(c); setOpen(true); }} onToggleFeatured={toggleFeatured} onAddJudges={setAddingJudges} />
+      )}
+
+      {addingJudges && (
+        <AddJudgesDialog challenge={addingJudges} onOpenChange={(v) => !v && setAddingJudges(null)} onDone={load} />
       )}
 
       {open && (

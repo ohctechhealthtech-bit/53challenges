@@ -56,18 +56,18 @@ export default function HostRequestChat({ request, messages: initialMessages = [
     <div className="border rounded-lg p-4">
       <div className="flex items-center gap-2 mb-3">
         <MessageSquare className="w-4 h-4 text-orange-600" />
-        <h3 className="font-semibold text-stone-900 text-sm">Conversation with applicant</h3>
+        <h3 className="font-semibold text-foreground text-sm">Conversation with applicant</h3>
       </div>
 
       <div className="space-y-2 max-h-64 overflow-y-auto mb-3">
         {messages.length === 0 && (
-          <p className="text-xs text-stone-400 text-center py-3">No messages yet — send one below, it will be emailed to {request.contact_email}.</p>
+          <p className="text-xs text-muted-foreground text-center py-3">No messages yet — send one below, it will be emailed to {request.contact_email}.</p>
         )}
         {messages.map((m, i) => (
           <div key={m.id || i} className={`flex ${m.sender === 'admin' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${m.sender === 'admin' ? 'bg-orange-600 text-white' : 'bg-stone-100 text-stone-800'}`}>
+            <div className={`max-w-[80%] rounded-lg px-3 py-2 text-sm ${m.sender === 'admin' ? 'bg-orange-600 text-white' : 'bg-muted text-foreground'}`}>
               <p className="whitespace-pre-wrap">{m.message || m.body || m.text}</p>
-              <p className={`text-[10px] mt-1 ${m.sender === 'admin' ? 'text-orange-100' : 'text-stone-400'}`}>
+              <p className={`text-[10px] mt-1 ${m.sender === 'admin' ? 'text-orange-100' : 'text-muted-foreground'}`}>
                 {new Date(m.created_date || m.sent_at).toLocaleString('en-AU')}{m.sender === 'admin' && (m.emailed ? ' · emailed' : ' · not emailed')}
               </p>
             </div>

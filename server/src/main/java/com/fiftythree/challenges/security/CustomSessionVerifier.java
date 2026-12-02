@@ -44,8 +44,40 @@ public class CustomSessionVerifier {
   private final ObjectMapper mapper = new ObjectMapper();
   private final byte[] key;
 
-  public CustomSessionVerifier(@Value("${app.upstream.api-key}") String apiKey) {
-    this.key = ("c53-custom-session:" + apiKey).getBytes(StandardCharsets.UTF_8);
+  public CustomSessionVerifier(@Value("${app.session.legacy-key:}") String apiKey) {
+    this(apiKey, "");
+  }
+
+  /**
+   * The signing key. With SESSION_SECRET set (32+ characters) it is that,
+   * and nothing else. Without it, the legacy key derived from the parent API
+   * key, which anyone holding that key could use to mint a session for any
+   * email, so setting SESSION_SECRET is strongly recommended (everyone is
+   * signed out once when it is first set).
+   */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CustomSessionVerifier(
+      @Value("${app.session.legacy-key:}") String apiKey,
+      @Value("${app.session.secret:}") String sessionSecret) {
+    String secret = sessionSecret == null ? "" : sessionSecret.trim();
+    if (!secret.isEmpty()) {
+      if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+        throw new IllegalStateException("SESSION_SECRET must be at least 32 characters");
+      }
+      this.key = ("c53-session:" + secret).getBytes(StandardCharsets.UTF_8);
+    } else {
+      if (apiKey == null || apiKey.isBlank()) {
+        // Nothing to verify old tokens with: they are refused, and everyone
+        // signs in again. Sessions themselves are JWT cookies (JwtService).
+        org.slf4j.LoggerFactory.getLogger(CustomSessionVerifier.class).info(
+            "No legacy session key; sign-in tokens from before 30 Nov 2026 are not accepted.");
+        this.key = null;
+        return;
+      }
+      org.slf4j.LoggerFactory.getLogger(CustomSessionVerifier.class).warn(
+          "SESSION_SECRET is not set; sessions are signed with a key derived from CHALLENGE_API_KEY.");
+      this.key = ("c53-custom-session:" + apiKey).getBytes(StandardCharsets.UTF_8);
+    }
   }
 
   /**
@@ -60,6 +92,9 @@ public class CustomSessionVerifier {
    * directions.
    */
   public String sign(String email, String name, String uid) {
+    if (key == null) {
+      throw new IllegalStateException("No legacy session key is configured");
+    }
     try {
       long exp = Instant.now().getEpochSecond() + TTL_SECONDS;
       var payload = mapper.createObjectNode();
@@ -84,7 +119,7 @@ public class CustomSessionVerifier {
 
   /** The token's payload, or null when it is absent, malformed, forged or expired. */
   public Session verify(String token) {
-    if (token == null || token.isBlank()) {
+    if (key == null || token == null || token.isBlank()) {
       return null;
     }
     int dot = token.indexOf('.');
@@ -115,7 +150,8 @@ public class CustomSessionVerifier {
       if (email.isEmpty() || exp <= 0 || Instant.now().getEpochSecond() >= exp) {
         return null;
       }
-      return new Session(email, json.path("name").asText(""), json.path("uid").asText(""));
+      return new Session(email, json.path("name").asText(""), json.path("uid").asText(""),
+          java.time.Instant.ofEpochSecond(exp - TTL_SECONDS));
     } catch (IllegalArgumentException e) {
       // Not base64url — a malformed token, not a server problem.
       return null;
@@ -125,5 +161,5 @@ public class CustomSessionVerifier {
     }
   }
 
-  public record Session(String email, String name, String uid) {}
+  public record Session(String email, String name, String uid, java.time.Instant issuedAt) {}
 }

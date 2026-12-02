@@ -5,6 +5,8 @@ import { listPathwaysAdmin, computeStandings, promoteWinners, getSeriesStandings
 import { listCompetitions } from '@/lib/audit';
 import PathwayEditor from '@/components/pathways/PathwayEditor';
 import PathwayStandings from '@/components/pathways/PathwayStandings';
+import AnimatedSection from '@/components/animations/AnimatedSection';
+import { FadeUp, Letters } from '@/components/animations/entrance';
 
 export default function Pathways() {
   const { user } = useAuth();
@@ -49,11 +51,13 @@ export default function Pathways() {
 
   return (
     <div className="container-tight py-10">
-      <div className="flex items-center gap-2">
-        <Network className="h-7 w-7 text-primary" />
-        <h1 className="font-heading text-3xl font-extrabold">Pathways, Series & Rankings</h1>
-      </div>
-      <p className="mt-2 text-muted-foreground">Build national/state pathways, qualifier feeders, series championships and restricted-entry invites.</p>
+      <AnimatedSection as="div" page="journey" tone="dark" className="rounded-[2rem] p-6">
+        <div className="flex items-center gap-2">
+          <Network className="h-7 w-7 text-primary" />
+          <Letters as="h1" className="font-heading text-3xl font-extrabold" text="Pathways, Series & Rankings" />
+        </div>
+        <FadeUp as="p" delay={0.1} className="mt-2 text-muted-foreground">Build national/state pathways, qualifier feeders, series championships and restricted-entry invites.</FadeUp>
+      </AnimatedSection>
 
       {loading ? <div className="py-16 text-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : (
         <div className="mt-6 grid gap-6 lg:grid-cols-3">

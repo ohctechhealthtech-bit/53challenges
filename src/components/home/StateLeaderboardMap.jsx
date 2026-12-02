@@ -168,7 +168,7 @@ export default function StateLeaderboardMap() {
         <div className="w-full max-w-sm">
           <div className="relative aspect-[5/4] w-full overflow-hidden rounded-2xl bg-transparent">
             <Image
-              src="https://media.base44.com/images/public/6a683318ec3c2cc96e77b420/dd5936e91_Screenshot_2026-08-05_172749-removebg-preview.png"
+              src="/media/dd5936e91_Screenshot_2026-08-05_172749-removebg-preview.png"
               alt="Map of Australia showing all states and territories"
               fittingType="fit"
               className="absolute inset-0 h-full w-full"

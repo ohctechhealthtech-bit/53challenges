@@ -1,5 +1,6 @@
 package com.fiftythree.challenges.plesk;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,8 +48,14 @@ class ShellQuotingTest {
     when(plesk.post(anyString(), any()))
         .thenReturn(new PleskClient.Result(true, 200, stdout, null));
 
-    shell = new PleskShellOps(plesk, "http://127.0.0.1:8081", "https://base44.app");
+    files = new PrivateFileStore(tempDir.toString());
+    shell = new PleskShellOps(plesk, files, "http://127.0.0.1:8081");
   }
+
+  @org.junit.jupiter.api.io.TempDir
+  java.nio.file.Path tempDir;
+
+  private PrivateFileStore files;
 
   @Test
   void aGitUrlWithShellMetacharactersNeverReachesTheServer() {
@@ -109,44 +116,96 @@ class ShellQuotingTest {
         "the shell must be restored: " + params.getAllValues());
   }
 
-  @Test
-  void aCertificateInstallRemovesTheKeyFromTmpWhateverHappens() {
-    shell.installCertificate("singing.53chal.com",
-        "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
-        "-----BEGIN PRIVATE KEY-----\ndef\n-----END PRIVATE KEY-----",
-        "dom-1");
+  private static final String LEAF = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----";
+  private static final String CHAIN = "-----BEGIN CERTIFICATE-----\nxyz\n-----END CERTIFICATE-----";
+  private static final String KEY = "-----BEGIN PRIVATE KEY-----\ndef\n-----END PRIVATE KEY-----";
 
-    String command = capturedCommand();
-    assertTrue(command.contains("rm -f /tmp/"),
-        "the temporary key must be deleted: " + command);
-    assertTrue(command.contains("chmod 600"),
-        "the key must not be world-readable even briefly: " + command);
-    // The command is one string with the rm after a semicolon, so it runs
-    // whether the install succeeded or not.
-    assertTrue(command.indexOf("rm -f") > command.indexOf("certificate --create"));
+  @Test
+  void aCertificateIsStoredAndAssignedThroughTheCliGateway() {
+    PleskShellOps.ShellResult result =
+        shell.installCertificate("singing.53chal.com", LEAF + "\n" + CHAIN, KEY, "dom-1");
+
+    assertTrue(result.success(), result.error());
+    List<List<String>> certificateCalls = cliCalls("certificate");
+    assertTrue(certificateCalls.get(0).containsAll(List.of(
+            "--create", "ssl-singing-53chal-com", "-domain", "singing.53chal.com",
+            "-cert-file", "-key-file", "-cacert-file")),
+        certificateCalls.toString());
+    assertTrue(cliCalls("site").stream().anyMatch(p -> p.containsAll(List.of(
+            "--update", "singing.53chal.com", "-certificate-name", "ssl-singing-53chal-com"))),
+        cliCalls("site").toString());
+    // Nothing through the exec endpoint Plesk does not have.
+    verify(plesk, never()).post(anyString(), any());
+  }
+
+  @Test
+  void theKeyFilesAreRemovedWhateverHappens() throws Exception {
+    when(plesk.cli(org.mockito.ArgumentMatchers.eq("certificate"), any()))
+        .thenReturn(new PleskClient.CliResult(false, 1, "", "boom", "boom"));
+
+    PleskShellOps.ShellResult result =
+        shell.installCertificate("singing.53chal.com", LEAF, KEY, "dom-1");
+
+    assertFalse(result.success());
+    assertTrue(result.error().contains("boom"), result.error());
+    try (var left = java.nio.file.Files.list(tempDir)) {
+      assertEquals(0, left.count(), "the temporary key must be deleted");
+    }
+  }
+
+  @Test
+  void anExistingCertificateIsUpdatedRatherThanRefused() {
+    when(plesk.cli(org.mockito.ArgumentMatchers.eq("certificate"), any()))
+        .thenAnswer(inv -> {
+          List<String> p = inv.getArgument(1);
+          return p.contains("--create")
+              ? new PleskClient.CliResult(false, 1, "", "Certificate already exists", "Certificate already exists")
+              : new PleskClient.CliResult(true, 0, "", "", null);
+        });
+
+    assertTrue(shell.installCertificate("singing.53chal.com", LEAF, KEY, "dom-1").success());
+    assertTrue(cliCalls("certificate").stream().anyMatch(p -> p.contains("--update")));
   }
 
   @Test
   void aKeyBundledInsideTheCertificatePemIsAccepted() {
     // Several authorities issue one file containing both, and people upload
     // it twice rather than splitting it.
-    String combined = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n"
-        + "-----BEGIN PRIVATE KEY-----\ndef\n-----END PRIVATE KEY-----";
-
     PleskShellOps.ShellResult result =
-        shell.installCertificate("singing.53chal.com", combined, "", "dom-1");
+        shell.installCertificate("singing.53chal.com", LEAF + "\n" + KEY, "", "dom-1");
 
     assertTrue(result.success(), result.error());
   }
 
   @Test
   void aCertificateWithNoKeyAnywhereIsRefused() {
-    PleskShellOps.ShellResult result = shell.installCertificate("singing.53chal.com",
-        "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----", "", "dom-1");
+    PleskShellOps.ShellResult result =
+        shell.installCertificate("singing.53chal.com", LEAF, "", "dom-1");
 
     assertFalse(result.success());
     assertTrue(result.error().contains("private key"), result.error());
-    verify(plesk, never()).post(anyString(), any());
+    assertTrue(cliCalls("certificate").isEmpty());
+  }
+
+  @Test
+  void nginxDirectivesGoThroughTheCliGatewayAndTheFileIsRemoved() throws Exception {
+    PleskShellOps.ShellResult result = shell.setupReverseProxy("singing.53chal.com");
+
+    assertTrue(result.success(), result.error());
+    assertTrue(cliCalls("site").get(0).containsAll(List.of(
+        "--update-web-server-settings", "singing.53chal.com",
+        "-additional-nginx-settings-file")));
+    try (var left = java.nio.file.Files.list(tempDir)) {
+      assertEquals(0, left.count());
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private List<List<String>> cliCalls(String tool) {
+    ArgumentCaptor<List<String>> params = captor();
+    verify(plesk, org.mockito.Mockito.atLeast(0))
+        .cli(org.mockito.ArgumentMatchers.eq(tool), params.capture());
+    return params.getAllValues();
   }
 
   @SuppressWarnings("unchecked")

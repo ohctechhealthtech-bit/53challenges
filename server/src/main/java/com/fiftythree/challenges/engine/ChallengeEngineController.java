@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fiftythree.challenges.entity.EntryEntity;
 import com.fiftythree.challenges.security.CallerResolver;
-import com.fiftythree.challenges.upstream.ChallengeApiClient;
 import com.fiftythree.challenges.vote.VoteRepository;
 import com.fiftythree.challenges.support.ApiErrors;
 import java.time.Instant;
@@ -23,9 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The Java replacement for the {@code challengeEngine} Base44 function.
  *
- * <p>Challenges themselves live ONLY in the upstream Challenge API — nothing
- * about a challenge is stored in this database — so list/get/create proxy
- * upstream. Entry moderation works on this app's own {@code entry} table.
+ * <p>Challenges live in this site's own catalogue
+ * ({@link com.fiftythree.challenges.catalog.ChallengeCatalog}); entry
+ * moderation works on this app's own {@code entry} table.
  *
  * <pre>
  *   list             -> {challenges}                       (public)
@@ -54,7 +53,7 @@ public class ChallengeEngineController {
 
   private final EntryQueryRepository entries;
   private final VoteRepository votes;
-  private final ChallengeApiClient upstream;
+  private final com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
   private final CallerResolver caller;
 
   /**
@@ -71,14 +70,21 @@ public class ChallengeEngineController {
   public ChallengeEngineController(
       EntryQueryRepository entries,
       VoteRepository votes,
-      ChallengeApiClient upstream,
+      com.fiftythree.challenges.catalog.ChallengeCatalog catalog,
       CallerResolver caller,
       ObjectMapper mapper) {
     this.entries = entries;
     this.votes = votes;
-    this.upstream = upstream;
+    this.catalog = catalog;
     this.caller = caller;
     this.mapper = mapper;
+  }
+
+  private com.fiftythree.challenges.hidden.HiddenChallenges hidden;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setHiddenChallenges(com.fiftythree.challenges.hidden.HiddenChallenges hidden) {
+    this.hidden = hidden;
   }
 
   @PostMapping("/api/apps/{appId}/functions/challengeEngine")
@@ -101,9 +107,7 @@ public class ChallengeEngineController {
           // then dropped the non-live ones in the browser — so a draft was
           // sent to anyone who asked and merely not drawn. Filtering after
           // delivery is not filtering.
-          List<JsonNode> list = upstream.challenges(Map.of(
-              "limit", "200",
-              "include_inactive", isAdmin ? "true" : "false"));
+          List<? extends JsonNode> list = catalog.list(Map.of("limit", "200"), isAdmin);
           return ResponseEntity.ok(Map.of("challenges", list));
         }
         case "get": {
@@ -115,16 +119,21 @@ public class ChallengeEngineController {
           // a finished challenge is inactive and its results page has to render
           // for the public. The difference is that this needs the id, so it
           // answers a question rather than handing out a catalogue.
-          List<JsonNode> list = upstream.challenges(Map.of("id", id, "include_inactive", "true"));
-          JsonNode match = list.stream()
-              .filter(c -> id.equals(c.path("id").asText("")))
-              .findFirst()
-              .orElse(list.isEmpty() ? null : list.get(0));
+          JsonNode match = catalog.get(id)
+              .filter(c -> isAdmin || !"draft".equals(c.path("status").asText(""))
+                  && !"deleted".equals(c.path("status").asText("")))
+              .orElse(null);
+          if (!isAdmin && hidden != null && hidden.isHidden(id)) {
+            match = null;
+          }
           Map<String, Object> out = new LinkedHashMap<>();
           out.put("challenge", match);
           return ResponseEntity.ok(out);
         }
         case "entries":
+          if (!isAdmin && hidden != null && hidden.isHidden(str(request.get("challenge_id")))) {
+            return ResponseEntity.ok(Map.of("entries", List.of()));
+          }
           return entries(str(request.get("challenge_id")), isAdmin);
         case "create":
           return isAdmin ? create(request) : adminOnly();
@@ -204,12 +213,17 @@ public class ChallengeEngineController {
     out.put("challenge_title", nz(e.getChallengeTitle()));
     out.put("title", nz(e.getTitle()));
     out.put("description", nz(e.getDescription()));
-    out.put("creator_name", nz(e.getCreatorName()));
+    // A child's entry shows a first name only and no city.
+    boolean child = isChild(e);
+    out.put("creator_name", child
+        ? com.fiftythree.challenges.support.PublicEntryView.firstNameOnly(e.getCreatorName())
+        : nz(e.getCreatorName()));
     out.put("category", nz(e.getCategory()));
     out.put("division", nz(e.getDivision()));
     out.put("state", nz(e.getState()));
-    out.put("city", nz(e.getCity()));
+    out.put("city", child ? "" : nz(e.getCity()));
     out.put("work_type", nz(e.getWorkType()));
+    out.put("media_type", com.fiftythree.challenges.entry.EntryMediaType.of(e.getWorkType(), e.getWorkLink()));
     out.put("work_text", nz(e.getWorkText()));
     out.put("work_link", nz(e.getWorkLink()));
     out.put("status", nz(e.getStatus()));
@@ -265,19 +279,13 @@ public class ChallengeEngineController {
           "error", "Title, brief, start date and submissions close date are required."));
     }
 
-    JsonNode res = upstream.post("create_challenge", payload);
-    if (!res.path("success").asBoolean(false) || res.path("id").asText("").isEmpty()) {
-      // Upstream's own message, not a generic one — it is the only thing that
-      // says WHY the challenge was rejected.
-      String message = firstNonBlank(
-          res.path("error").asText(""),
-          res.path("message").asText(""),
-          "The main app rejected this challenge.");
-      return ResponseEntity.badRequest().body(Map.of("error", message));
+    try {
+      JsonNode created = catalog.create(payload, caller.email(str(request.get("session_token"))));
+      return ResponseEntity.ok(Map.of("challenge", created));
+    } catch (IllegalArgumentException e) {
+      return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
     }
 
-    Object challenge = res.path("challenge").isObject() ? res.path("challenge") : withId(payload, res.path("id").asText(""));
-    return ResponseEntity.ok(Map.of("challenge", challenge));
   }
 
   private ResponseEntity<?> moderateOne(Map<String, Object> request) {
@@ -381,12 +389,6 @@ public class ChallengeEngineController {
     entry.setStatus(status);
     entry.setModeratedAt(at);
     entry.setModerationBatchId(batchId);
-  }
-
-  private static Map<String, Object> withId(Map<String, Object> payload, String id) {
-    Map<String, Object> out = new LinkedHashMap<>(payload);
-    out.put("id", id);
-    return out;
   }
 
   private static void putIfPresent(Map<String, Object> map, String key, String value) {

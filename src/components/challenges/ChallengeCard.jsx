@@ -13,7 +13,11 @@ const PHASE_LABEL = {
 export default function ChallengeCard({ challenge, entryCount = 0 }) {
   const cat = categoryMeta(challenge.category);
   const phase = challengePhase(challenge);
-  const phaseMeta = PHASE_LABEL[phase];
+  // A challenge held by the compliance check says so here too, as its own
+  // page does — "Open for entries" on the card and "Entries paused" one click
+  // later read as two different challenges.
+  const paused = challenge.compliance_blocked && (phase === 'submit' || phase === 'vote');
+  const phaseMeta = paused ? { text: 'Opening soon', cls: 'bg-black/60 text-amber-200' } : PHASE_LABEL[phase];
   const dLeft = daysLeft(phase === 'submit' ? challenge.submission_ends_at : challenge.voting_ends_at);
   const cover = challenge.cover_image;
 
@@ -32,12 +36,16 @@ export default function ChallengeCard({ challenge, entryCount = 0 }) {
             </div>
           )}
           <div className="absolute inset-0 bg-gradient-to-r from-black/40 to-transparent" />
-          <span className="absolute left-4 top-4 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold" style={{ color: cat.color }}>
-            {cat.name}
-          </span>
-          <span className={`absolute right-4 top-4 rounded-full px-3 py-1 text-xs font-semibold ${phaseMeta.cls}`}>
-            {phaseMeta.text}
-          </span>
+          {/* One row that wraps, so a long category name can never sit on top
+              of the status badge (both were pinned to opposite corners). */}
+          <div className="absolute inset-x-4 top-4 flex flex-wrap items-start justify-between gap-2">
+            <span className="max-w-full truncate rounded-full bg-white/90 px-3 py-1 text-xs font-semibold" style={{ color: cat.color }}>
+              {cat.name}
+            </span>
+            <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur ${phaseMeta.cls}`}>
+              {phaseMeta.text}
+            </span>
+          </div>
         </div>
         <div className="flex flex-1 flex-col p-5">
           <h3 className="font-heading text-lg font-bold leading-snug">{challenge.theme}</h3>

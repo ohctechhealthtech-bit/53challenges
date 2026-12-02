@@ -1,86 +1,105 @@
 import { Toaster } from "@/components/ui/toaster"
+import ConsentBanner from "@/components/ConsentBanner"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
-import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { BrowserRouter as Router, Route, Routes, Navigate, useLocation } from 'react-router-dom';
+import PageErrorBoundary from '@/components/PageErrorBoundary';
+import AnimationProvider from '@/components/animations/AnimationProvider';
 import RoleGuard from '@/components/RoleGuard';
 import ProtectedRoute from '@/components/ProtectedRoute';
-import HostAChallenge from './pages/HostAChallenge';
-import HostStart from './pages/HostStart';
-import HostIdeaWizard from './pages/HostIdeaWizard';
-import HostTemplateSelect from './pages/HostTemplateSelect';
-import PageNotFound from './lib/PageNotFound';
+const HostAChallenge = lazy(() => import('./pages/HostAChallenge'));
+const HostStart = lazy(() => import('./pages/HostStart'));
+const HostIdeaWizard = lazy(() => import('./pages/HostIdeaWizard'));
+const HostTemplateSelect = lazy(() => import('./pages/HostTemplateSelect'));
+const PageNotFound = lazy(() => import('./lib/PageNotFound'));
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
-import { needsAgeGate } from '@/lib/ageGate';
 import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import ScrollToTop from './components/ScrollToTop';
 import Layout from './components/Layout';
 import Home from './pages/Home';
-import Challenges from './pages/Challenges';
-import ChallengeIntro from './pages/ChallengeIntro';
-import ChallengeFinalists from './pages/ChallengeFinalists';
-import SubmitEntry from './pages/SubmitEntry';
-import Leaderboard from './pages/Leaderboard';
-import HallOfFame from './pages/HallOfFame';
-import Ecosystem from './pages/Ecosystem';
-import About from './pages/About';
+const Challenges = lazy(() => import('./pages/Challenges'));
+const ChallengeIntro = lazy(() => import('./pages/ChallengeIntro'));
+const ChallengeFinalists = lazy(() => import('./pages/ChallengeFinalists'));
+const SubmitEntry = lazy(() => import('./pages/SubmitEntry'));
+const Leaderboard = lazy(() => import('./pages/Leaderboard'));
+const HallOfFame = lazy(() => import('./pages/HallOfFame'));
+const ViralChallenge = lazy(() => import('./pages/ViralChallenge'));
+const Ecosystem = lazy(() => import('./pages/Ecosystem'));
+const About = lazy(() => import('./pages/About'));
 import Login from './pages/Login';
-import Register from './pages/Register';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import VerifyEmail from './pages/VerifyEmail';
-import AgeGate from './pages/AgeGate';
-import Profile from './pages/Profile';
-import MyEntries from './pages/MyEntries';
-import MyApplications from './pages/MyApplications';
-import MyVotes from './pages/MyVotes';
-import Dashboard from './pages/Dashboard';
-import DashboardLegacy from './pages/DashboardLegacy';
-import HostChallenge from './pages/HostChallenge';
-import PortalManual from './pages/PortalManual';
-import TyPlanner from './pages/TyPlanner';
-import BecomeJudge from './pages/BecomeJudge';
-import SponsorsAndJudges from './pages/SponsorsAndJudges';
-import BecomeSponsor from './pages/BecomeSponsor';
-import JudgingAdmin from './pages/JudgingAdmin';
-import JudgesMasterAdmin from './pages/JudgesMasterAdmin';
-import JudgePortal from './pages/JudgePortal';
-import JudgeControlRoom from './pages/JudgeControlRoom';
-import VoteFraudDashboard from './pages/VoteFraudDashboard';
-import AuditWorkspace from './pages/AuditWorkspace';
-import Pathways from './pages/Pathways';
-import Marketing from './pages/Marketing';
-import SponsorPortal from './pages/SponsorPortal';
-import Reporting from './pages/Reporting';
-import ComingSoon from './pages/ComingSoon';
-import ComplianceGateAdmin from './pages/ComplianceGateAdmin';
-import ComplianceRulesAdmin from './pages/ComplianceRulesAdmin';
-import CorporateIntake from './pages/CorporateIntake';
-import CorporateIntakeAdmin from './pages/CorporateIntakeAdmin';
-import PricingCalculator from './pages/PricingCalculator';
-import ChallengeEngine from './pages/ChallengeEngine';
-import TemplateLibraryAdmin from './pages/TemplateLibraryAdmin';
-import RateCardAdmin from './pages/RateCardAdmin';
-import ActivityReport from './pages/ActivityReport';
-import AdminSnapshot from './pages/AdminSnapshot';
+const Register = lazy(() => import('./pages/Register'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
+const Profile = lazy(() => import('./pages/Profile'));
+const MyEntries = lazy(() => import('./pages/MyEntries'));
+const MyApplications = lazy(() => import('./pages/MyApplications'));
+const MyVotes = lazy(() => import('./pages/MyVotes'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const DashboardLegacy = lazy(() => import('./pages/DashboardLegacy'));
+const HostChallenge = lazy(() => import('./pages/HostChallenge'));
+const PortalManual = lazy(() => import('./pages/PortalManual'));
+const TyPlanner = lazy(() => import('./pages/TyPlanner'));
+const BecomeJudge = lazy(() => import('./pages/BecomeJudge'));
+const SponsorsAndJudges = lazy(() => import('./pages/SponsorsAndJudges'));
+const BecomeSponsor = lazy(() => import('./pages/BecomeSponsor'));
+const JudgingAdmin = lazy(() => import('./pages/JudgingAdmin'));
+const JudgesMasterAdmin = lazy(() => import('./pages/JudgesMasterAdmin'));
+const JudgePortal = lazy(() => import('./pages/JudgePortal'));
+const JudgeControlRoom = lazy(() => import('./pages/JudgeControlRoom'));
+const VoteFraudDashboard = lazy(() => import('./pages/VoteFraudDashboard'));
+const AuditWorkspace = lazy(() => import('./pages/AuditWorkspace'));
+const Pathways = lazy(() => import('./pages/Pathways'));
+const Marketing = lazy(() => import('./pages/Marketing'));
+const SponsorPortal = lazy(() => import('./pages/SponsorPortal'));
+const Reporting = lazy(() => import('./pages/Reporting'));
+const ComingSoon = lazy(() => import('./pages/ComingSoon'));
+const ComplianceGateAdmin = lazy(() => import('./pages/ComplianceGateAdmin'));
+const ComplianceRulesAdmin = lazy(() => import('./pages/ComplianceRulesAdmin'));
+const CorporateIntake = lazy(() => import('./pages/CorporateIntake'));
+const CorporateIntakeAdmin = lazy(() => import('./pages/CorporateIntakeAdmin'));
+const PricingCalculator = lazy(() => import('./pages/PricingCalculator'));
+const ChallengeEngine = lazy(() => import('./pages/ChallengeEngine'));
+const TemplateLibraryAdmin = lazy(() => import('./pages/TemplateLibraryAdmin'));
+const RateCardAdmin = lazy(() => import('./pages/RateCardAdmin'));
+const ActivityReport = lazy(() => import('./pages/ActivityReport'));
+const AdminSnapshot = lazy(() => import('./pages/AdminSnapshot'));
 
-import MyDashboard from './pages/MyDashboard';
-import MyProgress from './pages/MyProgress';
-import MyPromo from './pages/MyPromo';
-import ChallengeCategoryDetail from './pages/ChallengeCategoryDetail';
-import PrivacyPolicy from './pages/PrivacyPolicy';
-import TermsOfUse from './pages/TermsOfUse';
-import CompetitionRules from './pages/CompetitionRules';
-import SafetyAndWellbeing from './pages/SafetyAndWellbeing';
-import ContactUs from './pages/ContactUs';
-import HostApplication from './pages/host/HostApplication';
-import HostDashboard from './pages/host/HostDashboard';
-import HostWorkspace from './pages/host/HostWorkspace';
-import GuardianDashboard from './pages/GuardianDashboard';
-import DomainManagement from './pages/DomainManagement';
+const MyDashboard = lazy(() => import('./pages/MyDashboard'));
+const MyProgress = lazy(() => import('./pages/MyProgress'));
+const MyPromo = lazy(() => import('./pages/MyPromo'));
+const ChallengeCategoryDetail = lazy(() => import('./pages/ChallengeCategoryDetail'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const TermsOfUse = lazy(() => import('./pages/TermsOfUse'));
+const CompetitionRules = lazy(() => import('./pages/CompetitionRules'));
+const SafetyAndWellbeing = lazy(() => import('./pages/SafetyAndWellbeing'));
+const ContactUs = lazy(() => import('./pages/ContactUs'));
+const HostApplication = lazy(() => import('./pages/host/HostApplication'));
+const HostDashboard = lazy(() => import('./pages/host/HostDashboard'));
+const HostWorkspace = lazy(() => import('./pages/host/HostWorkspace'));
+const GuardianDashboard = lazy(() => import('./pages/GuardianDashboard'));
+const DomainManagement = lazy(() => import('./pages/DomainManagement'));
 import SubdomainChallenge from './pages/SubdomainChallenge';
 import { getChallengeSubdomain } from '@/lib/subdomainValidation';
+import { loginHref } from '@/lib/authReturnTo';
 // Add page imports here
+
+/** Shown while a page's code downloads (usually a fraction of a second). */
+export function PageLoader() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Loading">
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-violet/20 border-t-brand-violet" />
+    </div>
+  );
+}
+
+/** Signed-out visitor on a members' page: sign in, then come straight back. */
+function LoginRedirect() {
+  const location = useLocation();
+  return <Navigate to={loginHref(location.pathname + location.search)} replace />;
+}
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin, user, isAuthenticated } = useAuth();
@@ -103,7 +122,7 @@ const AuthenticatedApp = () => {
       // route (otherwise we'd loop). On an auth route, fall through and render
       // the routes so the login / forgot / reset page shows.
       const p = window.location.pathname;
-      const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password', '/auth', '/age-gate'];
+      const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password', '/auth'];
       if (!authRoutes.includes(p)) {
         navigateToLogin();
         return null;
@@ -111,13 +130,8 @@ const AuthenticatedApp = () => {
     }
   }
 
-  // Signed-in users without a confirmed date of birth cannot use the app.
-  // Admins skip. Under-16s are refused on the age-gate page itself.
-  const path = typeof window !== 'undefined' ? window.location.pathname : '';
-  const ageSkip = ['/login', '/register', '/forgot-password', '/reset-password', '/auth', '/verify-email', '/age-gate', '/privacy-policy', '/terms-of-use', '/safety-and-wellbeing'];
-  if (isAuthenticated && needsAgeGate(user) && !ageSkip.includes(path)) {
-    return <Navigate to="/age-gate" replace />;
-  }
+  // No separate age page: the date of birth is asked on Create account and on
+  // the entry form, and the server records it from whichever comes first.
 
   // Challenge subdomain routing: on e.g. dance.53challenges.com, "/" shows that
   // challenge instead of the homepage. Only the "/" route changes — returning
@@ -126,7 +140,11 @@ const AuthenticatedApp = () => {
   const subdomainSlug = getChallengeSubdomain();
 
   // Render the main app
+  // Pages are separate chunks, fetched when first opened (only the home page
+  // and the layout are in the first download). Pages inside the layout get
+  // their own loading boundary there, so the navigation stays on screen.
   return (
+    <Suspense fallback={<PageLoader />}>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
@@ -135,7 +153,6 @@ const AuthenticatedApp = () => {
       {/* Reset emails link to /auth?mode=reset&token=... */}
       <Route path="/auth" element={<ResetPassword />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
-      <Route path="/age-gate" element={<AgeGate />} />
       <Route element={<Layout />}>
         <Route path="/" element={subdomainSlug ? <SubdomainChallenge slug={subdomainSlug} /> : <Home />} />
         <Route path="/challenges" element={<Challenges />} />
@@ -145,9 +162,10 @@ const AuthenticatedApp = () => {
         <Route path="/challenges/:id/submit" element={<SubmitEntry />} />
         <Route path="/leaderboard" element={<Leaderboard />} />
         <Route path="/hall-of-fame" element={<HallOfFame />} />
+        <Route path="/53-seconds/:slug" element={<ViralChallenge />} />
         <Route path="/ecosystem" element={<Ecosystem />} />
         <Route path="/about" element={<About />} />
-        <Route element={<ProtectedRoute unauthenticatedElement={<Navigate to="/login" replace />} />}>
+        <Route element={<ProtectedRoute unauthenticatedElement={<LoginRedirect />} />}>
           <Route path="/profile" element={<Profile />} />
           <Route path="/my-entries" element={<MyEntries />} />
           <Route path="/my-requests" element={<MyApplications />} />
@@ -207,9 +225,17 @@ const AuthenticatedApp = () => {
       </Route>
       <Route path="*" element={<PageNotFound />} />
     </Routes>
+    </Suspense>
   );
 };
 
+
+// A crash on one page shows its error instead of a blank screen, and moving
+// to another page starts fresh.
+function KeyedErrorBoundary({ children }) {
+  const { pathname } = useLocation();
+  return <PageErrorBoundary key={pathname}>{children}</PageErrorBoundary>;
+}
 
 function App() {
 
@@ -218,7 +244,12 @@ function App() {
       <QueryClientProvider client={queryClientInstance}>
         <Router>
           <ScrollToTop />
-          <AuthenticatedApp />
+          <AnimationProvider>
+            <KeyedErrorBoundary>
+              <AuthenticatedApp />
+            </KeyedErrorBoundary>
+          </AnimationProvider>
+          <ConsentBanner />
         </Router>
         <Toaster />
         <SonnerToaster />

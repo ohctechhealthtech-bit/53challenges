@@ -224,6 +224,21 @@ public class GuardianPortalController {
       }
     }
 
+    // Approving is the guardian's consent: it must be an explicit tick of the
+    // statement shown on the page, and it is recorded as a consent record.
+    if ("approve".equals(action)) {
+      if (!Boolean.TRUE.equals(request.get("consent_confirmed"))) {
+        return ResponseEntity.badRequest().body(Map.of(
+            "error", "Please tick the consent statement to approve.",
+            "consent_wording", GuardianService.PORTAL_CONSENT_WORDING));
+      }
+      if (!nz(approval.getEntryId()).isEmpty()) {
+        guardians.grantFromPortal(approval, email);
+      }
+    } else if ("revoke".equals(action)) {
+      guardians.withdrawConsents(approval.getEntryId(), reason);
+    }
+
     String decision = switch (action) {
       case "approve" -> "approved";
       case "decline" -> "declined";

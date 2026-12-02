@@ -12,7 +12,7 @@ import EnquiryDialog from '@/components/admin/sponsors/EnquiryDialog';
 import { TIERS, APPLICATION_STATUSES } from '@/components/admin/sponsors/sponsorsMeta';
 import { adminChallengeApi } from '@/lib/adminChallengeApi';
 
-export default function SponsorsTab({ challengeId, actingEmail }) {
+export default function SponsorsTab({ challengeId, actingEmail, onCounts }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -30,7 +30,11 @@ export default function SponsorsTab({ challengeId, actingEmail }) {
     try {
       const params = { actingEmail };
       Object.entries(filters).forEach(([k, v]) => { if (v) params[k] = v; });
-      setData(await adminChallengeApi.listSponsors(params));
+      const next = await adminChallengeApi.listSponsors(params);
+      setData(next);
+      // Keep the tab badge in step after an approve / reject.
+      const c = next?.application_counts || {};
+      onCounts?.((c.new ?? 0) + (c.in_review ?? 0) + (c.contacted ?? 0));
     } catch (e) {
       setError(e.message);
     } finally {

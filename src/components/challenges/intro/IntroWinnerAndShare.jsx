@@ -24,7 +24,7 @@ export default function IntroWinnerAndShare({ challengeId, judgeWeight = null, p
             Final score: <b className="text-foreground">{judgeWeight}% Judges</b> + <b className="text-foreground">{publicWeight}% Public Vote</b>
           </p>
         )}
-        <Link to="/competition-rules" className="mt-4 inline-flex rounded-xl border border-border px-4 py-2 text-sm font-semibold hover:bg-secondary">
+        <Link to="/competition-rules" className="fill-left mt-4 inline-flex rounded-xl border border-border px-4 py-2 text-sm font-semibold hover:bg-secondary">
           View judging rules
         </Link>
       </div>

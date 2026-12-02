@@ -99,8 +99,8 @@ public class TermsAssemblerController {
     try {
       return switch (action == null ? "" : action) {
         case "list_clauses" -> listClauses();
-        case "list_documents" -> listDocuments(request);
-        case "get_document" -> getDocument(request);
+        case "list_documents" -> listDocuments(request, isAdmin);
+        case "get_document" -> getDocument(request, isAdmin);
         case "create_clause" -> admin(isAdmin, () -> createClause(request, actorId, email));
         case "sign_clause" -> admin(isAdmin, () -> signClause(request, actorId, email));
         case "assemble" -> admin(isAdmin, () -> assemble(request, actorId, email));
@@ -268,21 +268,27 @@ public class TermsAssemblerController {
     return ResponseEntity.ok(Map.of("result", payload));
   }
 
-  private ResponseEntity<?> listDocuments(Map<String, Object> request) {
+  /** Drafts and documents under review are for admins; everyone else sees published ones. */
+  private static boolean visible(com.fiftythree.challenges.entity.TermsDocumentEntity doc, boolean isAdmin) {
+    return isAdmin || "published".equalsIgnoreCase(String.valueOf(doc.getStatus()));
+  }
+
+  private ResponseEntity<?> listDocuments(Map<String, Object> request, boolean isAdmin) {
     String challengeId = str(request.get("challenge_id"));
     if (challengeId == null) {
       return ResponseEntity.status(400).body(Map.of("error", "challenge_id required"));
     }
     return ResponseEntity.ok(Map.of("documents",
-        documents.findByChallenge(challengeId).stream().map(this::documentJson).toList()));
+        documents.findByChallenge(challengeId).stream().filter(d -> visible(d, isAdmin))
+            .map(this::documentJson).toList()));
   }
 
-  private ResponseEntity<?> getDocument(Map<String, Object> request) {
+  private ResponseEntity<?> getDocument(Map<String, Object> request, boolean isAdmin) {
     String documentId = str(request.get("document_id"));
     if (documentId == null) {
       return ResponseEntity.status(400).body(Map.of("error", "document_id required"));
     }
-    return documents.findById(documentId)
+    return documents.findById(documentId).filter(d -> visible(d, isAdmin))
         .<ResponseEntity<?>>map(doc -> ResponseEntity.ok(Map.of("document", documentJson(doc))))
         .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Document not found")));
   }

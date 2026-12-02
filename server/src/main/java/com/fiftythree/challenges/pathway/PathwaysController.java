@@ -332,8 +332,8 @@ public class PathwaysController {
     // Whether a code is needed, never the code itself — this endpoint is
     // public, and the code is the thing it protects.
     out.put("requires_code", notBlank(pathway.getAccessCode()));
-    out.put("approved_organisations", "private_organisation".equals(pathway.getType())
-        ? json.stringList(pathway.getApprovedOrganisations()) : List.of());
+    // The approved organisations are not listed: they are what the gate
+    // checks, and this endpoint is public.
     return ResponseEntity.ok(out);
   }
 
@@ -357,7 +357,9 @@ public class PathwaysController {
     if ("invitational".equals(pathway.getType())) {
       // Falls back to the session's own address, so someone cannot claim an
       // invited address that is not theirs by typing it into the form.
-      String email = normaliseEmail(strOr(request.get("email"), callerEmail));
+      // The signed-in address only. An address from the request let anyone
+      // claim someone else's invitation by typing it in.
+      String email = normaliseEmail(callerEmail == null ? "" : callerEmail);
       List<String> invited = json.stringList(pathway.getInvitedEmails()).stream()
           .map(PathwaysController::normaliseEmail)
           .toList();

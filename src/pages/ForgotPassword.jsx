@@ -11,17 +11,27 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const [noAccount, setNoAccount] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setError("");
+    setNoAccount(false);
     try {
-      await challengeApi.forgotPassword(email);
+      const res = await challengeApi.forgotPassword(email.trim());
+      if (res?.no_account) {
+        setNoAccount(true);
+      } else if (res?.success === false || res?.error) {
+        setError(res.error || "Something went wrong. Please try again.");
+      } else {
+        setSent(true);
+      }
     } catch {
-      // Always show success regardless
+      setError("Something went wrong. Please check your connection and try again.");
     } finally {
       setLoading(false);
-      setSent(true);
     }
   };
 
@@ -38,10 +48,24 @@ export default function ForgotPassword() {
     >
       {sent ? (
         <p className="text-sm text-foreground text-center">
-          If an account exists with that email, you'll receive a password reset link shortly.
+          We've emailed a password reset link to <b>{email.trim()}</b>. It works once, for a limited time.
         </p>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
+          {noAccount && (
+            <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm">
+              <p className="font-medium text-destructive">No account was found with this email address.</p>
+              <p className="mt-1 text-foreground">Check the spelling, or create a new account.</p>
+              <Button asChild className="mt-3 w-full h-11 font-medium">
+                <Link to="/register">Create a new account</Link>
+              </Button>
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {error}
+            </p>
+          )}
           <div className="space-y-2">
             <Label htmlFor="email">Email address</Label>
             <div className="relative">
@@ -53,7 +77,7 @@ export default function ForgotPassword() {
                 autoFocus
                 placeholder="you@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setNoAccount(false); setError(""); }}
                 className="pl-10 h-12"
                 required
               />

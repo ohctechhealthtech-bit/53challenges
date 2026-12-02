@@ -106,15 +106,17 @@ public class RightsManagerController {
         case "list_configs" -> ResponseEntity.ok(Map.of("configs",
             allConfigs.findAllNewestFirst().stream().map(rights::configJson).toList()));
         case "get_config" -> getConfig(request);
-        case "get_rights_summary" -> rightsSummary(request);
-        case "capture_rights" -> captureRights(request);
-        case "get_rights_record" -> getRightsRecord(request);
-        case "create_music_declaration" -> createMusicDeclaration(request);
-        case "create_media_release" -> createMediaRelease(request);
-        case "check_use" -> checkUse(request);
-        case "log_use" -> logUse(request, email);
-        case "list_use_logs" -> listUseLogs(request);
-        case "get_effective_scopes" -> effectiveScopes(request);
+        // A participant's rights belong to that participant (or their
+        // guardian) and to admins — not to every signed-in account.
+        case "get_rights_summary" -> entryParty(request, email, isAdmin, () -> rightsSummary(request));
+        case "capture_rights" -> entryParty(request, email, isAdmin, () -> captureRights(request));
+        case "get_rights_record" -> entryParty(request, email, isAdmin, () -> getRightsRecord(request));
+        case "create_music_declaration" -> entryParty(request, email, isAdmin, () -> createMusicDeclaration(request));
+        case "create_media_release" -> entryParty(request, email, isAdmin, () -> createMediaRelease(request));
+        case "check_use" -> entryParty(request, email, isAdmin, () -> checkUse(request));
+        case "get_effective_scopes" -> entryParty(request, email, isAdmin, () -> effectiveScopes(request));
+        case "log_use" -> admin(isAdmin, () -> logUse(request, email));
+        case "list_use_logs" -> admin(isAdmin, () -> listUseLogs(request));
 
         case "sign_template" -> admin(isAdmin, () -> signTemplate(request));
         case "save_config" -> admin(isAdmin, () -> saveConfig(request));
@@ -128,6 +130,22 @@ public class RightsManagerController {
       log.error("rightsManager action '{}' failed", action, e);
       return ApiErrors.internal(e);
     }
+  }
+
+  /** Admins, or the entrant / guardian of the entry named in the request. */
+  private ResponseEntity<?> entryParty(Map<String, Object> request, String email, boolean isAdmin,
+      java.util.function.Supplier<ResponseEntity<?>> work) {
+    if (isAdmin) {
+      return work.get();
+    }
+    String entryId = orEmpty(str(request.get("entry_id")));
+    EntryEntity entry = entryId.isEmpty() ? null : entries.findById(entryId).orElse(null);
+    boolean party = entry != null && (email.equalsIgnoreCase(orEmpty(entry.getCreatorEmail()))
+        || email.equalsIgnoreCase(orEmpty(entry.getGuardianEmail())));
+    if (!party) {
+      return ResponseEntity.status(403).body(Map.of("error", "Forbidden"));
+    }
+    return work.get();
   }
 
   private ResponseEntity<?> admin(boolean isAdmin, Supplier<ResponseEntity<?>> handler) {
@@ -222,7 +240,12 @@ public class RightsManagerController {
           Map.of("error", "challenge_id and participant_name required"));
     }
     String entryId = orEmpty(str(request.get("entry_id")));
-    boolean isMinor = Boolean.TRUE.equals(request.get("is_minor"));
+    // Whether the participant is a minor comes from the entry, not the request:
+    // sending is_minor:false skipped linking the guardian's consent.
+    EntryEntity entryRow = entryId.isEmpty() ? null : entries.findById(entryId).orElse(null);
+    boolean isMinor = entryRow != null
+        ? Boolean.TRUE.equals(entryRow.getIsMinor()) || Boolean.TRUE.equals(request.get("is_minor"))
+        : Boolean.TRUE.equals(request.get("is_minor"));
 
     String guardianConsentId = "";
     if (isMinor && !entryId.isEmpty()) {
