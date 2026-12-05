@@ -7,6 +7,7 @@ import com.fiftythree.challenges.catalog.ChallengeCatalog;
 import com.fiftythree.challenges.mail.MailService;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,7 +29,8 @@ public class HostRequestAdminActions {
   private static final Logger log = LoggerFactory.getLogger(HostRequestAdminActions.class);
 
   public static final Set<String> ACTIONS = Set.of("hostRequests.list", "hostRequests.get",
-      "hostRequests.update", "hostRequests.sendMessage", "hostRequests.convertPrefill", "hostRequests.convert");
+      "hostRequests.update", "hostRequests.sendMessage", "hostRequests.convertPrefill", "hostRequests.convert",
+      "hostRequests.inviteJudges");
 
   private final HostRequestStore store;
   private final ChallengeCatalog catalog;
@@ -79,6 +81,12 @@ public class HostRequestAdminActions {
       }
       case "hostRequests.convertPrefill" -> Map.of("prefill", prefill(require(id)));
       case "hostRequests.convert" -> convert(require(id), p, actor);
+      case "hostRequests.inviteJudges" -> {
+        if (nominations == null) throw new IllegalArgumentException("Judge invitations are not available.");
+        require(id);
+        int sent = nominations.invite(id, true, actor);
+        yield Map.of("sent", sent, "host_judges", nominations.status(require(id)));
+      }
       default -> throw new IllegalArgumentException("Unknown action " + action);
     };
   }
@@ -167,17 +175,90 @@ public class HostRequestAdminActions {
     out.put("description", first(HostRequestStore.text(r, "description"),
         HostRequestStore.text(a, "challenge_description")));
     out.put("category", first(HostRequestStore.text(r, "category"), HostRequestStore.text(a, "category")));
-    for (String f : List.of("start_date", "end_date", "voting_end_date", "cover_image")) {
+    for (String f : List.of("start_date", "end_date", "voting_start_date", "voting_end_date", "cover_image")) {
       out.put(f, first(HostRequestStore.text(r, f), HostRequestStore.text(a, f)));
     }
     for (String f : List.of("age_divisions", "accepted_entry_types")) {
       JsonNode v = r.path(f).isArray() ? r.path(f) : a.path(f);
+      // The application keeps the age groups as "divisions".
+      if ((!v.isArray() || v.isEmpty()) && "age_divisions".equals(f) && a.path("divisions").isArray()) v = a.path("divisions");
       out.put(f, v.isArray() ? v : store.node().arrayNode());
     }
     out.put("status", "draft");
-    out.put("host_name", first(HostRequestStore.text(r, "company_name"), HostRequestStore.text(r, "contact_name")));
-    out.put("host_email", HostRequestStore.text(r, "contact_email"));
+    String hostName = first(HostRequestStore.text(r, "company_name"), HostRequestStore.text(a, "organisation_name"),
+        HostRequestStore.text(r, "contact_name"));
+    String hostEmail = first(HostRequestStore.text(r, "contact_email"), HostRequestStore.text(a, "contact_email"),
+        HostRequestStore.text(a, "host_email"));
+    out.put("host_name", hostName);
+    out.put("host_email", hostEmail);
+
+    // Judges: the platform judges the host picked, and the host's own judges
+    // who have joined (filled in the join form from their email). The rest
+    // show as waiting; they can be chosen once they join.
+    Set<String> judges = new LinkedHashSet<>();
+    if (judgingStore != null) {
+      for (JsonNode id : a.path("selected_judge_ids")) {
+        judgingStore.judge(id.asText("")).map(j -> j.getEmail()).filter(e -> e != null && e.contains("@"))
+            .ifPresent(e -> judges.add(e.toLowerCase(java.util.Locale.ROOT)));
+      }
+    }
+    List<Map<String, Object>> own = nominations == null ? List.of() : nominations.status(r);
+    for (Map<String, Object> j : own) {
+      if ("joined".equals(j.get("status"))) judges.add(String.valueOf(j.get("email")));
+    }
+    out.put("judge_emails", new ArrayList<>(judges));
+    out.put("host_judges", own);
+    long wanted = judges.size() + own.stream().filter(j -> !"joined".equals(j.get("status"))).count();
+    if (wanted > 0) out.put("judges_required", Math.min(9, wanted));
+    // A host's challenge is run by the host: they review its entries and see
+    // it in their host dashboard.
+    out.put("content_type", "host_managed");
+
+    // Readiness answers the form fills in: expected entries, the host's own
+    // prizes (funded by them, agreed with the consent), and who the host is.
+    ObjectNode readiness = store.node();
+    long expected = expectedEntries(first(HostRequestStore.text(a, "participant_range"), HostRequestStore.text(a, "scale_band")));
+    if (expected > 0) readiness.putObject("structure").put("expected_entries", expected);
+    readiness.putObject("judging").put("conflict_policy", "recuse_and_rescale");
+    if (a.path("prizes").isArray() && !a.path("prizes").isEmpty()) {
+      boolean agreed = a.path("consent_prizes").asBoolean(false);
+      var rows = readiness.putObject("finance").putArray("prizes");
+      for (JsonNode pr : a.path("prizes")) {
+        String label = pr.path("label").asText("").trim();
+        long cents = Math.round(pr.path("amount").asDouble(0) * 100);
+        if (label.isEmpty() || cents <= 0) continue;
+        rows.addObject().put("label", label).put("amount_cents", cents)
+            .put("type", "non_cash".equals(pr.path("type").asText()) ? "non_cash" : "cash")
+            .put("funding_status", agreed ? "confirmed" : "pending").put("funding_source", hostName);
+      }
+    }
+    if (!hostEmail.isEmpty()) readiness.putArray("host_emails").add(hostEmail.toLowerCase(java.util.Locale.ROOT));
+    out.put("readiness", readiness);
+
+    // The host's consents, as the launch-checklist ticks they cover.
+    List<String> ticks = new ArrayList<>();
+    if (a.path("consent_terms").asBoolean(false)) { ticks.add("legal.terms"); ticks.add("legal.policies"); }
+    if (a.path("consent_prizes").asBoolean(false) && readiness.has("finance")) ticks.add("finance.prize_funding");
+    if (a.path("consent_content").asBoolean(false)) ticks.add("legal.copyright");
+    if (a.path("consent_child_safety").asBoolean(false)) { ticks.add("child.messaging"); ticks.add("child.pii"); }
+    out.put("consent_ticks", ticks);
     return out;
+  }
+
+  /** A rough number from a participant band such as "50_250" (its middle) or "under_50". */
+  static long expectedEntries(String band) {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(band == null ? "" : band);
+    List<Long> n = new ArrayList<>();
+    while (m.find()) n.add(Long.parseLong(m.group()));
+    if (n.isEmpty()) return 0;
+    return n.size() == 1 ? n.get(0) : (n.get(0) + n.get(1)) / 2;
+  }
+
+  private com.fiftythree.challenges.judging.local.JudgingStore judgingStore;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudgingStore(com.fiftythree.challenges.judging.local.JudgingStore judgingStore) {
+    this.judgingStore = judgingStore;
   }
 
   @SuppressWarnings("unchecked")
@@ -189,12 +270,18 @@ public class HostRequestAdminActions {
     prefill(r).forEach((k, v) -> fields.put(k, v instanceof JsonNode n ? MAPPER.convertValue(n, Object.class) : v));
     fields.remove("host_name");
     fields.remove("host_email");
+    fields.remove("judge_emails");
+    fields.remove("host_judges");
+    fields.remove("consent_ticks");
     if (p.get("challenge") instanceof Map<?, ?> m) fields.putAll((Map<String, Object>) m);
     fields.remove("id");
     // Always a draft: the host signs it off before it goes live.
     fields.put("status", "draft");
     ObjectNode challenge = catalog.create(fields, actor);
     String challengeId = challenge.path("id").asText();
+    // The host's own judges become judges by joining from their email, not
+    // here; an admin then chooses them on the challenge's panel.
+    if ("host_managed".equals(challenge.path("content_type").asText(""))) linkToHost(r, challengeId);
     r.put("converted_challenge_id", challengeId);
     r.put("challenge_id", challengeId);
     r.put("status", "accepted");
@@ -202,6 +289,55 @@ public class HostRequestAdminActions {
     store.save(r, actor);
     log.info("Host request {} converted into challenge {} by {}", r.path("id").asText(), challengeId, actor);
     return Map.of("challenge", challenge, "challenge_id", challengeId, "request", r);
+  }
+
+  private HostJudgeNominations nominations;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setNominations(HostJudgeNominations nominations) {
+    this.nominations = nominations;
+  }
+
+  private com.fiftythree.challenges.admin.DraftRepo applications;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setApplications(com.fiftythree.challenges.admin.DraftRepo applications) {
+    this.applications = applications;
+  }
+
+  /**
+   * Hands the new challenge to its host: their application record gets the
+   * challenge id and becomes host-managed, which is what the host dashboard,
+   * entry review and the launch checklist read to know the host runs it.
+   */
+  private void linkToHost(ObjectNode r, String challengeId) {
+    if (applications == null) return;
+    try {
+      String pid = HostRequestStore.text(r, "proposal_id");
+      var app = pid.isEmpty() ? null : applications.findById(pid).orElse(null);
+      if (app == null) {
+        // Requests sent before the link was kept: the host's application with this title.
+        String title = first(HostRequestStore.text(r, "working_title"), HostRequestStore.text(r.path("answers"), "challenge_title"));
+        String email = first(HostRequestStore.text(r.path("answers"), "host_email"), HostRequestStore.text(r, "contact_email"));
+        for (var d : applications.findHostApplications()) {
+          if (!title.equalsIgnoreCase(d.getChallengeTitle() == null ? "" : d.getChallengeTitle().trim())) continue;
+          String owner = MAPPER.readTree(d.getAnswers() == null || d.getAnswers().isBlank() ? "{}" : d.getAnswers())
+              .path("host_email").asText("");
+          if (owner.equalsIgnoreCase(email)) { app = d; break; }
+        }
+      }
+      if (app == null) {
+        log.warn("Host request {}: no host application found to link challenge {}", r.path("id").asText(), challengeId);
+        return;
+      }
+      app.setChallengeId(challengeId);
+      app.setContentType("host_managed");
+      app.setUpdatedDate(java.time.Instant.now());
+      applications.save(app);
+      r.put("proposal_id", app.getId());
+    } catch (Exception e) {
+      log.warn("Could not link challenge {} to its host: {}", challengeId, e.toString());
+    }
   }
 
   private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER =

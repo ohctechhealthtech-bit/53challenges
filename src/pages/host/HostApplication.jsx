@@ -49,6 +49,8 @@ const BLANK_ANSWERS = {
   participant_range: '50_250',
   start_date: '',
   end_date: '',
+  voting_start_date: '',
+  voting_end_date: '',
   category: '',
   content_type: '',
   winner_method: 'combination',
@@ -79,6 +81,13 @@ const BLANK_ANSWERS = {
   series_count: '',
   series_cadence: '',
   addons: [],
+  prize_source: 'standard',
+  prizes: [],
+  consent_terms: false,
+  consent_prizes: false,
+  consent_content: false,
+  consent_child_safety: false,
+  consent_review: false,
   email_verified: false,
   verified_email: '',
 };
@@ -150,6 +159,12 @@ export default function HostApplication({ embedded = false }) {
     // never added for them: substituting them for an empty list re-added the
     // last service the moment it was unticked, so it could not be removed.
     addons: answers.addons,
+    // Only the host's own prizes, cleaned; the standard prize needs none.
+    prizes: (answers.prize_source || 'standard') === 'own'
+      ? (answers.prizes || []).filter((p) => (p.label || '').trim() && Number(p.amount) > 0)
+        .map((p) => ({ label: p.label.trim(), amount: Number(p.amount), type: p.type === 'non_cash' ? 'non_cash' : 'cash' }))
+      : [],
+    consented_at: new Date().toISOString(),
     series_count: series ? Number(answers.series_count) || 0 : 0,
     series_cadence: series ? answers.series_cadence : '',
     content_type: answers.content_type || 'admin_managed',

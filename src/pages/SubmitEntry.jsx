@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Check, X, Plus, Image as ImageIcon, Video, FileText,
-  Music, Link as LinkIcon, Trophy, Loader2, AlertTriangle, Upload,
+  Music, Link as LinkIcon, Trophy, Loader2, AlertTriangle, ShieldCheck, Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +24,7 @@ import DateOfBirthInput from '@/components/challenges/DateOfBirthInput';
 import StepErrorSummary from '@/components/challenges/StepErrorSummary';
 import EmailVerifyGate from '@/components/verify/EmailVerifyGate';
 import PromoCallout from '@/components/promo/PromoCallout';
+import JudgeConflictNote from '@/components/challenges/JudgeConflictNote';
 import ShareButtons from '@/components/promo/ShareButtons';
 import { viralApi } from '@/lib/viralApi';
 import { celebrate } from '@/lib/confetti';
@@ -126,6 +127,17 @@ export default function SubmitEntry() {
   const [paidIntentId, setPaidIntentId] = useState('');
   const [guardianPending, setGuardianPending] = useState(false);
   const [loadError, setLoadError] = useState('');
+  // A judge of this challenge cannot enter it; asked up front so they are not
+  // sent through the whole form to be refused at the end.
+  const [judging, setJudging] = useState(false);
+  useEffect(() => {
+    if (!challenge?.id || !isAuthenticated) return undefined;
+    let alive = true;
+    base44.functions.invoke('submitChallengeEntry', { action: 'check', challenge_id: challenge.id, session_token: getSessionToken() })
+      .then((r) => { if (alive) setJudging(!!r.data?.judge_conflict); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [challenge?.id, isAuthenticated]);
   const [guardianToken, setGuardianToken] = useState('');
   // Proof the entrant's own address was confirmed with an emailed code.
   const [entryToken, setEntryToken] = useState('');
@@ -640,6 +652,14 @@ export default function SubmitEntry() {
     </div>
   );
 
+  if (judging && phase !== 'success') return (
+    <div className="container-tight py-24 text-center">
+      <h1 className="font-heading text-2xl font-bold">{challenge.title || challenge.theme}</h1>
+      <JudgeConflictNote className="mt-6" />
+      <Link to={`/challenges/${challenge.id}`} className="mt-6 inline-block text-primary hover:underline">← Back to the challenge</Link>
+    </div>
+  );
+
   if (phase === 'success') {
     return (
       <div className="container-tight py-16 text-center">
@@ -689,6 +709,15 @@ export default function SubmitEntry() {
           <div className="mt-2 flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2">
             <Trophy className="h-4 w-4 shrink-0 text-primary" />
             <p className="text-sm font-semibold text-primary">{challenge.title || challenge.theme}</p>
+          </div>
+        )}
+        {challenge?.safety_notes?.trim() && (
+          <div className="mt-3 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">Safety notes from the organiser</p>
+              <p className="whitespace-pre-line text-sm">{challenge.safety_notes.trim()}</p>
+            </div>
           </div>
         )}
 

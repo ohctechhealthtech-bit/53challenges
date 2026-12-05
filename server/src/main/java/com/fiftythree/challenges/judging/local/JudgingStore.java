@@ -99,6 +99,14 @@ public class JudgingStore {
     this.mapper = mapper;
   }
 
+  private JudgeInviteMailer inviteMailer;
+
+  /** Optional so tests that build the store by hand need no mail setup. */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setInviteMailer(JudgeInviteMailer inviteMailer) {
+    this.inviteMailer = inviteMailer;
+  }
+
   // ─────────────────────────────── extras ──────────────────────────────────
 
   public ObjectNode extra(String kind, String id) {
@@ -292,6 +300,37 @@ public class JudgingStore {
     return j;
   }
 
+  // ────────────────────────────── nominations ──────────────────────────────
+
+  /**
+   * A judge a host named in their request. Someone new joins the register
+   * inactive, with the nomination on record; they become a judge once they
+   * fill in the join form (details and consents). Someone already on the
+   * register just gets the nomination added. Returns the register entry.
+   */
+  public JudgeProfileEntity nominate(String name, String email, String requestId, String title, String host,
+      String actor) {
+    String e = lower(email);
+    if (!e.contains("@")) throw new IllegalArgumentException("A valid email is required.");
+    JudgeProfileEntity j = judgeByEmail(e).orElseGet(() -> upsertJudge(name, e, null, List.of(), false, actor));
+    ObjectNode x = extra("judge", j.getId());
+    com.fasterxml.jackson.databind.node.ArrayNode list = x.has("nominations") && x.get("nominations").isArray()
+        ? (com.fasterxml.jackson.databind.node.ArrayNode) x.get("nominations") : x.putArray("nominations");
+    boolean known = false;
+    for (JsonNode n : list) known |= nz(requestId).equals(n.path("request_id").asText(""));
+    if (!known) {
+      list.addObject().put("request_id", nz(requestId)).put("title", nz(title)).put("host", nz(host))
+          .put("nominated_at", Instant.now().toString());
+      putExtra("judge", j.getId(), x, actor);
+    }
+    return j;
+  }
+
+  /** True when a host has nominated this register entry. */
+  public boolean isNominated(JudgeProfileEntity j) {
+    return j != null && extra("judge", j.getId()).path("nominations").size() > 0;
+  }
+
   // ───────────────────────────── applications ──────────────────────────────
 
   public List<JudgeProfileEntity> applications() {
@@ -330,7 +369,15 @@ public class JudgingStore {
     return m;
   }
 
-  /** A public application (Become a judge). One open application per address. */
+  /**
+   * A public application (Become a judge). One open application per address.
+   *
+   * <p>Someone a host nominated (an inactive register entry with a
+   * nomination) fills in the same form from the link in their email. Their
+   * address is proven by the emailed code, so the form's details and consents
+   * make them an active judge straight away, on their existing entry; an
+   * admin then chooses them for the host's challenge.
+   */
   public Map<String, Object> submitApplication(Map<String, Object> p, String email) {
     String e = lower(email);
     boolean open = judges.findByEmail(e, org.springframework.data.domain.Limit.of(10)).stream()
@@ -343,9 +390,17 @@ public class JudgingStore {
     if (name.isBlank()) return Map.of("success", false, "error", "Please give your full name.");
     List<String> cats = p.get("categories") instanceof List<?> l ? cleanDisciplines(l) : List.of();
     if (cats.isEmpty()) return Map.of("success", false, "error", "Choose at least one category.");
+    // The policy consent on the form is the judge's agreement: child safety,
+    // conduct, privacy and the judging rules. Nothing is checked per challenge.
+    if (!Boolean.TRUE.equals(p.get("consent_policies"))) {
+      return Map.of("success", false, "error", "Please agree to the child-safety, conduct and privacy policies.");
+    }
     Instant now = Instant.now();
-    JudgeProfileEntity j = new JudgeProfileEntity();
-    j.setId(newId());
+    JudgeProfileEntity held = judges.findByEmail(e, org.springframework.data.domain.Limit.of(10)).stream()
+        .filter(x -> "inactive".equals(nz(x.getStatus()))).findFirst().orElse(null);
+    boolean nominated = isNominated(held);
+    JudgeProfileEntity j = held != null ? held : new JudgeProfileEntity();
+    if (held == null) j.setId(newId());
     j.setName(name);
     j.setEmail(e);
     j.setState(str(p.get("state")));
@@ -357,23 +412,37 @@ public class JudgingStore {
     String coi = str(p.get("conflict_of_interest"));
     j.setConflictOfInterest(write(coi.isBlank() ? List.of() : List.of(coi)));
     j.setWwccStatus("none");
-    j.setAgreementSigned(false);
-    j.setStatus("applicant");
-    j.setCreatedDate(now);
+    j.setAgreementSigned(true);
+    j.setAgreementSignedAt(now);
+    j.setStatus(nominated ? "active" : "applicant");
+    if (nominated) j.setApprovedCategories(write(cats));
+    if (!nominated || j.getCreatedDate() == null) j.setCreatedDate(now);
     j.setUpdatedDate(now);
     j.setIsSample(false);
     judges.save(j);
-    ObjectNode x = mapper.createObjectNode();
+    // An earlier entry keeps its nominations (and level, if any).
+    ObjectNode x = held != null ? extra("judge", j.getId()) : mapper.createObjectNode();
+    if (nominated) {
+      if (!x.has("level")) x.put("level", "state");
+      x.put("joined_via", "host_nomination");
+      x.put("decided_at", now.toString());
+      x.put("decided_by", e);
+    }
     ObjectNode app = x.putObject("application");
     for (String k : List.of("phone", "current_role", "organisation", "years_experience",
         "previous_judging_experience", "portfolio_url", "supporting_links")) {
       app.put(k, str(p.get(k)));
     }
     x.set("works", mapper.valueToTree(p.get("works") instanceof List<?> w ? w : List.of()));
-    x.put("is_read", false);
+    x.put("is_read", nominated);
+    ObjectNode consents = x.putObject("consents");
+    consents.put("fair_judging", Boolean.TRUE.equals(p.get("consent_fair_judging")));
+    consents.put("policies", true);
+    consents.put("contact", Boolean.TRUE.equals(p.get("consent_contact")));
+    consents.put("agreed_at", now.toString());
     putExtra("judge", j.getId(), x, e);
-    log.info("Judge application received ({} categories)", cats.size());
-    return Map.of("success", true, "id", j.getId());
+    log.info("Judge application received ({} categories){}", cats.size(), nominated ? ", host-nominated: joined" : "");
+    return Map.of("success", true, "id", j.getId(), "joined", nominated);
   }
 
   public void markRead(JudgeProfileEntity j, String actor) {
@@ -437,6 +506,11 @@ public class JudgingStore {
     JsonNode c = catalog.get(challengeId).orElseThrow(() -> new IllegalArgumentException("Challenge not found."));
     JudgeProfileEntity j = activeJudge(judgeEmail)
         .orElseThrow(() -> new IllegalArgumentException("Only an active judge on the register can be invited."));
+    // Conflict of interest, the other way round from JudgeConflictService: an
+    // entrant cannot judge the challenge they entered.
+    if (!entries.findByChallengeAndCreator(challengeId, lower(j.getEmail())).isEmpty()) {
+      throw new IllegalArgumentException("This judge has entered this challenge, so they can't judge it.");
+    }
     CompetitionAssignmentEntity a = invitations(challengeId).stream()
         .filter(x -> j.getId().equals(x.getJudgeProfileId())).findFirst().orElse(null);
     if (a != null && Set.of("pending", "accepted").contains(nz(a.getStatus()))) {
@@ -461,19 +535,74 @@ public class JudgingStore {
     assignments.save(a);
     ObjectNode x = mapper.createObjectNode();
     x.put("assigned_by", actor);
+    emailInvite(a, c, x);
     putExtra("assignment", a.getId(), x, actor);
     return a;
+  }
+
+  /**
+   * Emails a pending invitation again — for one whose first email failed, or
+   * that was made before invitations were emailed.
+   */
+  public boolean resendInvite(String assignmentId, String actor) {
+    CompetitionAssignmentEntity a = assignments.findById(assignmentId)
+        .orElseThrow(() -> new IllegalArgumentException("Invitation not found."));
+    if (!"pending".equals(a.getStatus())) {
+      throw new IllegalArgumentException("Only an invitation still awaiting the judge's answer can be re-sent.");
+    }
+    JsonNode c = catalog.get(a.getCompetitionId()).orElse(null);
+    ObjectNode x = extra("assignment", a.getId());
+    emailInvite(a, c, x);
+    putExtra("assignment", a.getId(), x, actor);
+    return x.path("invite_email_error").asText("").isEmpty();
+  }
+
+  /** Sends the invitation email and notes the outcome on the invitation. Never throws. */
+  private void emailInvite(CompetitionAssignmentEntity a, JsonNode challenge, ObjectNode x) {
+    String error;
+    if (inviteMailer == null) {
+      error = "Invitation emails are not set up on this server.";
+    } else {
+      try {
+        error = inviteMailer.send(a, challenge);
+      } catch (RuntimeException e) {
+        error = e.getMessage() == null ? e.toString() : e.getMessage();
+      }
+    }
+    if (error == null) {
+      x.put("invite_emailed_at", Instant.now().toString());
+      x.remove("invite_email_error");
+      log.info("Judging invitation emailed for challenge {}", a.getCompetitionId());
+    } else {
+      x.put("invite_email_error", error);
+      log.warn("Judging invitation for challenge {} not emailed: {}", a.getCompetitionId(), error);
+    }
   }
 
   public void withdraw(String assignmentId, String reason, String actor) {
     CompetitionAssignmentEntity a = assignments.findById(assignmentId)
         .orElseThrow(() -> new IllegalArgumentException("Invitation not found."));
+    boolean live = Set.of("pending", "accepted").contains(nz(a.getStatus()));
     a.setStatus("cancelled");
     a.setUpdatedDate(Instant.now());
     assignments.save(a);
     ObjectNode x = extra("assignment", a.getId());
     x.put("cancel_reason", reason == null ? "" : reason);
     x.put("cancelled_by", actor);
+    // The judge is told, once, when a live invitation is withdrawn.
+    if (live && inviteMailer != null) {
+      String error;
+      try {
+        error = inviteMailer.sendWithdrawn(a, catalog.get(a.getCompetitionId()).orElse(null));
+      } catch (RuntimeException e) {
+        error = e.getMessage() == null ? e.toString() : e.getMessage();
+      }
+      if (error == null) x.put("withdrawn_emailed_at", Instant.now().toString());
+      else {
+        x.put("withdrawn_email_error", error);
+        log.warn("Withdrawal email for challenge {} not sent: {}", a.getCompetitionId(), error);
+      }
+    }
     putExtra("assignment", a.getId(), x, actor);
     syncPanel(a.getCompetitionId());
   }
@@ -512,6 +641,8 @@ public class JudgingStore {
     m.put("cancel_reason", x.path("cancel_reason").asText(""));
     m.put("assigned_at", a.getAssignedAt());
     m.put("assigned_by_email", x.path("assigned_by").asText(""));
+    m.put("invite_emailed_at", x.path("invite_emailed_at").asText(""));
+    m.put("invite_email_error", x.path("invite_email_error").asText(""));
     m.put("recused_categories", List.of());
     int scored = round == null ? 0 : round.scoredBy(a.getJudgeProfileId());
     int scorable = round == null ? 0 : round.entries().size();

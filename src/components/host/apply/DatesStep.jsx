@@ -1,6 +1,7 @@
 /**
- * "When does your challenge run?" — required start/end dates plus an optional
- * voting-close date, with inline validation. D8: plain language, calm feedback.
+ * "When does your challenge run?" — the same four dates as the admin challenge
+ * form: entries open and close (required), voting opens and closes (optional),
+ * with inline validation. D8: plain language, calm feedback.
  *
  * Auto-suggests dates from the earlier series answers:
  *  - program_scope (single / series / annual_program)
@@ -45,14 +46,17 @@ function suggestDates(answers) {
   const start = new Date(Date.now() + 14 * DAY); // 2 weeks for setup + approval
   const dur = challengeDurationDays(answers);
   const end = new Date(start.getTime() + dur * DAY);
-  const voting = new Date(end.getTime() + 7 * DAY); // 1 week of voting
-  return { start_date: toISO(start), end_date: toISO(end), voting_end_date: toISO(voting) };
+  const voting = new Date(end.getTime() + 7 * DAY); // 1 more week of voting
+  // Voting opens with the entries, as in the admin form.
+  return { start_date: toISO(start), end_date: toISO(end), voting_start_date: toISO(start), voting_end_date: toISO(voting) };
 }
 
 export default function DatesStep({ answers, set }) {
-  const { start_date, end_date, voting_end_date } = answers;
+  const { start_date, end_date, voting_start_date, voting_end_date } = answers;
   const orderInvalid = !!start_date && !!end_date && end_date <= start_date;
   const votingInvalid = !!end_date && !!voting_end_date && voting_end_date <= end_date;
+  const voteOpenEarly = !!start_date && !!voting_start_date && voting_start_date < start_date;
+  const voteOpenLate = !!voting_start_date && !!voting_end_date && voting_start_date >= voting_end_date;
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const startPast = !!start_date && start_date < today;
@@ -61,6 +65,7 @@ export default function DatesStep({ answers, set }) {
     const s = suggestDates(answers);
     set('start_date', s.start_date);
     set('end_date', s.end_date);
+    set('voting_start_date', s.voting_start_date);
     set('voting_end_date', s.voting_end_date);
   };
 
@@ -90,7 +95,7 @@ export default function DatesStep({ answers, set }) {
       <div className="grid gap-5 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-foreground">
-            Start date <span className="text-destructive">*</span>
+            Entries open <span className="text-destructive">*</span>
           </span>
           <input
             type="date"
@@ -99,10 +104,11 @@ export default function DatesStep({ answers, set }) {
             value={start_date || ''}
             onChange={(e) => set('start_date', e.target.value)}
           />
+          <span className="mt-1.5 block text-xs text-muted-foreground">The challenge goes live and people can enter.</span>
         </label>
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-foreground">
-            End date <span className="text-destructive">*</span>
+            Entries close <span className="text-destructive">*</span>
           </span>
           <input
             type="date"
@@ -111,20 +117,36 @@ export default function DatesStep({ answers, set }) {
             value={end_date || ''}
             onChange={(e) => set('end_date', e.target.value)}
           />
+          <span className="mt-1.5 block text-xs text-muted-foreground">The last day to send an entry.</span>
         </label>
-        <label className="block sm:col-span-2">
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium text-foreground">
+            Voting opens <span className="text-muted-foreground">(optional)</span>
+          </span>
+          <input
+            type="date"
+            className="c53-input"
+            min={start_date || today}
+            value={voting_start_date || ''}
+            onChange={(e) => set('voting_start_date', e.target.value)}
+          />
+          <span className="mt-1.5 block text-xs text-muted-foreground">
+            The public can start voting. Leave blank to open voting with the entries.
+          </span>
+        </label>
+        <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-foreground">
             Voting closes <span className="text-muted-foreground">(optional)</span>
           </span>
           <input
             type="date"
             className="c53-input"
-            min={end_date || start_date || today}
+            min={end_date || voting_start_date || start_date || today}
             value={voting_end_date || ''}
             onChange={(e) => set('voting_end_date', e.target.value)}
           />
           <span className="mt-1.5 block text-xs text-muted-foreground">
-            If the public votes, this is the last day they can. Leave blank and we'll suggest one.
+            The last day the public can vote. Leave blank and we'll suggest one.
           </span>
         </label>
       </div>
@@ -135,12 +157,22 @@ export default function DatesStep({ answers, set }) {
       )}
       {orderInvalid && (
         <p className="mt-3 text-sm font-medium text-destructive" role="alert">
-          The end date must be after the start date.
+          Entries must close after they open.
         </p>
       )}
       {votingInvalid && (
         <p className="mt-3 text-sm font-medium text-destructive" role="alert">
-          Voting must close after the end date.
+          Voting must close after entries close.
+        </p>
+      )}
+      {voteOpenEarly && (
+        <p className="mt-3 text-sm font-medium text-destructive" role="alert">
+          Voting can't open before entries open.
+        </p>
+      )}
+      {voteOpenLate && (
+        <p className="mt-3 text-sm font-medium text-destructive" role="alert">
+          Voting must open before it closes.
         </p>
       )}
     </div>

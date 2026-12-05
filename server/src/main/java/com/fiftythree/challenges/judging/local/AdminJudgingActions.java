@@ -28,7 +28,7 @@ public class AdminJudgingActions {
       "judges.assignments.list", "judges.assign", "judges.unassign",
       "judgeApplications.list", "judgeApplications.get", "judgeApplications.decide",
       "judgePanel.get", "judgePanel.getMember", "judgePanel.assign", "judgePanel.remove",
-      "judgePanel.addJudge",
+      "judgePanel.addJudge", "judgePanel.resendInvite",
       "scoring.get", "scoring.judges", "scoring.update", "scoring.resolveTie");
 
   private final JudgingStore store;
@@ -72,6 +72,8 @@ public class AdminJudgingActions {
           yield ok(Map.of("removed", true));
         }
         case "judgePanel.addJudge" -> addJudge(p, actor);
+        case "judgePanel.resendInvite" -> ok(Map.of("sent",
+            store.resendInvite(str(first(p, "assignmentId", "assignment_id")), actor)));
         case "judgeApplications.list" -> applicationsList(p);
         case "judgeApplications.get" -> applicationGet(p, actor);
         case "judgeApplications.decide" -> {
@@ -413,12 +415,12 @@ public class AdminJudgingActions {
     String op = str(p.get("operation"));
     switch (op) {
       case "save_score" -> {
-        JudgeProfileEntity j = store.judgeByEmail(str(first(p, "judgeEmail", "judge_email")))
-            .orElseThrow(() -> new IllegalArgumentException("Judge not found on the register."));
-        Map<String, Object> criteria = body(p, "criteria");
-        ScoreEntity s = store.saveScore(challengeId, str(first(p, "entryId", "entry_id")), j, criteria, actor, true);
-        JudgingRound r = store.round(challengeId);
-        return ok(Map.of("saved", r.criteria(s), "total", r.total(s)));
+        // Administrators never enter or change a judge's score. A score is
+        // corrected by the judge who gave it; once results are approved that
+        // needs a results correction first (ResultsService.assertScoresMayChange).
+        throw new IllegalArgumentException("Administrators can't enter or change judge scores. "
+            + "Ask the judge to rescore the entry; if the results are already approved, start a "
+            + "correction in Results first.");
       }
       case "recompute", "migrate_legacy" -> {
         // Results are computed on every read; nothing is stored to refresh.

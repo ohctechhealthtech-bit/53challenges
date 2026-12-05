@@ -55,16 +55,23 @@ public class ViralChallengeController {
     this.mapper = mapper;
   }
 
+  private final com.fiftythree.challenges.support.ShortCache<List<Map<String, Object>>> publishedList =
+      new com.fiftythree.challenges.support.ShortCache<>(10_000, 4);
+
   @PostMapping("/api/apps/{appId}/functions/viralChallenges")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> req = body == null ? Map.of() : body;
     String action = str(req.get("action"));
     try {
       if ("list".equals(action)) {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (ViralChallengeEntity v : repo.findByStatusOrderBySortOrderAscCreatedDateAsc("published")) {
-          out.add(view(v, false));
-        }
+        // Public and the same for everyone: a 10-second cache (ShortCache).
+        List<Map<String, Object>> out = publishedList.get("list", () -> {
+          List<Map<String, Object>> fresh = new ArrayList<>();
+          for (ViralChallengeEntity v : repo.findByStatusOrderBySortOrderAscCreatedDateAsc("published")) {
+            fresh.add(view(v, false));
+          }
+          return List.copyOf(fresh);
+        });
         return ResponseEntity.ok(Map.of("challenges", out));
       }
       if ("get".equals(action)) {
@@ -81,6 +88,8 @@ public class ViralChallengeController {
         return ResponseEntity.status(403).body(Map.of("error", "Admin access required"));
       }
       String me = caller.email(token);
+      // An admin edit shows on the public list at once, not after the cache TTL.
+      publishedList.clear();
       return switch (action) {
         case "admin_list" -> {
           List<Map<String, Object>> out = new ArrayList<>();

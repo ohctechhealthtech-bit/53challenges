@@ -56,6 +56,7 @@ const Marketing = lazy(() => import('./pages/Marketing'));
 const SponsorPortal = lazy(() => import('./pages/SponsorPortal'));
 const Reporting = lazy(() => import('./pages/Reporting'));
 const ComingSoon = lazy(() => import('./pages/ComingSoon'));
+const ChallengePreview = lazy(() => import('./pages/ChallengePreview'));
 const ComplianceGateAdmin = lazy(() => import('./pages/ComplianceGateAdmin'));
 const ComplianceRulesAdmin = lazy(() => import('./pages/ComplianceRulesAdmin'));
 const CorporateIntake = lazy(() => import('./pages/CorporateIntake'));
@@ -216,6 +217,7 @@ const AuthenticatedApp = () => {
           <Route path="/domain-management" element={<DomainManagement />} />
         </Route>
         <Route path="/coming-soon" element={<ComingSoon />} />
+        <Route path="/coming-soon/:id" element={<ChallengePreview />} />
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
         <Route path="/terms-of-use" element={<TermsOfUse />} />
         <Route path="/competition-rules" element={<CompetitionRules />} />

@@ -88,7 +88,11 @@ public class JudgePortal {
           s = store.saveScoreOn(resultsService.tieBreakPanel(t), t.getChallengeId(), str(request.get("entry_id")),
               judge, criteria, judgeEmail, false, resultsService.entryIds(t));
         } else {
+          // Approved results only change through a correction; a pending
+          // approval is withdrawn by any score change.
+          resultsService.assertScoresMayChange(round);
           s = store.saveScore(round, str(request.get("entry_id")), judge, criteria, judgeEmail, false);
+          resultsService.scoreChanged(round, judgeEmail);
         }
         return Map.of("success", true, "score_id", s.getId());
       }

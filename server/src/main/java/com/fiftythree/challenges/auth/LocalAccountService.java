@@ -209,9 +209,44 @@ public class LocalAccountService {
     }
     Optional<LocalAccountEntity> account = accounts.findByEmail(norm(rawEmail))
         .filter(LocalAccountEntity::isEmailVerified);
-    boolean matches = BCRYPT.matches(password,
+    boolean matches = checkPassword(password,
         account.map(LocalAccountEntity::getPasswordHash).orElse(DUMMY_HASH));
     return matches && account.isPresent() ? Optional.of(identity(account.get())) : Optional.empty();
+  }
+
+  /** Thrown when sign-in is too busy to check a password in time; answered 503, not 401. */
+  public static final class LoginBusyException extends RuntimeException {
+    public LoginBusyException() {
+      super("Sign-in is busy");
+    }
+  }
+
+  /**
+   * How many BCrypt checks may run at once. Each takes about a quarter of a
+   * second of one core by design (cost 12). Uncapped, a burst of sign-ins
+   * puts every core on hashing and the whole site slows for everyone, guests
+   * included. Capped at one fewer than the cores, a burst queues here
+   * instead, and the rest of the site keeps a core.
+   */
+  private static final java.util.concurrent.Semaphore HASHING = new java.util.concurrent.Semaphore(
+      Math.max(1, Runtime.getRuntime().availableProcessors() - 1), true);
+
+  private static boolean checkPassword(String password, String hash) {
+    boolean acquired;
+    try {
+      acquired = HASHING.tryAcquire(15, java.util.concurrent.TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new LoginBusyException();
+    }
+    if (!acquired) {
+      throw new LoginBusyException();
+    }
+    try {
+      return BCRYPT.matches(password, hash);
+    } finally {
+      HASHING.release();
+    }
   }
 
   /**

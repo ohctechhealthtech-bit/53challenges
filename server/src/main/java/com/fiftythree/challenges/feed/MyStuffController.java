@@ -122,7 +122,8 @@ public class MyStuffController {
     if (end != null && !end.isAfter(Instant.now())) {
       return true;
     }
-    return "native".equals(nz(ch.getSource())) && !"entry_open".equals(nz(ch.getLifecycleStatus()));
+    return "native".equals(nz(ch.getSource()))
+        && !com.fiftythree.challenges.lifecycle.ChallengeLifecycle.takesEntries(ch, Instant.now());
   }
 
   // -------------------------------------------------------------------- myVotes

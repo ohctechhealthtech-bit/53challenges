@@ -30,6 +30,9 @@ import org.springframework.web.bind.annotation.RestController;
  *   list             -> {challenges}                       (public)
  *   get              -> {challenge}                        (public)
  *   entries          -> {entries} with live vote counts    (public, filtered)
+ *   results          -> {published, winners} for one challenge (public; published results only)
+ *   champions        -> {champions} first places of every published result (public)
+ *   verification     -> {verification: {id: {level, since}}} badge per challenge (public)
  *   create           -> {challenge}                        (admin)
  *   moderate_entry   -> {ok, entry}                        (admin)
  *   moderate_entries -> {ok, results, succeeded, failed}   (admin)
@@ -40,10 +43,10 @@ public class ChallengeEngineController {
 
   private static final Logger log = LoggerFactory.getLogger(ChallengeEngineController.class);
 
-  private static final Set<String> PUBLIC_ACTIONS = Set.of("list", "get", "entries");
+  private static final Set<String> PUBLIC_ACTIONS = Set.of("list", "get", "entries", "results", "champions", "verification");
   private static final Set<String> MODERATION_STATUSES = Set.of("approved", "rejected", "pending");
   private static final List<String> CHALLENGE_STATUSES =
-      List.of("draft", "active", "voting", "completed", "archived");
+      List.of("draft", "active", "voting", "judging", "completed", "archived");
 
   /**
    * Divisions that make an entrant a child in the eyes of the consent rules.
@@ -87,6 +90,20 @@ public class ChallengeEngineController {
     this.hidden = hidden;
   }
 
+  private com.fiftythree.challenges.results.ResultsService results;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setResultsService(com.fiftythree.challenges.results.ResultsService results) {
+    this.results = results;
+  }
+
+  private com.fiftythree.challenges.results.ResultVerificationService verification;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setResultVerificationService(com.fiftythree.challenges.results.ResultVerificationService v) {
+    this.verification = v;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/challengeEngine")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -108,6 +125,7 @@ public class ChallengeEngineController {
           // sent to anyone who asked and merely not drawn. Filtering after
           // delivery is not filtering.
           List<? extends JsonNode> list = catalog.list(Map.of("limit", "200"), isAdmin);
+          list.forEach(this::withLifecycle);
           return ResponseEntity.ok(Map.of("challenges", list));
         }
         case "get": {
@@ -126,6 +144,7 @@ public class ChallengeEngineController {
           if (!isAdmin && hidden != null && hidden.isHidden(id)) {
             match = null;
           }
+          if (match != null) withLifecycle(match);
           Map<String, Object> out = new LinkedHashMap<>();
           out.put("challenge", match);
           return ResponseEntity.ok(out);
@@ -135,6 +154,12 @@ public class ChallengeEngineController {
             return ResponseEntity.ok(Map.of("entries", List.of()));
           }
           return entries(str(request.get("challenge_id")), isAdmin);
+        case "results":
+          return ResponseEntity.ok(publishedResults(str(request.get("challenge_id")), isAdmin));
+        case "champions":
+          return ResponseEntity.ok(Map.of("champions", champions(isAdmin)));
+        case "verification":
+          return ResponseEntity.ok(Map.of("verification", verificationFor(request.get("challenge_ids"), isAdmin)));
         case "create":
           return isAdmin ? create(request) : adminOnly();
         case "moderate_entry":
@@ -231,6 +256,177 @@ public class ChallengeEngineController {
     out.put("is_finalist", Boolean.TRUE.equals(e.getIsFinalist()));
     out.put("finalist_week", e.getFinalistWeek());
     out.put("submitted_at", e.getSubmittedAt() != null ? e.getSubmittedAt() : e.getCreatedDate());
+    return out;
+  }
+
+  /**
+   * The winners recorded by the Results tab, once (and only while) they are
+   * published. Calculated, submitted, approved or corrected-but-unpublished
+   * results stay private: {@code published} is false and no winner is sent.
+   */
+  Map<String, Object> publishedResults(String challengeId, boolean isAdmin) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("published", false);
+    out.put("winners", List.of());
+    if (results == null || challengeId.isEmpty() || !publicChallenge(challengeId, isAdmin)) {
+      return out;
+    }
+    var state = results.state(challengeId);
+    if (!"published".equals(state.getStatus())) {
+      return out;
+    }
+    out.put("published", true);
+    out.put("published_at", state.getPublishedAt());
+    out.put("result_version", state.getResultVersion());
+    out.put("verification", badge(state));
+    out.put("winners", winnerRows(state, false));
+    return out;
+  }
+
+  /** The result's badge, from the one place that decides it. */
+  private Map<String, Object> badge(com.fiftythree.challenges.results.ChallengeResultEntity state) {
+    var status = verification == null
+        ? com.fiftythree.challenges.results.ResultVerification.Status.NONE
+        : verification.forPublished(state);
+    return com.fiftythree.challenges.results.ResultVerificationService.publicView(status);
+  }
+
+  /**
+   * Badges for up to 100 challenges, for winners shown outside a published
+   * result (historical ones). Hidden and draft challenges answer "none", as
+   * does any challenge whose result is still in progress.
+   */
+  Map<String, Object> verificationFor(Object rawIds, boolean isAdmin) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    if (!(rawIds instanceof List<?> ids)) {
+      return out;
+    }
+    for (Object o : ids.stream().limit(100).toList()) {
+      String id = str(o);
+      if (id.isEmpty() || out.containsKey(id)) continue;
+      var status = verification != null && publicChallenge(id, isAdmin)
+          ? verification.forAnyChallenge(id)
+          : com.fiftythree.challenges.results.ResultVerification.Status.NONE;
+      out.put(id, com.fiftythree.challenges.results.ResultVerificationService.publicView(status));
+    }
+    return out;
+  }
+
+  /** First places from every published result, newest publication first. */
+  List<Map<String, Object>> champions(boolean isAdmin) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    if (results == null) {
+      return out;
+    }
+    List<com.fiftythree.challenges.results.ChallengeResultEntity> states =
+        new ArrayList<>(results.publishedStates());
+    states.sort((a, b) -> {
+      Instant x = a.getPublishedAt(), y = b.getPublishedAt();
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      return y.compareTo(x);
+    });
+    for (var state : states) {
+      JsonNode c = catalog.get(state.getChallengeId()).orElse(null);
+      if (c == null || !publicChallenge(state.getChallengeId(), isAdmin)) {
+        continue;
+      }
+      Map<String, Object> challenge = new LinkedHashMap<>();
+      challenge.put("id", state.getChallengeId());
+      challenge.put("title", c.path("title").asText(""));
+      challenge.put("theme", c.path("theme").asText(""));
+      challenge.put("category", c.path("category").asText(""));
+      Map<String, Object> badge = badge(state);
+      for (Map<String, Object> w : winnerRows(state, true)) {
+        w.put("challenge", challenge);
+        w.put("verification", badge);
+        w.put("published_at", state.getPublishedAt());
+        out.add(w);
+      }
+    }
+    return out;
+  }
+
+  private com.fiftythree.challenges.guardian.GuardianConsentService consent;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setGuardianConsentService(com.fiftythree.challenges.guardian.GuardianConsentService consent) {
+    this.consent = consent;
+  }
+
+  /**
+   * A winning entry as the public may see it, or null.
+   *
+   * <p>Winning puts a child's work in front of far more people than the
+   * gallery does (vote page, Hall of Fame, homepage), so guardian approval of
+   * the entry is not enough on its own: a minor's entry is shown only when the
+   * guardian granted publication of the entry, and the first name only when
+   * they also granted public display of the name. Without a consent service
+   * (or a record) a minor's winning entry is withheld, never shown by default.
+   */
+  Map<String, Object> winnerEntry(EntryEntity e) {
+    if (e == null || !publiclyListable(e)) {
+      return null;
+    }
+    Map<String, Object> view = publicEntry(e);
+    if (!Boolean.TRUE.equals(e.getIsMinor())) {
+      return view;
+    }
+    var c = consent == null ? null : consent.forEntry(e);
+    if (c == null || !"granted".equals(nz(c.getStatus()))
+        || !Boolean.TRUE.equals(c.getScopesPublicationOfEntryMedia())) {
+      return null;
+    }
+    if (!Boolean.TRUE.equals(c.getScopesPublicDisplayName())) {
+      view.put("creator_name", "");
+    }
+    return view;
+  }
+
+  private boolean publicChallenge(String challengeId, boolean isAdmin) {
+    if (!isAdmin && hidden != null && hidden.isHidden(challengeId)) {
+      return false;
+    }
+    return catalog.get(challengeId)
+        .filter(c -> isAdmin || !"draft".equals(c.path("status").asText(""))
+            && !"deleted".equals(c.path("status").asText("")))
+        .isPresent();
+  }
+
+  /**
+   * One row per recorded winner, with the entry in its public shape. A winner
+   * whose entry may not be shown publicly (a child's, without guardian
+   * approval) keeps its place but carries no entry.
+   */
+  private List<Map<String, Object>> winnerRows(
+      com.fiftythree.challenges.results.ChallengeResultEntity state, boolean firstPlaceOnly) {
+    List<com.fiftythree.challenges.results.ChallengeWinnerEntity> rows =
+        results.winnersFor(state.getChallengeId(), state.getResultVersion());
+    Map<String, String> labels = new LinkedHashMap<>();
+    for (JsonNode a : results.parse(state.getCalculation()).path("awards")) {
+      labels.put(a.path("key").asText(), a.path("label").asText(""));
+    }
+    Map<String, Integer> perPlace = new LinkedHashMap<>();
+    for (var w : rows) perPlace.merge(w.getAwardKey() + "#" + w.getPlace(), 1, Integer::sum);
+    Map<String, EntryEntity> byId = new LinkedHashMap<>();
+    for (EntryEntity e : entries.findByIdIn(rows.stream().map(w -> w.getEntryId()).toList())) {
+      byId.put(e.getId(), e);
+    }
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (var w : rows) {
+      int place = w.getPlace() == null ? 0 : w.getPlace();
+      if (firstPlaceOnly && place != 1) {
+        continue;
+      }
+      EntryEntity e = byId.get(w.getEntryId());
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("award_key", nz(w.getAwardKey()));
+      m.put("award_label", labels.getOrDefault(nz(w.getAwardKey()), ""));
+      m.put("place", place);
+      m.put("joint", perPlace.getOrDefault(w.getAwardKey() + "#" + w.getPlace(), 1) > 1);
+      m.put("score", w.getScore());
+      m.put("entry", winnerEntry(e));
+      out.add(m);
+    }
     return out;
   }
 
@@ -422,5 +618,23 @@ public class ChallengeEngineController {
 
   private static String str(Object v) {
     return v == null ? "" : String.valueOf(v);
+  }
+
+  private com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLifecycle(com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle) {
+    this.lifecycle = lifecycle;
+  }
+
+  /** Adds where the challenge is in its life (one resolver for every page). */
+  private void withLifecycle(JsonNode c) {
+    if (lifecycle != null && c instanceof com.fasterxml.jackson.databind.node.ObjectNode o) {
+      try {
+        o.set("lifecycle", new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(lifecycle.resolve(o)));
+      } catch (Exception e) {
+        // A page without the lifecycle falls back to the dates; never fail the read.
+      }
+    }
   }
 }

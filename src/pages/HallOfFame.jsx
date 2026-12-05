@@ -11,8 +11,9 @@ import TopParticipants from '@/components/halloffame/TopParticipants';
 import { FadeUp } from '@/components/animations/entrance';
 import { TiltCard } from '@/components/animations/interactive';
 
-// Hall of Fame shows only independently audited winners — CombinedResult rank 1
-// from locked, audit-signed-off competitions. No manual is_winner flags.
+// Hall of Fame: first places from published results (and older audited
+// competitions). Each card's badge comes from the server's verification
+// records (VerificationBadge); none is assumed. No manual is_winner flags.
 export default function HallOfFame() {
   const [winners, setWinners] = useState([]);
   const [leaders, setLeaders] = useState([]);
@@ -99,7 +100,7 @@ export default function HallOfFame() {
           <div className="rounded-3xl border border-dashed border-amber-400/30 bg-amber-500/[0.03] py-20 text-center">
             <div className="text-5xl">🏆</div>
             <p className="mt-4 font-heading text-xl font-bold">The first name is yet to be engraved</p>
-            <p className="mx-auto mt-2 max-w-md text-muted-foreground">Audited champions are inducted here once competitions close and pass independent audit.</p>
+            <p className="mx-auto mt-2 max-w-md text-muted-foreground">Champions are inducted here once a competition closes and its official results are approved and published.</p>
             <Link to="/challenges" className="fill-left mt-7 inline-flex items-center rounded-full border border-amber-400/40 bg-amber-500/10 px-6 py-3 text-sm font-bold text-amber-200 transition hover:bg-amber-500/20">
               Browse live challenges
             </Link>

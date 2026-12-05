@@ -40,6 +40,18 @@ import org.springframework.stereotype.Service;
 @Service
 public class HostSignoffService {
 
+  private org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> readinessGuard;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setReadinessGuard(
+      org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> g) {
+    this.readinessGuard = g;
+  }
+
+  private com.fiftythree.challenges.readiness.StageGateGuard readinessGuard() {
+    return readinessGuard == null ? null : readinessGuard.getIfAvailable();
+  }
+
   private static final Logger log = LoggerFactory.getLogger(HostSignoffService.class);
 
   public static final String AWAITING = "awaiting_signoff";
@@ -226,6 +238,10 @@ public class HostSignoffService {
       String stage = c.getLifecycleStatus() == null ? "" : c.getLifecycleStatus();
       if (Set.of("entry_open", "voting_open", "closed").contains(stage)) {
         return;
+      }
+      var guard = readinessGuard();
+      if (guard != null && !guard.allows(c.getId(), "active", "host-signoff", "host_signoff.release")) {
+        return; // held at its stage until readiness passes (audit-logged)
       }
       boolean startsLater = c.getStartsAt() != null && c.getStartsAt().isAfter(now);
       c.setLifecycleStatus(startsLater ? "published" : "entry_open");

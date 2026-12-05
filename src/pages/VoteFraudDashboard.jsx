@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Loader2, ShieldAlert, RefreshCw, Ban, RotateCcw, Filter, BarChart3, Copy, Clock } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
-import { detectVoteFraud, logVoteAudit, normalizeEmail } from '@/lib/votes';
+import { detectVoteFraud, decideVote, normalizeEmail } from '@/lib/votes';
 import { challengeApi } from '@/lib/challengeApi';
 
 const VOTE_CAP = 5000;
@@ -56,22 +56,28 @@ export default function VoteFraudDashboard() {
     } finally { setBusy(false); }
   };
 
-  const exclude = async (v, reason) => {
+  // Decisions are made on the server, which records who made them and why and
+  // recounts the entry's votes. Each one asks for the reason.
+  const [actionError, setActionError] = useState('');
+  const decide = async (action, v, prompt) => {
+    let reason = '';
+    if (prompt) {
+      reason = (window.prompt(prompt) || '').trim();
+      if (!reason) return;
+      if (reason.length < 5) { setActionError('Please give a reason of at least 5 characters.'); return; }
+    }
     setBusy(true);
+    setActionError('');
     try {
-      await base44.entities.Vote.update(v.id, { excluded: true, excluded_reason: reason, excluded_at: new Date().toISOString(), excluded_by: admin, flag_type: v.flag_type || 'manual' });
-      await logVoteAudit({ vote_id: v.id, challenge_id: v.challenge_id, entry_id: v.entry_id, actor: admin, action: 'manual_exclude', reason });
+      await decideVote(action, v.id, reason);
       await load();
+    } catch (e) {
+      setActionError(e.message);
     } finally { setBusy(false); }
   };
-  const restore = async (v) => {
-    setBusy(true);
-    try {
-      await base44.entities.Vote.update(v.id, { excluded: false, excluded_reason: '', excluded_by: '', flag_type: '' });
-      await logVoteAudit({ vote_id: v.id, challenge_id: v.challenge_id, entry_id: v.entry_id, actor: admin, action: 'manual_restore', reason: 'Restored by admin — false flag' });
-      await load();
-    } finally { setBusy(false); }
-  };
+  const exclude = (v) => decide('exclude', v, 'Why is this vote being excluded? This is kept in the audit log.');
+  const restore = (v) => decide('restore', v, 'Why is this vote being counted again? This is kept in the audit log.');
+  const confirm = (v) => decide('confirm', v, null);
 
   const total = votes.length;
   const excludedVotes = votes.filter((v) => v.excluded);
@@ -120,6 +126,8 @@ export default function VoteFraudDashboard() {
           <p className="text-sm text-muted-foreground">Duplicate-account detection, vote-spike anomalies, disqualified votes — flagged votes are excluded from totals with a logged justification.</p>
         </div>
       </div>
+
+      {actionError && <p role="alert" className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{actionError}</p>}
 
       <div className="mt-6 flex flex-wrap items-end gap-3">
         <label className="text-sm">
@@ -199,9 +207,16 @@ export default function VoteFraudDashboard() {
                     <p className="truncate text-sm font-semibold">{v.user_email} → entry {v.entry_id}</p>
                     <p className="mt-0.5 text-xs text-amber-300">{v.excluded_reason || '—'} <span className="text-muted-foreground">· by {v.excluded_by || '—'} · {v.flag_type}</span></p>
                   </div>
-                  <button onClick={() => restore(v)} disabled={busy || !canAct} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20">
-                    <RotateCcw className="h-3.5 w-3.5" /> Restore
-                  </button>
+                  <div className="flex shrink-0 gap-1.5">
+                    {v.excluded_by === 'system' && (
+                      <button onClick={() => confirm(v)} disabled={busy || !canAct} title="Flagged automatically and waiting for review. Confirm it stays excluded." className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1 text-xs font-bold text-destructive hover:bg-destructive/20">
+                        <Ban className="h-3.5 w-3.5" /> Confirm
+                      </button>
+                    )}
+                    <button onClick={() => restore(v)} disabled={busy || !canAct} className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20">
+                      <RotateCcw className="h-3.5 w-3.5" /> Restore
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -216,7 +231,7 @@ export default function VoteFraudDashboard() {
                     <p className="truncate text-sm font-semibold">{v.user_email} → entry {v.entry_id}</p>
                     <p className="text-xs text-muted-foreground">{new Date(v.created_date).toLocaleString('en-AU')}{v.voter_verified ? ' · verified' : ' · unverified'}</p>
                   </div>
-                  <button onClick={() => exclude(v, `Manual exclusion by ${admin}`)} disabled={busy || !canAct} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1 text-xs font-bold text-destructive hover:bg-destructive/20">
+                  <button onClick={() => exclude(v)} disabled={busy || !canAct} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-1 text-xs font-bold text-destructive hover:bg-destructive/20">
                     <Ban className="h-3.5 w-3.5" /> Exclude
                   </button>
                 </div>

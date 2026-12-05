@@ -10,13 +10,15 @@ import EntryReasonDialog from '@/components/admin/entries/EntryReasonDialog';
 function allowedDecisions(state) {
   switch (state) {
     case 'blocked': return ['unblock'];
-    case 'approved': return ['reject', 'block'];
+    case 'approved': return ['reject', 'block', 'disqualify'];
+    // Reinstating a disqualified entry is an approval, recorded like any other.
+    case 'disqualified': return ['approve'];
     case 'rejected': return ['approve', 'block'];
     default: return ['approve', 'reject', 'block'];
   }
 }
 
-const VARIANTS = { approve: 'default', reject: 'destructive', block: 'destructive', unblock: 'outline' };
+const VARIANTS = { approve: 'default', reject: 'destructive', block: 'destructive', unblock: 'outline', disqualify: 'destructive' };
 
 export default function EntryActionButtons({ entry, actingEmail, onDone }) {
   const [busy, setBusy] = useState('');
@@ -29,7 +31,7 @@ export default function EntryActionButtons({ entry, actingEmail, onDone }) {
   const lockedReason = entry.guardian_approval_status === 'pending' ? 'Waiting on guardian approval' : '';
 
   const start = (decision) => {
-    if (decision === 'reject' || decision === 'block') { setAskReason(decision); return; }
+    if (decision === 'reject' || decision === 'block' || decision === 'disqualify') { setAskReason(decision); return; }
     act(decision);
   };
 

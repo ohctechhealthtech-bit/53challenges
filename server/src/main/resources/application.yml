@@ -36,10 +36,29 @@ server:
       remote-ip-header: X-Forwarded-For
       protocol-header: X-Forwarded-Proto
       internal-proxies: '10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.1[6-9]{1}\.\d{1,3}\.\d{1,3}|172\.2[0-9]{1}\.\d{1,3}\.\d{1,3}|172\.3[0-1]{1}\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1'
+    # Sized for ~500 concurrent visitors (see docs/load-test-500.md). Every
+    # thread can block on the database, so threads.max is kept well above the
+    # DB pool rather than equal to it; accept-count queues a burst instead of
+    # refusing it. keep-alive-timeout is longer than nginx's upstream
+    # keepalive_timeout (60s), so nginx always closes an idle connection first
+    # and never reuses one Tomcat has just dropped — the classic source of an
+    # occasional "EOF" on a POST.
+    threads:
+      max: ${SERVER_THREADS_MAX:200}
+      min-spare: ${SERVER_THREADS_MIN:20}
+    accept-count: ${SERVER_ACCEPT_COUNT:200}
+    max-connections: ${SERVER_MAX_CONNECTIONS:8192}
+    connection-timeout: 20s
+    keep-alive-timeout: 65s
+    max-keep-alive-requests: 1000
+  # Finish requests in flight on restart (deploy.sh) instead of cutting them off.
+  shutdown: graceful
 
 spring:
   application:
     name: challenges-api
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   # SMTP, pointed at the AWS SES endpoint. Left unset, Spring still creates a
   # sender but MailService reports every send as unsent (see app.mail.from).
   mail:
@@ -73,6 +92,25 @@ spring:
     url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME}?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_unicode_ci&serverTimezone=UTC&rewriteBatchedStatements=true
     username: ${DB_USER}
     password: ${DB_PASSWORD}
+    # Spring's default is 10 connections with no keepalive. At 100 users that
+    # was enough for throughput; at 500 it is not, and an idle connection the
+    # server has silently closed (MariaDB wait_timeout, a restart) only shows
+    # up as a failed query on whoever draws it next. keepalive-time pings idle
+    # connections, and max-lifetime retires each one well before any sensible
+    # wait_timeout. Keep the pool under MariaDB's max_connections (151 by
+    # default) with room for Plesk and the admin tools.
+    hikari:
+      pool-name: challenges-db
+      maximum-pool-size: ${DB_POOL_SIZE:40}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
+      connection-timeout: ${DB_POOL_CONNECTION_TIMEOUT_MS:10000}
+      validation-timeout: 3000
+      keepalive-time: 120000
+      idle-timeout: 600000
+      max-lifetime: ${DB_POOL_MAX_LIFETIME_MS:1500000}
+      # Logs a stack trace for any connection held over 30s: a leak or a
+      # stuck query, either of which drains the pool under load.
+      leak-detection-threshold: 30000
   jpa:
     hibernate:
       # The schema is owned by migration/sql/schema.sql, never by Hibernate.

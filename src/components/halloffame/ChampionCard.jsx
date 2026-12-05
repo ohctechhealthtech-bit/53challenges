@@ -1,14 +1,17 @@
 import { Link } from 'react-router-dom';
-import { Trophy, ShieldCheck, MapPin, Crown } from 'lucide-react';
+import { Trophy, MapPin, Crown } from 'lucide-react';
 import { categoryMeta } from '@/lib/challenges-data';
+import VerificationBadge from '@/components/results/VerificationBadge';
 
 // A single inducted champion. `featured` gives the leading champions a larger,
 // gold-plated treatment; the rest use a calm engraved plaque.
 export default function ChampionCard({ champion: w, position, featured = false }) {
   const cat = categoryMeta(w.challenge?.category);
+  // A published winner with no recorded score shows no score line, rather
+  // than falling through to "0 pts" (that format is for series points).
   const score = w.combined_score != null
     ? `${w.combined_score.toFixed(2)} score`
-    : `${(w.total_points || 0).toLocaleString()} pts`;
+    : w.published ? null : `${(w.total_points || 0).toLocaleString()} pts`;
 
   return (
     <Link
@@ -60,9 +63,11 @@ export default function ChampionCard({ champion: w, position, featured = false }
         <p className="mt-1 text-sm text-muted-foreground">{w.creator_name}</p>
       )}
 
-      <p className={`mt-4 font-heading font-extrabold text-amber-300 ${featured ? 'text-xl' : 'text-base'}`}>
-        {score}
-      </p>
+      {score && (
+        <p className={`mt-4 font-heading font-extrabold text-amber-300 ${featured ? 'text-xl' : 'text-base'}`}>
+          {score}
+        </p>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border pt-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
@@ -72,9 +77,8 @@ export default function ChampionCard({ champion: w, position, featured = false }
         {w.state && (
           <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5" /> {w.state}</span>
         )}
-        <span className="flex items-center gap-1.5 text-emerald-400">
-          <ShieldCheck className="h-3.5 w-3.5" /> Audited
-        </span>
+        {/* Earned from the result's approval and audit records, never assumed. */}
+        <VerificationBadge verification={w.verification} />
       </div>
     </Link>
   );

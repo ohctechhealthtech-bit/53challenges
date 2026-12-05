@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * The Java replacement for {@code lifecycleTick}: time-driven advancement of
- * native challenges.
+ * native challenges. The work itself is {@link HostLifecycleDriver}, which the
+ * server also runs every minute; this endpoint only triggers it.
  *
  * <pre>
  *   published   → entry_open   once starts_at is reached
@@ -50,12 +51,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class LifecycleTickController {
 
   private static final Logger log = LoggerFactory.getLogger(LifecycleTickController.class);
-
-  /** The statuses a challenge can still advance from. */
-  private static final List<String> ADVANCEABLE =
-      List.of("published", "entry_open", "voting_open");
-
-  private static final String SYSTEM_ACTOR = "system";
 
   private final NativeChallengeQueryRepository challenges;
   private final GateEvaluator gates;
@@ -94,6 +89,19 @@ public class LifecycleTickController {
   }
 
   private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
+  private HostLifecycleDriver driver;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setDriver(HostLifecycleDriver driver) {
+    this.driver = driver;
+  }
+
+  /** Only when the driver bean is missing (tests): the same logic, without the job lock. */
+  private HostLifecycleDriver fallbackDriver() {
+    HostLifecycleDriver d = new HostLifecycleDriver(challenges, gates);
+    if (catalog != null) d.setCatalog(catalog);
+    return d;
+  }
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
@@ -120,64 +128,18 @@ public class LifecycleTickController {
     }
 
     try {
-      List<ChallengeEntity> due = challenges.findNativeByLifecycleStatuses(ADVANCEABLE);
-      List<Map<String, String>> advanced = new ArrayList<>();
-
-      for (ChallengeEntity c : due) {
-        // An admin sets these challenges' status by hand (Admin > All
-        // challenges); the tick must not move them.
-        if (catalog != null && catalog.isAdminManaged(c.getId())) {
-          continue;
-        }
-        String status = c.getLifecycleStatus();
-
-        if ("voting_open".equals(status)) {
-          if (isDue(c.getVotingEndsAt())) {
-            c.setLifecycleStatus("closed");
-            c.setUpdatedDate(Instant.now());
-            challenges.save(c);
-            advanced.add(Map.of("id", c.getId(), "to", "closed"));
-          }
-          continue;
-        }
-
-        String gateCode = null;
-        if ("published".equals(status) && isDue(c.getStartsAt())) {
-          gateCode = "entry_open";
-        } else if ("entry_open".equals(status) && isDue(c.getSubmissionEndsAt())) {
-          gateCode = "voting_open";
-        }
-        if (gateCode == null) {
-          continue;
-        }
-
-        GateEvaluator.ChallengeData data = gates.toChallengeData(c);
-        GateEvaluator.Evaluation evaluation = gates.evaluate(c.getId(), gateCode, data);
-        gates.logEvaluation(c.getId(), gateCode, evaluation, "", SYSTEM_ACTOR);
-
-        GateEvaluator.PassResult result =
-            gates.pass(c.getId(), gateCode, "", SYSTEM_ACTOR, data, false);
-        if (!result.passed()) {
-          continue;
-        }
-
-        // passGate already advanced lifecycle_status to the stage the gate
-        // unlocks; this only reports it.
-        advanced.add(Map.of("id", c.getId(), "to", gateCode));
-      }
-
+      // The same driver the central scheduler runs every minute: one code
+      // path, and its job lock stops this and the scheduler moving a
+      // challenge twice.
+      HostLifecycleDriver d = driver != null ? driver : fallbackDriver();
+      List<Map<String, String>> advanced = d.tick();
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("ok", true);
-      out.put("checked", due.size());
       out.put("advanced", advanced);
       return ResponseEntity.ok(out);
     } catch (Exception e) {
       log.error("lifecycleTick failed", e);
       return ApiErrors.internal(e);
     }
-  }
-
-  private static boolean isDue(Instant when) {
-    return when != null && !when.isAfter(Instant.now());
   }
 }

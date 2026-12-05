@@ -62,6 +62,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ResultsService {
 
+  private org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> readinessGuard;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setReadinessGuard(
+      org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> g) {
+    this.readinessGuard = g;
+  }
+
+  private com.fiftythree.challenges.readiness.StageGateGuard readinessGuard() {
+    return readinessGuard == null ? null : readinessGuard.getIfAvailable();
+  }
+
   private static final Logger log = LoggerFactory.getLogger(ResultsService.class);
   static final int MIN_REASON = 20;
   static final int MIN_EVIDENCE = 10;
@@ -224,7 +236,7 @@ public class ResultsService {
     JsonNode c = catalog.get(challengeId).orElseThrow();
     String status = c.path("status").asText("");
     String votingEnds = c.path("voting_end_date").asText("");
-    boolean votingOver = "completed".equals(status)
+    boolean votingOver = "completed".equals(status) || "judging".equals(status)
         || (!votingEnds.isEmpty() && !"null".equals(votingEnds) && Instant.parse(votingEnds).isBefore(Instant.now()));
     if (!votingOver) out.add("Voting has not closed yet.");
     boolean needsJudges = rules.awards().stream().anyMatch(a -> !"public".equals(a.basis()));
@@ -323,6 +335,31 @@ public class ResultsService {
   }
 
   /**
+   * The system sends results for approval by itself as soon as they are
+   * complete: voting closed, every judge score in, no tie left open. It does
+   * so once per result version — if an admin rejects them, they wait for an
+   * admin to send them again. Any admin can then approve them (the submitter
+   * is "system", so the second-person rule is met). Returns true if it sent them.
+   */
+  @Transactional
+  public boolean autoSubmit(String challengeId, String actor) {
+    ChallengeResultEntity s = state(challengeId);
+    if (!Set.of("draft", "provisional", "tie_break_pending").contains(nz(s.getStatus()))
+        || !nz(s.getSubmittedBy()).isEmpty()) {
+      return false;
+    }
+    CompetitionRules rules = rules(challengeId);
+    ResultsEngine.Inputs in = inputs(challengeId, s);
+    List<ResultsEngine.AwardResult> awards = ResultsEngine.calculate(rules, in);
+    if (awards.stream().anyMatch(a -> ResultsEngine.PENDING.equals(a.status()))
+        || !blockers(challengeId, rules, in).isEmpty()) {
+      return false;
+    }
+    submit(challengeId, actor);
+    return true;
+  }
+
+  /**
    * A second admin approves: the results are recalculated, must match what
    * was submitted exactly, and the winner records are written.
    */
@@ -405,6 +442,9 @@ public class ResultsService {
   public ChallengeResultEntity publish(String challengeId, String actor) {
     ChallengeResultEntity s = state(challengeId);
     if (!"finalized".equals(s.getStatus())) throw new IllegalArgumentException("Only finalized results can be published.");
+    // Readiness: the Results stage's critical requirements, rechecked now.
+    var guard = readinessGuard();
+    if (guard != null) guard.beforeResultsPublish(challengeId, actor);
     // A grand final needs the scrutineer's sign-off of this result version.
     JsonNode ch = catalog.get(challengeId).orElseThrow();
     if ("grand_final".equals(ch.path("stage").asText())) {
@@ -432,7 +472,54 @@ public class ResultsService {
     s.setUpdatedDate(Instant.now());
     s = results.saveAndFlush(s);
     record(challengeId, s.getResultVersion(), actor, "publish", null, null, null);
+    // Published results finish the challenge, and everyone hears about them.
+    try {
+      catalog.finishWithResults(challengeId, actor);
+    } catch (RuntimeException e) {
+      log.warn("Challenge {} not moved to Finished after publishing: {}", challengeId, e.toString());
+    }
+    if (announcer != null) {
+      try {
+        announcer.announce(challengeId, s.getResultVersion());
+      } catch (RuntimeException e) {
+        log.warn("Results of {} published but not announced: {}", challengeId, e.toString());
+      }
+    }
     return s;
+  }
+
+  /** The account that approves and publishes an automatic challenge's results. */
+  public static final String AUTOMATION = "automation";
+
+  private ResultsAnnouncer announcer;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAnnouncer(ResultsAnnouncer announcer) {
+    this.announcer = announcer;
+  }
+
+  /**
+   * An automatic challenge finishes by itself: once the system has sent the
+   * complete results for approval (every judge score in, no tie open), it
+   * approves and publishes them. That records the winners, moves the
+   * challenge to Finished and emails everyone. Anything the publication
+   * refuses (a grand final's scrutineer sign-off) leaves them finalized for
+   * an admin. Returns true when the results were published.
+   */
+  public boolean autoFinish(String challengeId, String submitter) {
+    ChallengeResultEntity s = state(challengeId);
+    if ("awaiting_approval".equals(s.getStatus()) && submitter.equalsIgnoreCase(nz(s.getSubmittedBy()))) {
+      approve(challengeId, AUTOMATION);
+      s = state(challengeId);
+    }
+    if (!"finalized".equals(s.getStatus()) || !AUTOMATION.equals(nz(s.getApprovedBy()))) return false;
+    try {
+      publish(challengeId, AUTOMATION);
+      return true;
+    } catch (IllegalArgumentException e) {
+      log.info("Results of {} approved automatically but not published: {}", challengeId, e.getMessage());
+      return false;
+    }
   }
 
   /**
@@ -459,7 +546,9 @@ public class ResultsService {
     s.setResultVersion(from + 1);
     s.setStatus("draft");
     s.setSubmittedBy(null);
+    s.setSubmittedAt(null);
     s.setApprovedBy(null);
+    s.setApprovedAt(null);
     s.setPublishedBy(null);
     s.setPublishedAt(null);
     s.setUpdatedDate(Instant.now());
@@ -467,6 +556,40 @@ public class ResultsService {
     record(challengeId, s.getResultVersion(), actor, "correction_started", reason, null,
         "result version " + from + " → " + s.getResultVersion());
     return s;
+  }
+
+  // ─────────────────────────── score changes ───────────────────────────────
+
+  /**
+   * Called before any judge score is saved. Approved (finalized or published)
+   * results cannot be changed underneath their approval: a correction must be
+   * started first, which withdraws the approval and opens a new version that
+   * needs fresh submission and approval.
+   */
+  public void assertScoresMayChange(String challengeId) {
+    String status = state(challengeId).getStatus();
+    if ("finalized".equals(status) || "published".equals(status)) {
+      throw new IllegalArgumentException("These results are approved, so scores can't change. "
+          + "An administrator must start a correction in Results first; it withdraws the approval "
+          + "and the corrected results need approving again.");
+    }
+  }
+
+  /**
+   * Called after a judge score is saved. A submission waiting for approval was
+   * made on the old scores, so it is withdrawn and must be submitted again.
+   */
+  @Transactional
+  public void scoreChanged(String challengeId, String actor) {
+    ChallengeResultEntity s = state(challengeId);
+    if (!"awaiting_approval".equals(s.getStatus())) return;
+    s.setStatus("provisional");
+    s.setSubmittedBy(null);
+    s.setSubmittedAt(null);
+    s.setUpdatedDate(Instant.now());
+    s = results.saveAndFlush(s);
+    record(challengeId, s.getResultVersion(), actor, "approval_invalidated",
+        "A judge's score changed after the results were submitted", null, null);
   }
 
   // ─────────────────────────────── ties ────────────────────────────────────
@@ -718,6 +841,20 @@ public class ResultsService {
   }
 
   // ─────────────────────────────── views ───────────────────────────────────
+
+  /**
+   * Records a competition event that is not itself a results action (voting
+   * closed, finalists selected), in the same audit trail the results use, so
+   * one history covers the whole competition.
+   */
+  public void auditEvent(String challengeId, String actor, String action, String reason, JsonNode detail) {
+    record(challengeId, state(challengeId).getResultVersion(), actor, action, reason, detail, null);
+  }
+
+  /** Every challenge whose results are currently published (a correction un-publishes). */
+  public List<ChallengeResultEntity> publishedStates() {
+    return results.findByStatus("published");
+  }
 
   public List<ChallengeWinnerEntity> winnersFor(String challengeId, int version) {
     return winners.findFor(challengeId, version);

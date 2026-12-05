@@ -49,11 +49,11 @@ public class AdminChallengeActions {
             String v = ChallengeCatalog.str(params.get(k));
             if (!v.isEmpty()) filters.put(k, v);
           }
-          var list = catalog.list(filters, true);
+          var list = catalog.listFull(filters, true);
           withJudgeCounts(list);
           yield ok(Map.of("challenges", list, "count", list.size()));
         }
-        case "challenges.get" -> catalog.get(ChallengeCatalog.str(params.get("id")))
+        case "challenges.get" -> catalog.getFull(ChallengeCatalog.str(params.get("id")))
             .<ResponseEntity<?>>map(c -> {
               withJudgeCounts(List.of(c));
               return ok(Map.of("challenge", c, "season_archived", false));

@@ -22,6 +22,7 @@ import { Magnetic } from '@/components/animations/interactive';
 import { useMotion } from '@/components/animations/AnimationProvider';
 import FlipCountdown from '@/components/landing/FlipCountdown';
 import MediaPlayer from '@/components/challenges/detail/MediaPlayer';
+import JudgeConflictNote from '@/components/challenges/JudgeConflictNote';
 import { coverVideoOf } from '@/components/challenges/CoverMedia';
 import {
   InfoStrip, PlaySteps, PrizeSection, Journey, EntriesSection, RulesAccordion, ShareTogether, RelatedChallenges, StickyBar,
@@ -65,6 +66,8 @@ export default function ChallengeIntro({ challengeId }) {
   const [viral, setViral] = useState(null);
   const [related, setRelated] = useState([]);
   const [entered, setEntered] = useState(false);
+  // The signed-in account judges this challenge: no Enter, no Vote (the server refuses both).
+  const [judging, setJudging] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState(false);
@@ -134,7 +137,7 @@ export default function ChallengeIntro({ challengeId }) {
   useEffect(() => {
     if (!user?.email || !challenge?.id) return;
     base44.functions.invoke('submitChallengeEntry', { action: 'check', challenge_id: challenge.id, email: user.email, session_token: getSessionToken() })
-      .then((r) => setEntered(!!r.data?.duplicate)).catch(() => {});
+      .then((r) => { setEntered(!!r.data?.duplicate); setJudging(!!r.data?.judge_conflict); }).catch(() => {});
   }, [user?.email, challenge?.id]);
 
   // Sticky bar once the hero has scrolled away.
@@ -262,6 +265,7 @@ export default function ChallengeIntro({ challengeId }) {
   // One primary action, by the challenge's real state.
   const action = (() => {
     if (blocked) return { label: 'Opening soon', disabled: true };
+    if (judging && (d.phase === 'submit' || d.phase === 'vote')) return { label: 'View Entries', path: '/vote', icon: ArrowRight };
     if (d.phase === 'submit' && entered) return { label: 'View My Entry', to: '/my-entries', icon: Eye };
     if (d.phase === 'submit') return { label: "I'm In — Let's Play!", path: '/submit', icon: ArrowRight };
     if (d.phase === 'vote' && votingLater) return { label: `Voting opens ${formatDate(votingOpensAt)}`, disabled: true, icon: Hourglass };
@@ -283,7 +287,8 @@ export default function ChallengeIntro({ challengeId }) {
       : d.phase === 'vote' && votingLater ? `Entries are closed. Voting opens ${formatDateTime(votingOpensAt)}.`
       : d.phase === 'vote' ? `Voting open · closes ${formatDateTime(challenge.voting_ends_at)}. Entries are closed.`
         : d.phase === 'upcoming' ? `Opens ${formatDateTime(challenge.starts_at)}.`
-          : 'This challenge has finished.';
+          : challenge.status === 'judging' ? 'Voting has closed. The judges are scoring the entries; the winners will be announced here.'
+            : 'This challenge has finished.';
   const sampleEntry = entries.find((e) => !['rejected', 'pending', 'blocked'].includes(String(e.moderation_state || e.status || '').toLowerCase()));
 
   const facts = [
@@ -325,13 +330,14 @@ export default function ChallengeIntro({ challengeId }) {
             <p className="mt-3 text-sm font-semibold text-brand-indigo/75">{phaseLine}</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Magnetic className="block w-full sm:inline-block sm:w-auto"><Cta /></Magnetic>
-              {votingOpen && d.phase === 'submit' && !blocked && (
+              {votingOpen && d.phase === 'submit' && !blocked && !judging && (
                 <ChallengeLink challengeId={challenge.id} path="/vote" className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-sm font-extrabold text-brand-pink shadow-[0_12px_26px_-16px_rgba(23,32,68,0.5)] ring-1 ring-brand-indigo/10">
                   <VoteIcon className="h-4 w-4" /> Vote Now
                 </ChallengeLink>
               )}
               <ShareButton url={`/challenges/${challenge.id}`} title={d.title} text={d.blurb} label="Share Challenge" className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-sm font-extrabold text-brand-indigo shadow-[0_12px_26px_-16px_rgba(23,32,68,0.5)] ring-1 ring-brand-indigo/10" />
             </div>
+            {judging && ['submit', 'vote', 'upcoming'].includes(d.phase) && <JudgeConflictNote className="mt-4 !mx-0" />}
             {demoAvailable && (
               <button type="button" onClick={() => selectMedia.current?.('How to Play')} className="group mt-4 inline-flex items-center gap-2 text-sm font-extrabold text-brand-violet hover:underline">
                 <PlayCircle className="h-5 w-5 transition-transform group-hover:scale-125" /> Watch How to Play

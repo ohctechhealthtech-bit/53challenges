@@ -126,7 +126,10 @@ export default function ActiveChallengeBanner() {
     return () => { cancelled = true; };
   }, [challenge?.id]);
   const phase = challenge ? challengePhase(challenge) : 'submit';
-  const deadline = challenge ? (phase === 'vote' ? challenge.voting_ends_at : phase === 'upcoming' ? challenge.starts_at : challenge.submission_ends_at) : null;
+  // The server's lifecycle (shared with the Vote page and the cards) sets the
+  // next milestone; the dates are the fallback.
+  const lc = challenge?.lifecycle;
+  const deadline = challenge ? (lc?.countdown?.target || (phase === 'vote' ? challenge.voting_ends_at : phase === 'upcoming' ? challenge.starts_at : challenge.submission_ends_at)) : null;
   const time = useCountdown(deadline);
 
   // A first visit with nothing cached still has a moment before data lands.
@@ -199,19 +202,25 @@ export default function ActiveChallengeBanner() {
         >{challenge.brief || challenge.title}</motion.p>
 
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-white/90">
+          {lc?.label && (
+            <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-bold uppercase tracking-wide backdrop-blur">{lc.label}</span>
+          )}
           <span className="flex items-center gap-1.5"><Users className="h-4 w-4" /> {entries} entries</span>
           <span className="flex items-center gap-1.5"><Heart className="h-4 w-4" /> {votes} votes</span>
           {!expired && phase !== 'closed' && (
             <span className="flex items-center gap-1.5"><VoteIcon className="h-4 w-4" /> {daysLeft(deadline)}d {phase === 'vote' ? 'to vote' : phase === 'upcoming' ? 'to start' : 'to enter'}</span>
           )}
-          {phase === 'closed' && (
+          {phase === 'closed' && !lc?.label && (
             <span className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold backdrop-blur">Completed</span>
           )}
         </div>
 
         {/* Countdown */}
+        {!expired && phase !== 'closed' && lc?.countdown?.label && (
+          <p className="mt-6 text-xs font-bold uppercase tracking-wider text-white/80">{lc.countdown.label}</p>
+        )}
         {!expired && phase !== 'closed' && (
-          <div className="mt-7 flex items-center gap-3 sm:gap-5">
+          <div className={`${lc?.countdown?.label ? 'mt-2' : 'mt-7'} flex items-center gap-3 sm:gap-5`}>
             {UNITS.map((u) => (
               <div key={u.key} className="text-center">
                 <div className="relative inline-block overflow-hidden" style={{ lineHeight: 1 }}>

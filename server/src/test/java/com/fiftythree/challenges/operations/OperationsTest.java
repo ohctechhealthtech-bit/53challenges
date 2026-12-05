@@ -143,7 +143,9 @@ class OperationsTest {
     SeasonService s = new SeasonService(catalog, entries, store, mock(ResultsService.class));
     assertThrows(IllegalArgumentException.class, () -> s.setStage("c1", "voting", "admin"), "draft cannot jump to voting");
     s.setStage("c1", "active", "admin");
-    verify(catalog).update(eq("c1"), eq(Map.of("status", "active")), eq("admin"));
+    // Sent as an explicit admin move, so an automatic challenge accepts it too.
+    verify(catalog).update(eq("c1"), org.mockito.ArgumentMatchers.argThat(d -> "active".equals(d.get("status"))
+        && Boolean.TRUE.equals(d.get("status_explicit"))), eq("admin"));
   }
 
   @Test

@@ -114,7 +114,7 @@ public class AdminEntryActions {
     Map<String, Long> live = liveCounts(challengeId);
 
     Map<String, Integer> counts = new LinkedHashMap<>();
-    for (String s : List.of("all", "pending", "approved", "rejected", "blocked", "finalist")) {
+    for (String s : List.of("all", "pending", "approved", "rejected", "blocked", "disqualified", "finalist")) {
       counts.put(s, 0);
     }
     List<Map<String, Object>> out = new ArrayList<>();
@@ -144,9 +144,13 @@ public class AdminEntryActions {
       case "reject" -> "rejected";
       case "block" -> "blocked";
       case "unblock" -> "pending";
+      // Breached the published rules: out of the competition, never a finalist
+      // or winner. Kept (not deleted) so the decision and reason stay on record.
+      case "disqualify" -> "disqualified";
       default -> throw new IllegalArgumentException("Unknown decision: " + decision);
     };
-    if (("reject".equals(decision) || "block".equals(decision)) && reason.isEmpty()) {
+    if (("reject".equals(decision) || "block".equals(decision) || "disqualify".equals(decision))
+        && reason.isEmpty()) {
       throw new IllegalArgumentException("Give a reason.");
     }
     decide(e, status, reason, actor);

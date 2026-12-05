@@ -33,6 +33,7 @@ export function normalizeProposal(p) {
     season: a.season || p.season || '',
     start_date: a.start_date || p.starts_at || '',
     end_date: a.end_date || p.submission_ends_at || '',
+    voting_start_date: a.voting_start_date || p.voting_starts_at || '',
     voting_end_date: a.voting_end_date || p.voting_ends_at || '',
     entry_fee: a.entry_fee || 0,
     prize_budget: a.prize_budget || 0,

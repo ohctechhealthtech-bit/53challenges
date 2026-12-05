@@ -65,6 +65,18 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class HostPortalController {
 
+  private org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> readinessGuard;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setReadinessGuard(
+      org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> g) {
+    this.readinessGuard = g;
+  }
+
+  private com.fiftythree.challenges.readiness.StageGateGuard readinessGuard() {
+    return readinessGuard == null ? null : readinessGuard.getIfAvailable();
+  }
+
   private static final Logger log = LoggerFactory.getLogger(HostPortalController.class);
 
   /**
@@ -913,7 +925,15 @@ public class HostPortalController {
       }
     }
     // Listed in Admin > Host requests from now on, with the final answers.
-    push.markSubmitted(requestId, proposalAnswers);
+    push.markSubmitted(requestId, proposalAnswers, proposal.getId());
+    // The host's own judges are emailed a link to join as judges.
+    if (judgeNominations != null) {
+      try {
+        judgeNominations.invite(requestId, false, identity.email());
+      } catch (RuntimeException e) {
+        org.slf4j.LoggerFactory.getLogger(getClass()).warn("Judge nominations for {} failed: {}", requestId, e.toString());
+      }
+    }
     // The banner was held as a draft upload; it is the challenge's now.
     claimFiles(proposalAnswers.get("cover_image"));
     inviteToLogin(firstNonBlank(identity.email(), str(proposalAnswers.get("contact_email")),
@@ -925,6 +945,13 @@ public class HostPortalController {
     out.put("proposal_id", proposal.getId());
     out.put("request_id", requestId);
     return ResponseEntity.ok(out);
+  }
+
+  private HostJudgeNominations judgeNominations;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudgeNominations(HostJudgeNominations judgeNominations) {
+    this.judgeNominations = judgeNominations;
   }
 
   private com.fiftythree.challenges.auth.LocalAccountService loginInvites;
@@ -1300,6 +1327,14 @@ public class HostPortalController {
           return ResponseEntity.status(403).body(Map.of("error",
               "This challenge includes children/teens divisions. Remove those "
                   + "divisions or keep it draft until guardian consent is live."));
+        }
+        var guard = readinessGuard();
+        if (guard != null) {
+          try {
+            guard.beforeStatusChange(challengeId, "active", "host-portal", "host_portal.release");
+          } catch (com.fiftythree.challenges.readiness.ReadinessGateException gate) {
+            return ResponseEntity.status(409).body(Map.of("error", gate.getMessage()));
+          }
         }
         boolean started = live.getStartsAt() != null
             && !live.getStartsAt().isAfter(Instant.now());

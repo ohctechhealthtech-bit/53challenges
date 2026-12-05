@@ -23,6 +23,7 @@ export default function ReelFeed({
   entries, votedIds, voteCounts, commentCounts, finished, complianceBlocked, votingNotice = '', onVoteChange, onOpen,
   // Open at this entry (a "View entry" link) instead of the first one; once.
   startEntryId = '',
+  showRanks = true,
   // A feed of entries from many challenges passes false: only the toast.
   thanksPopup = true,
 }) {
@@ -115,6 +116,7 @@ export default function ReelFeed({
               voted={votedIds.has(e.id)}
               count={voteCounts[e.id] ?? e.community_votes ?? e.vote_count ?? 0}
               finished={finished}
+              showRanks={showRanks}
               complianceBlocked={complianceBlocked}
               votingNotice={votingNotice}
               commentCount={commentCounts[e.id] || 0}

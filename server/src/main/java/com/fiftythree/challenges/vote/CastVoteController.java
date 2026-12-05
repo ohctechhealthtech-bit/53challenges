@@ -67,12 +67,53 @@ public class CastVoteController {
     this.exclusionService = s;
   }
 
+  private com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLifecycle(com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle) {
+    this.lifecycle = lifecycle;
+  }
+
+  /**
+   * Why voting is refused now, or null: the same lifecycle every page shows
+   * (suspension, postponement, approval, the voting window, the final round).
+   */
+  private String closedReason(String challengeId) {
+    if (lifecycle != null) return lifecycle.votingRefusal(challengeId);
+    return catalog == null ? null : catalog.votingClosedReason(challengeId);
+  }
+
+  /** In a final round only the finalists can be voted for. */
+  private boolean finalistsOnly(String challengeId) {
+    if (lifecycle == null) return false;
+    return lifecycle.of(challengeId).map(l -> {
+      Object v = l.get("voting");
+      return v instanceof Map<?, ?> m && Boolean.TRUE.equals(m.get("finalists_only"));
+    }).orElse(false);
+  }
+
   private com.fiftythree.challenges.catalog.ChallengeCatalog catalog;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setCatalog(com.fiftythree.challenges.catalog.ChallengeCatalog catalog) {
     this.catalog = catalog;
   }
+
+  private com.fiftythree.challenges.judging.JudgeConflictService judgeConflict;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudgeConflict(com.fiftythree.challenges.judging.JudgeConflictService judgeConflict) {
+    this.judgeConflict = judgeConflict;
+  }
+
+  private com.fiftythree.challenges.automation.CompetitionAutomationService automation;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAutomation(com.fiftythree.challenges.automation.CompetitionAutomationService automation) {
+    this.automation = automation;
+  }
+
+  static final String FROZEN = "Public voting has officially closed. The results of the vote are final.";
 
   @PostMapping("/api/apps/{appId}/functions/castVote")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
@@ -98,6 +139,13 @@ public class CastVoteController {
         return ResponseEntity.badRequest().body(Map.of("error", "Missing challenge_id"));
       }
 
+      // Once the verified vote is frozen (voting closed and checked), nothing
+      // changes it: no new votes, and no taking one back.
+      if (automation != null && automation.isFrozen(challengeId)) {
+        audit.participationDenied(challengeId, "", email, "castVote rejected: the vote is frozen.");
+        return ResponseEntity.status(403).body(Map.of("error", FROZEN, "frozen", true));
+      }
+
       // Take back your own vote, while voting is still open. Only the voter's
       // own rows are touched; there is nothing here that removes anyone else's.
       if ("remove".equals(str(request.get("action")))) {
@@ -109,7 +157,7 @@ public class CastVoteController {
           return ResponseEntity.status(403).body(Map.of("error", "Voting on this challenge is not open."));
         }
         if (gates.isVoteBlocked(challengeId)
-            || (catalog != null && catalog.votingClosedReason(challengeId) != null)) {
+            || closedReason(challengeId) != null) {
           return ResponseEntity.status(403).body(Map.of("error", "Voting on this challenge is not open."));
         }
         List<VoteEntity> mine = votes.findByEntryAndVoter(entryId, email);
@@ -128,6 +176,14 @@ public class CastVoteController {
             "votes", votes.countValidForEntry(entryId)));
       }
 
+      // A judge of this challenge helps decide it, so cannot vote in it.
+      // (Taking back a vote cast before they joined the panel, above, is allowed.)
+      if (judgeConflict != null && judgeConflict.judges(challengeId, email)) {
+        audit.participationDenied(challengeId, "", email, "castVote rejected: voter is a judge of this challenge.");
+        return ResponseEntity.status(403).body(Map.of("error",
+            com.fiftythree.challenges.judging.JudgeConflictService.MESSAGE, "judge_conflict", true));
+      }
+
       ResponseEntity<?> refusal = verifyEntry(entryId, challengeId, email);
       if (refusal != null) {
         return refusal;
@@ -138,10 +194,14 @@ public class CastVoteController {
       if (exclusionService != null && exclusionService.isExcluded(email)) {
         return ResponseEntity.status(403).body(Map.of("error", "This account cannot vote in this season."));
       }
-      String closed = catalog == null ? null : catalog.votingClosedReason(challengeId);
+      String closed = closedReason(challengeId);
       if (closed != null) {
         audit.participationDenied(challengeId, "", email, "castVote rejected: " + closed);
         return ResponseEntity.status(403).body(Map.of("error", closed));
+      }
+      if (finalistsOnly(challengeId) && !entries.findById(entryId)
+          .map(e -> Boolean.TRUE.equals(e.getIsFinalist())).orElse(false)) {
+        return ResponseEntity.status(403).body(Map.of("error", "In the final round only the finalists can be voted for."));
       }
 
       if (gates.isVoteBlocked(challengeId)) {
@@ -152,6 +212,14 @@ public class CastVoteController {
             "castVote rejected: voting gate not open for challenge " + challengeId + ".");
         return ResponseEntity.status(403)
             .body(Map.of("error", "Voting on this challenge is not open."));
+      }
+
+      // In a final round, only finalists can receive votes.
+      if (catalog != null && catalog.get(challengeId)
+          .map(c -> c.path("stage_gates").path("final_round_opened").asBoolean(false)).orElse(false)
+          && !entries.findById(entryId).map(e -> Boolean.TRUE.equals(e.getIsFinalist())).orElse(false)) {
+        audit.participationDenied(challengeId, "", email, "castVote rejected: final round, entry is not a finalist.");
+        return ResponseEntity.status(403).body(Map.of("error", "Only finalists can receive votes in the final round."));
       }
 
       if (!votes.findByEntryAndVoter(entryId, email).isEmpty()) {

@@ -3,6 +3,7 @@ export const ADMIN_TABS = [
   { key: 'approvals', label: 'Content approvals' },
   { key: 'users', label: 'Users' },
   { key: 'challenges', label: 'All challenges' },
+  { key: 'readiness', label: 'Readiness' },
   { key: 'judges', label: 'Judge roster' },
   { key: 'masters', label: 'Masters & packages' },
   { key: 'stage', label: 'Stage & config' },

@@ -13,7 +13,7 @@ export default function JudgeReelPanel({ row, index, total, active, roundId, cri
     >
       {active ? (
         <>
-          <ReelMedia entry={entry} />
+          <ReelMedia entry={entry} framed />
 
           <div
             className="absolute bottom-0 left-0 right-0 max-h-full overflow-y-auto overscroll-contain bg-gradient-to-t from-black via-black/80 to-transparent px-4 pt-10"

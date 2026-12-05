@@ -4,8 +4,21 @@ import { getSessionToken } from '@/lib/customSession';
 
 // Run server-side fraud detection (optionally scoped to a challenge).
 export async function detectVoteFraud(challengeId = null) {
-  const res = await base44.functions.invoke('detectVoteFraud', { challenge_id: challengeId });
+  const res = await base44.functions.invoke('detectVoteFraud', { challenge_id: challengeId, session_token: getSessionToken() });
   return res.data;
+}
+
+// An admin's decision on one vote, made on the server: it is audited there and
+// the entry's vote count is recounted. action: exclude | restore | confirm.
+// A reason (5+ characters) is required to exclude or restore.
+export async function decideVote(action, voteId, reason = '') {
+  try {
+    const res = await base44.functions.invoke('detectVoteFraud', { action, vote_id: voteId, reason, session_token: getSessionToken() });
+    return res.data;
+  } catch (err) {
+    const msg = err?.response?.data?.error || err?.data?.error || err?.message || 'The vote could not be updated.';
+    throw new Error(msg);
+  }
 }
 
 // Compute combined weighted results for a judging panel; optionally lock.

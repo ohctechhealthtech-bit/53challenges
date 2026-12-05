@@ -90,12 +90,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     if (claims != null && SecurityContextHolder.getContext().getAuthentication() == null) {
       String email = String.valueOf(claims.get("email", String.class)).toLowerCase().trim();
-      String role;
+      String role = "user";
       try {
-        role = users.findRoleByEmail(email).orElse("user");
+        // Id and role together, handed on to CallerResolver through the
+        // request so the same signed-in request does not query the user
+        // table a second time. A list: the table has no unique key on email.
+        List<Object[]> rows = users.findIdAndRoleByEmail(email);
+        request.setAttribute(CallerResolver.USER_ROWS, new Object[] {email, rows});
+        if (!rows.isEmpty() && rows.stream().allMatch(r -> java.util.Objects.equals(r[1], rows.get(0)[1]))
+            && rows.get(0)[1] != null) {
+          role = (String) rows.get(0)[1];
+        }
       } catch (Exception e) {
         log.error("Role lookup failed — treating as 'user'. Cause: {}", e.toString());
-        role = "user";
       }
       var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()));
       var auth = new UsernamePasswordAuthenticationToken(email, null, authorities);

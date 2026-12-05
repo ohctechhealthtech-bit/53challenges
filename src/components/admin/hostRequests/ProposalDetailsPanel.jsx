@@ -67,8 +67,9 @@ export default function ProposalDetailsPanel({ proposal: p, org }) {
       </Group>
 
       <Group title="Schedule">
-        <Row label="Start date" value={fmtDate(p.start_date)} />
-        <Row label="End date" value={fmtDate(p.end_date)} />
+        <Row label="Entries open" value={fmtDate(p.start_date)} />
+        <Row label="Entries close" value={fmtDate(p.end_date)} />
+        <Row label="Voting opens" value={fmtDate(p.voting_start_date)} />
         <Row label="Voting closes" value={fmtDate(p.voting_end_date)} />
       </Group>
 

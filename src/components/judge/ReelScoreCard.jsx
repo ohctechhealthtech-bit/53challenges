@@ -6,9 +6,10 @@ import { Loader2, Lock, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { judgeApi } from '@/lib/judgeApi';
 import {
-  MAX_PER_CRITERION, SCORE_STEP, MAX_TOTAL, CRITERIA,
-  validateScores, totalOf, loadDraft, saveDraft, clearDraft,
+  MAX_PER_CRITERION, MAX_TOTAL, CRITERIA,
+  validateScores, hasFieldErrors, totalOf, loadDraft, saveDraft, clearDraft,
 } from '@/lib/judgeRubric';
+import ScoreInput from '@/components/judge/ScoreInput';
 
 export default function ReelScoreCard({ entry, roundId, criteria, scored, savedTotal, onSubmitted }) {
   const list = criteria?.length ? criteria : CRITERIA;
@@ -61,18 +62,13 @@ export default function ReelScoreCard({ entry, roundId, criteria, scored, savedT
                 >
                   {c.label}
                 </label>
-                <input
+                <ScoreInput
                   id={`reel-${entry.id}-${c.key}`}
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={MAX_PER_CRITERION}
-                  step={SCORE_STEP}
+                  label={c.label}
                   disabled={scored}
-                  value={values[c.key] ?? ''}
-                  onChange={(ev) => setScore(c.key, ev.target.value)}
+                  value={values[c.key]}
+                  onChange={(v) => setScore(c.key, v)}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center text-sm font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-400"
-                  aria-label={`${c.label}, 0 to ${MAX_PER_CRITERION}`}
                 />
               </div>
             ))}
@@ -89,7 +85,7 @@ export default function ReelScoreCard({ entry, roundId, criteria, scored, savedT
               </p>
             )}
             {!scored && (
-              <Button size="sm" onClick={submit} disabled={saving}>
+              <Button size="sm" onClick={submit} disabled={saving || hasFieldErrors(values)}>
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />} Submit score
               </Button>
             )}

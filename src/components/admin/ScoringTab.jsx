@@ -71,7 +71,7 @@ export default function ScoringTab({ challengeId, actingEmail }) {
       <SectionToolbar
         section="scoring"
         title="Judge scoring"
-        description="Every submission with each judge's breakdown, how far the panel has got, and the decisions only an admin can make."
+        description="How far judging has got, each judge's marks, and how every final score is worked out."
       />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -108,7 +108,7 @@ export default function ScoringTab({ challengeId, actingEmail }) {
 
       <section className="mt-5 rounded-2xl border border-border bg-card/60 p-5">
         <h3 className="font-heading text-base font-bold">
-          Submissions
+          Entries, ranked by final score
           <span className="ml-2 text-sm font-normal text-muted-foreground">{rows.length}</span>
         </h3>
         {loading ? (
@@ -117,6 +117,7 @@ export default function ScoringTab({ challengeId, actingEmail }) {
           <ScoringTable
             rows={rows}
             locked={!!board?.scores_locked}
+            weighting={board?.weighting}
             onEdit={setEditRow}
             onResolveTie={setTieRow}
           />

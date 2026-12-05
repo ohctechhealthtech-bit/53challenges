@@ -19,6 +19,8 @@ const voteReturnPath = (e) => (e?.challenge_id || e?.id)
 export default function ReelItem({
   entry, index, active, muted, voted, count, finished, complianceBlocked, votingNotice = '',
   commentCount = 0, onVoteChange, onVotedThanks, onOpen, registerRef,
+  // Ranks and vote totals only once results are public (judging stays confidential).
+  showRanks = true,
 }) {
   const { isAuthenticated, navigateToLogin, clearChallengeApiSession } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -111,7 +113,9 @@ export default function ReelItem({
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold">
           {entry.state && <span className="rounded-full bg-white/15 px-2 py-0.5 backdrop-blur">{STATE_NAMES[entry.state] || entry.state}</span>}
           {division && <span className="rounded-full bg-white/15 px-2 py-0.5 backdrop-blur">{division.name}</span>}
-          {finished && <span className="rounded-full bg-amber-400/90 px-2 py-0.5 text-black">#{index + 1} · {count} {count === 1 ? 'vote' : 'votes'}</span>}
+          {entry.is_winner && showRanks && <span className="rounded-full bg-amber-400 px-2 py-0.5 text-black">🏆 Winner</span>}
+          {entry.is_finalist && <span className="rounded-full bg-violet-500/90 px-2 py-0.5 text-white">★ Finalist</span>}
+          {finished && showRanks && <span className="rounded-full bg-amber-400/90 px-2 py-0.5 text-black">#{index + 1} · {count} {count === 1 ? 'vote' : 'votes'}</span>}
         </div>
       </div>
 

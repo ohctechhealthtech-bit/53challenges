@@ -115,8 +115,14 @@ public class HostRequestPushService {
 
   /** Lists a priced application once the host has sent it, with their final answers. */
   public void markSubmitted(String requestId, Map<String, Object> answers) {
+    markSubmitted(requestId, answers, null);
+  }
+
+  /** As above, remembering the host's own application record (so converting can link the challenge to it). */
+  public void markSubmitted(String requestId, Map<String, Object> answers, String proposalId) {
     store.get(requestId).ifPresent(r -> {
       r.put("listed", true);
+      if (proposalId != null && !proposalId.isBlank()) r.put("proposal_id", proposalId);
       r.put("submitted_at", Instant.now().toString());
       if (answers != null && !answers.isEmpty()) {
         r.set("answers", mapper.valueToTree(answers));

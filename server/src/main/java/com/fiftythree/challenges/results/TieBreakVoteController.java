@@ -36,6 +36,13 @@ public class TieBreakVoteController {
     this.caller = caller;
   }
 
+  private com.fiftythree.challenges.judging.JudgeConflictService judgeConflict;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudgeConflict(com.fiftythree.challenges.judging.JudgeConflictService judgeConflict) {
+    this.judgeConflict = judgeConflict;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/tieBreakVote")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> b = body == null ? Map.of() : body;
@@ -70,6 +77,14 @@ public class TieBreakVoteController {
     }
     if ("cast".equals(action)) {
       if (email == null) return ResponseEntity.status(401).body(Map.of("error", "Please sign in to vote."));
+      if (judgeConflict != null) {
+        String challengeId = results.resolution(str(b.get("resolution_id")))
+            .map(TieResolutionEntity::getChallengeId).orElse("");
+        if (judgeConflict.judges(challengeId, email)) {
+          return ResponseEntity.status(403).body(Map.of("error",
+              com.fiftythree.challenges.judging.JudgeConflictService.MESSAGE, "judge_conflict", true));
+        }
+      }
       try {
         results.castTieVote(str(b.get("resolution_id")), str(b.get("entry_id")), email);
         return ResponseEntity.ok(Map.of("success", true));

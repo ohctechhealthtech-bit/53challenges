@@ -83,10 +83,15 @@ public class EntityPolicies {
         "JudgingAuditLog",
         "JudgingPanel",
         "PartnerInquiry",
-        "Score",
         "Vote")) {
       map.put(entity, Policy.ADMIN_ONLY);
     }
+
+    // Judge scores: an admin may read them, nobody may write them through the
+    // generic entity API. Scores are written only by the judge, through the
+    // judging endpoints, which check allocation, locking and result approval.
+    map.put("Score", new Policy(
+        RowPolicy.admin(), RowPolicy.denied(), RowPolicy.denied(), RowPolicy.denied()));
 
     // ── Declared, with their own conditions ──────────────────────────────
 

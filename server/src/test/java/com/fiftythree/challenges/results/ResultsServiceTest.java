@@ -2,6 +2,7 @@ package com.fiftythree.challenges.results;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -268,6 +269,40 @@ class ResultsServiceTest {
   }
 
   @Test
+  void theSystemSendsCompleteResultsOnceAndAnyOneAdminApproves() {
+    rules("manual_review", false);
+    scores(90, 80, 70);
+    // Judging not finished: nothing is sent.
+    blockers = List.of("Judging is incomplete: 2 score(s) still to come.");
+    assertFalse(service.autoSubmit(C, "system"));
+    blockers = List.of();
+    assertTrue(service.autoSubmit(C, "system"));
+    assertEquals("awaiting_approval", service.state(C).getStatus());
+    assertFalse(service.autoSubmit(C, "system"), "sent once only");
+    // Sent back by an admin: the system does not send it again by itself.
+    service.reject(C, "ann@x", REASON);
+    assertFalse(service.autoSubmit(C, "system"));
+    service.submit(C, "bob@x");
+    assertEquals("finalized", service.approve(C, "ann@x").getStatus());
+  }
+
+  @Test
+  void anyAdminApprovesResultsTheSystemSent() {
+    rules("manual_review", false);
+    scores(90, 80, 70);
+    assertTrue(service.autoSubmit(C, "system"));
+    assertEquals("finalized", service.approve(C, "ann@x").getStatus());
+    assertEquals("a", winnerRows.get(0).getEntryId());
+  }
+
+  @Test
+  void anOpenTieIsNotSentForApproval() {
+    rules("manual_review", false);
+    scores(80, 80, 70);
+    assertFalse(service.autoSubmit(C, "system"));
+  }
+
+  @Test
   void blockersStopSubmissionWithIncompleteJudging() {
     rules("manual_review", false);
     scores(90, 80, 70);
@@ -322,6 +357,33 @@ class ResultsServiceTest {
     assertEquals(2, winnerRows.size());
     assertEquals("b", winnerRows.stream().filter(w -> w.getResultVersion() == 2).findFirst().orElseThrow().getEntryId());
     assertTrue(auditRows.stream().anyMatch(a -> "correction_started".equals(a.getAction()) && a.getReason() != null));
+  }
+
+  @Test
+  void aScoreChangeWithdrawsAPendingApprovalAndApprovedResultsNeedACorrection() {
+    rules("manual_review", false);
+    scores(90, 80, 70);
+    service.calculate(C, "ann@x");
+    service.submit(C, "ann@x");
+    // A judge's score changes while the submission waits: it is withdrawn.
+    service.assertScoresMayChange(C);
+    service.scoreChanged(C, "judge@x");
+    ChallengeResultEntity s = service.state(C);
+    assertEquals("provisional", s.getStatus());
+    assertNull(s.getSubmittedBy());
+    assertTrue(auditRows.stream().anyMatch(a -> "approval_invalidated".equals(a.getAction())));
+    // Approved and published results refuse score changes outright.
+    service.submit(C, "ann@x");
+    service.approve(C, "bob@x");
+    assertThrows(IllegalArgumentException.class, () -> service.assertScoresMayChange(C));
+    service.publish(C, "ann@x");
+    assertThrows(IllegalArgumentException.class, () -> service.assertScoresMayChange(C));
+    // A correction withdraws the approval and its evidence; scores may change again.
+    s = service.correct(C, "ann@x", "A judge's score for entry a was entered against the wrong entry.");
+    assertNull(s.getApprovedBy());
+    assertNull(s.getApprovedAt());
+    assertNull(s.getSubmittedAt());
+    service.assertScoresMayChange(C);
   }
 
   @Test

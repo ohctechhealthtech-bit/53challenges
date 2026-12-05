@@ -118,16 +118,44 @@ export function daysLeft(iso) {
 // entries even if its end date is still in the future), combined with the
 // date-based submission phase.
 export function isOpenForEntries(ch) {
+  if (ch?.lifecycle) {
+    const ends = ch.lifecycle.entries_close_at || ch.submission_ends_at;
+    return !!ch.lifecycle.entries_open && !(ends && Date.now() >= new Date(ends).getTime());
+  }
   if (ch?.compliance_blocked) return false;
-  return String(ch?.status).toLowerCase() === 'active' && challengePhase(ch) === 'submit';
+  // The dates decide: from the start to the submission deadline, for a public
+  // challenge (also while voting is open alongside).
+  if (!['active', 'voting'].includes(String(ch?.status).toLowerCase())) return false;
+  const now = Date.now();
+  const starts = ch.starts_at || ch.start_date;
+  const ends = ch.submission_ends_at || ch.end_date;
+  return !(starts && now < new Date(starts).getTime()) && !(ends && now >= new Date(ends).getTime());
 }
 
-// Determine the phase of a challenge.
+// The server's lifecycle stage as one of the four phases the pages use.
+const STAGE_PHASE = {
+  upcoming: 'upcoming', voting_soon: 'upcoming', postponed: 'upcoming', on_hold: 'upcoming',
+  awaiting_approval: 'upcoming', entries_open: 'submit', voting_open: 'vote',
+};
+
+// Determine the phase of a challenge. The server's lifecycle (one resolver
+// for every page) wins when present; the dates are the fallback.
 export function challengePhase(ch) {
+  if (ch?.lifecycle?.stage) {
+    // Voting can open while entries are still open: then it is still the
+    // entry phase (the page shows Enter and Vote side by side).
+    let p = ch.lifecycle.stage === 'voting_open' && ch.lifecycle.entries_open ? 'submit' : (STAGE_PHASE[ch.lifecycle.stage] || 'closed');
+    // A page left open past the deadline: no entry button once it has passed.
+    const ends = ch.lifecycle.entries_close_at || ch.submission_ends_at;
+    if (p === 'submit' && ends && Date.now() >= new Date(ends).getTime()) {
+      p = ch.lifecycle.voting?.open || ch.lifecycle.stage === 'voting_open' ? 'vote' : 'closed';
+    }
+    return p;
+  }
   // The upstream `status` field is authoritative — a "completed" challenge is
   // closed even if its voting_end_date is still in the future.
   const status = String(ch?.status || '').toLowerCase();
-  if (status === 'completed' || status === 'closed' || status === 'archived') return 'closed';
+  if (['judging', 'completed', 'closed', 'archived'].includes(status)) return 'closed';
   const now = Date.now();
   if (ch.starts_at && now < new Date(ch.starts_at).getTime()) return 'upcoming';
   if (ch.submission_ends_at && now < new Date(ch.submission_ends_at).getTime()) return 'submit';
@@ -146,9 +174,15 @@ export function votingStartsAt(ch) {
 // The server applies the same window, so a button shown early would only be
 // refused.
 export function isVotingOpen(ch, now = Date.now()) {
-  if (!ch || ch.compliance_blocked) return false;
+  if (!ch) return false;
+  if (ch.lifecycle?.voting) {
+    // The server's answer, unless its closing time has since passed.
+    const ends = ch.lifecycle.voting.closes_at;
+    return !!ch.lifecycle.voting.open && !(ends && now >= new Date(ends).getTime());
+  }
+  if (ch.compliance_blocked) return false;
   const status = String(ch.status || '').toLowerCase();
-  if (['completed', 'closed', 'archived', 'draft', 'deleted'].includes(status)) return false;
+  if (['judging', 'completed', 'closed', 'archived', 'draft', 'deleted'].includes(status)) return false;
   const opens = votingStartsAt(ch);
   if (opens && now < new Date(opens).getTime()) return false;
   const ends = ch.voting_ends_at || ch.voting_end_date;
@@ -158,6 +192,10 @@ export function isVotingOpen(ch, now = Date.now()) {
 
 // Voting has a start time still in the future (and the challenge is live).
 export function votingNotYetOpen(ch, now = Date.now()) {
+  if (ch?.lifecycle?.stage) {
+    return ['upcoming', 'voting_soon', 'entries_open', 'postponed'].includes(ch.lifecycle.stage)
+      && !ch.lifecycle.voting?.open;
+  }
   const opens = votingStartsAt(ch);
   return !!opens && now < new Date(opens).getTime() && challengePhase(ch) !== 'closed';
 }
@@ -186,8 +224,13 @@ const STATUS_META = {
   closed:   { label: 'Closed', colour: '#6b7280' },
 };
 
+const TONE_COLOUR = { success: '#059669', info: '#2357D9', warn: '#d97706', danger: '#dc2626', neutral: '#6b7280' };
+
 export function challengeStatus(ch) {
   const phase = challengePhase(ch);
+  if (ch?.lifecycle?.label) {
+    return { phase, label: ch.lifecycle.label, colour: TONE_COLOUR[ch.lifecycle.tone] || TONE_COLOUR.neutral, stage: ch.lifecycle.stage };
+  }
   const meta = STATUS_META[phase] || STATUS_META.closed;
   return { phase, label: meta.label, colour: meta.colour };
 }

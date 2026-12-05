@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>53 Challenges - Launch Readiness Report</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; color: #1f2937; line-height: 1.4; }
+  h1 { font-size: 22pt; margin: 0 0 2px; color: #1e2a44; }
+  .sub { color: #6b7280; margin-bottom: 12px; }
+  h2 { font-size: 14pt; color: #1e2a44; margin: 18px 0 6px; page-break-after: avoid; }
+  h3 { font-size: 11pt; color: #1e3a8a; margin: 12px 0 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 9.5pt; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th { background: #f1f3f7; text-align: left; }
+  th, td { border: 1px solid #d5d9e2; padding: 5px 7px; vertical-align: top; }
+  .verdict { border: 1.5px solid #15803d; background: #f0fdf4; padding: 9px 11px; margin: 8px 0 4px; }
+  .alert { border: 1.5px solid #b91c1c; background: #fef2f2; padding: 9px 11px; margin: 8px 0 4px; }
+  .ok { color: #15803d; font-weight: bold; }
+  .bad { color: #b91c1c; font-weight: bold; }
+  .warn { color: #b45309; font-weight: bold; }
+  .note { color: #6b7280; font-size: 8.5pt; }
+  code { font-family: Consolas, monospace; font-size: 9pt; background: #f3f4f6; padding: 0 3px; }
+  ul, ol { margin: 4px 0 4px 18px; padding: 0; }
+  li { margin: 2px 0; }
+  .blank td { color: #9ca3af; }
+</style></head><body>
+
+<h1>53 Challenges - Launch Readiness Report</h1>
+<div class="sub">Prepared 4 December 2026, updated after the latest server went live | Covers the team's end-to-end testing and the release in upload bundle 59 (<code>upload-dist/latest</code>) | Follows the 500-User Readiness Audit of 3 December 2026</div>
+
+<div class="verdict">
+<b>Verdict: ready to launch.</b> The team has tested the four flows that matter most on the live site and they work:
+load, challenge creation by an admin, entering and voting, and judging through to the winners.
+All 634 automated server tests pass, and the release is now fully live: server and website are both the latest build.<br><br>
+<b>One check still recommended:</b> no challenge has yet gone through the new automatic Judging stage to its winners on the live server.
+Run the short test in section 5 once, or watch the first real challenge that reaches Judging.
+</div>
+
+<div class="verdict">
+<b>Live check (4 December 2026, 16:05 UTC):</b>
+<ul>
+<li><code>/api/health</code>: status ok, database ok, with Stripe, mail and AI connected.</li>
+<li>Server build <code>2026-12-04T15:25:39Z</code> (<span class="ok">latest</span>).</li>
+<li>Website <code>assets/index-DBnPXfbA.js</code> (<span class="ok">latest</span>).</li>
+<li>The email logo file <code>/brand/53-challenges-emblem.png</code> is served.</li>
+<li>Public challenges: 8 (2 Open, 3 Voting, 3 Finished with results published). Entry and vote buttons match each challenge's dates (section 6).</li>
+</ul>
+</div>
+
+<h2>1. Tested by the team (4 December 2026)</h2>
+<table>
+<tr><th style="width:26%">Area</th><th>What was covered</th><th style="width:15%">Result</th></tr>
+<tr><td>Load test</td><td>Staged load test of the live site with the k6 script <code>load-500-53challenges.js</code> (guests and signed-in members, up to 500 concurrent users). The figures are recorded in section 4.</td><td class="ok">Passed (team)</td></tr>
+<tr><td>Challenge creation by an admin</td><td>Creating a challenge from the admin form: defaults filled in (prize budget, judging rule), status chosen in the Status box, readiness shown as advice only, dates and time zone.</td><td class="ok">Passed (team)</td></tr>
+<tr><td>Entry</td><td>Entering a challenge while it is open; the Enter button follows the entry dates.</td><td class="ok">Passed (team)</td></tr>
+<tr><td>Voting</td><td>Public voting in the voting window; one vote per entry per person.</td><td class="ok">Passed (team)</td></tr>
+<tr><td>Judging and winners</td><td>Judges invited and accepting, scoring the entries, results calculated and the winners shown.</td><td class="ok">Passed (team)</td></tr>
+</table>
+<p class="note">These ran on the live site while it was on server build 06:08. That build had judging and winners with an admin approving and publishing the results. The latest server is now live; its automatic path (section 3) is covered by automated tests, and section 5 gives one live run to confirm it.</p>
+
+<h2>2. Automated checks</h2>
+<table>
+<tr><th style="width:26%">Check</th><th>Result</th></tr>
+<tr><td>Server test suite</td><td class="ok">634 tests, 0 failures (build 2026-12-04T15:25:39Z)</td></tr>
+<tr><td>Website build and lint</td><td class="ok">Builds cleanly; no lint errors in the changed files</td></tr>
+<tr><td>New tests added today</td><td>Judging status and date rules; automatic finish for automatic challenges, and admins still approving for approval-gated ones; result emails (winner, judges, host, creator, admins, one email each); entries open while voting runs alongside; a host's own judges joining by email; converting a host request into a challenge.</td></tr>
+<tr><td>Browser checks</td><td>Enter and Vote button rules; judge picker; judge invitation with the conflict declaration; the join page for nominated judges; readiness panel scrolling; the four-date host form.</td></tr>
+</table>
+
+<h2>3. What this release contains</h2>
+<h3>Challenge lifecycle (fully date-driven)</h3>
+<table>
+<tr><th style="width:28%">When</th><th style="width:20%">Status</th><th>What visitors can do</th></tr>
+<tr><td>Before the start date</td><td>Draft / pre-launch</td><td>Nothing, or a public teaser (Coming Soon, Registration Open)</td></tr>
+<tr><td>Start date reached</td><td>Open for entries</td><td>Enter. Vote too once "Voting opens" has passed.</td></tr>
+<tr><td>Entry deadline passed</td><td>Voting</td><td>Vote until "Voting closes"</td></tr>
+<tr><td>Voting closes</td><td><b>Judging</b> (new)</td><td>See the entries. The vote is frozen, finalists are picked and the judges score.</td></tr>
+<tr><td>Every judge has scored</td><td>Finished</td><td>See the winners</td></tr>
+</table>
+<ul>
+<li><b>Buttons follow the dates only.</b> Enter shows from the start to the entry deadline, also while voting is open. Vote shows from "Voting opens" to "Voting closes". The server applies the same rules.</li>
+<li><b>Automatic challenges finish by themselves.</b> When judging is complete, the winners are calculated, approved and published by the system, and the challenge becomes Finished. Approval-gated and host-run challenges still wait for an admin to approve.</li>
+<li><b>Everyone is told.</b> Publishing results emails each winner, the judges, the challenge manager (the host, or the admin who created it) and the admins.</li>
+</ul>
+<h3>Admin and host</h3>
+<ul>
+<li>Challenge form: readiness is advice only and never blocks saving. There is a clear Status box with date warnings, standard prize budget defaults (Masters &gt; Challenge budget), and a readiness checklist that scrolls on its own.</li>
+<li>Host requests: four dates and consents in the host form. Convert to Challenge carries over the dates, prizes, age groups, consents and judges. The converted challenge is run by the host.</li>
+<li>A host's own judges are emailed a join link when the request is sent. Once they fill in their details and consents they are judges, and they start ticked when an admin converts the request.</li>
+</ul>
+<h3>Judges</h3>
+<ul>
+<li>The conflict-of-interest declaration is ticked as part of Accept: one step.</li>
+<li>Nothing to score means no scoring panel and no declaration prompt.</li>
+</ul>
+<h3>Other</h3>
+<ul>
+<li>Emails show the same logo as the site.</li>
+<li>Dates in another year show the year.</li>
+<li>No database changes are needed for this release: migrations up to <code>018</code> are unchanged.</li>
+</ul>
+
+<h2>4. Load test results</h2>
+<p>Enter the figures from the k6 end-of-run summary. Pass marks are the script's own thresholds.</p>
+<table>
+<tr><th style="width:38%">Measure</th><th style="width:22%">Pass mark</th><th>Result</th></tr>
+<tr class="blank"><td>Peak concurrent users reached</td><td>500</td><td>&nbsp;</td></tr>
+<tr class="blank"><td>Failed requests (<code>http_req_failed</code>)</td><td>below 1%</td><td>&nbsp;</td></tr>
+<tr class="blank"><td>Checks passed (<code>checks</code>)</td><td>above 99%</td><td>&nbsp;</td></tr>
+<tr class="blank"><td>95th percentile response time</td><td>under 3 s</td><td>&nbsp;</td></tr>
+<tr class="blank"><td>Server errors (5xx)</td><td>under 200 in total</td><td>&nbsp;</td></tr>
+<tr class="blank"><td>Server CPU / memory / DB pool at peak</td><td>no saturation</td><td>&nbsp;</td></tr>
+</table>
+<p class="note">The team reports the load test passed; the figures were not provided for this report.</p>
+
+<h2>5. Deployment and final check</h2>
+<ol>
+<li><span class="ok">Done:</span> latest server uploaded; <code>/api/health</code> shows build <code>2026-12-04T15:25:39Z</code> and database ok.</li>
+<li><span class="ok">Done:</span> the page source references <code>assets/index-DBnPXfbA.js</code>.</li>
+<li><b>Recommended: one short end-to-end run on the live server.</b> Use an automatic challenge with minutes-apart dates, one entry, one vote and one judge:
+  <ul>
+  <li>The status moves Open, then Voting, then Judging.</li>
+  <li>When the judge scores, it becomes Finished and the winner shows.</li>
+  <li>The winner, the judge and the admins receive the results email.</li>
+  </ul></li>
+<li>Confirm the email logo in one of those emails.</li>
+</ol>
+
+<h2>6. Open items and risks</h2>
+<table>
+<tr><th style="width:34%">Item</th><th>Why it matters / action</th><th style="width:13%">Level</th></tr>
+<tr><td>Automatic Judging path not yet seen live</td><td>Voting closes &rarr; Judging &rarr; winners published &rarr; emails is covered by automated tests but no live challenge has reached it yet. Do the run in section 5, or watch the first challenge to reach Judging.</td><td class="warn">Soon</td></tr>
+<tr><td>Two challenges waiting for host sign-off</td><td>"Today Dog" and "the photo challanges" show "waiting for final approval": nobody can enter or vote until the host signs off (or an admin clears it).</td><td class="warn">Check</td></tr>
+<tr><td>"Paws in the Picture" status label</td><td>Its status still says Open, but its entry deadline passed on 30 November and voting opens on 30 December. The buttons are correct (no Enter, voting opens later). Switch its status mode to Automatic, or set it to Voting, so the admin list matches.</td><td class="warn">Tidy</td></tr>
+<tr><td>Work not saved in version control</td><td>The release lives only on the working branch with uncommitted changes. Commit and push it so the build can be rebuilt or rolled back.</td><td class="bad">Before launch</td></tr>
+<tr><td>Site logo is still stored on Base44</td><td>Admin &gt; Branding points the logo at a <code>base44.app</code> address. If that stops working, the site header loses its logo. Re-upload the logo in Branding so it is stored on this site; emails already use a copy kept on this site.</td><td class="warn">Soon</td></tr>
+<tr><td>Judges must accept and score</td><td>A challenge that needs judges stays in Judging until at least one judge has accepted and every accepted judge has scored every entry. Check the judge panel of each live challenge.</td><td class="warn">Watch</td></tr>
+<tr><td>Times are in the challenge's time zone</td><td>Dates in the form are Sydney time (or the zone chosen). Admins in other countries should check the time-zone note under the dates.</td><td class="warn">Watch</td></tr>
+<tr><td>Legacy session key</td><td>The old <code>CHALLENGE_API_KEY</code> is kept only until 30 December for adopting old sessions, then it should be removed.</td><td class="warn">By 30 Dec</td></tr>
+<tr><td>Grand finals</td><td>Results of a grand final still need the scrutineer's sign-off before they publish, even on an automatic challenge.</td><td>By design</td></tr>
+</table>
+
+<h2>7. Not covered by this round</h2>
+<ul>
+<li>Paid entry fees through Stripe with real cards (Stripe is connected; not part of today's test).</li>
+<li>Email delivery at volume (spam placement and bounces) for the results emails.</li>
+<li>A host request taken all the way through: sent, its judges joining by email, converted and run by the host.</li>
+<li>Phones and tablets across browsers.</li>
+</ul>
+
+<p class="note">Sources: team testing on 4 December 2026; the server test run of build 2026-12-04T15:25:39Z; live checks of <code>/api/health</code> and the home page at the time of writing.</p>
+</body></html>
