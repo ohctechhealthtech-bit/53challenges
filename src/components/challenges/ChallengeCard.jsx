@@ -17,8 +17,12 @@ export default function ChallengeCard({ challenge, entryCount = 0 }) {
   // page does — "Open for entries" on the card and "Entries paused" one click
   // later read as two different challenges.
   const paused = challenge.compliance_blocked && (phase === 'submit' || phase === 'vote');
-  const phaseMeta = paused ? { text: 'Opening soon', cls: 'bg-black/60 text-amber-200' } : PHASE_LABEL[phase];
-  const dLeft = daysLeft(phase === 'submit' ? challenge.submission_ends_at : challenge.voting_ends_at);
+  // The server's lifecycle label (the same one the hero and Vote page show).
+  const lc = challenge.lifecycle;
+  const LC_CLS = { success: 'bg-emerald-500/90 text-white', info: 'bg-blue-600/90 text-white', warn: 'bg-amber-400 text-amber-950', danger: 'bg-red-600/90 text-white', neutral: 'bg-black/60 text-white' };
+  const phaseMeta = lc?.label ? { text: lc.label, cls: LC_CLS[lc.tone] || LC_CLS.neutral }
+    : paused ? { text: 'Opening soon', cls: 'bg-black/60 text-amber-200' } : PHASE_LABEL[phase];
+  const dLeft = daysLeft(lc?.countdown?.target || (phase === 'submit' ? challenge.submission_ends_at : challenge.voting_ends_at));
   const cover = challenge.cover_image;
 
   return (

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Gavel, Loader2, Lock, Trophy 
 import SectionToolbar from '@/components/admin/SectionToolbar';
 import { Button } from '@/components/ui/button';
 import { adminChallengeApi } from '@/lib/adminChallengeApi';
+import VotingClosePanel from '@/components/admin/results/VotingClosePanel';
 
 // The result lifecycle (server: ResultsService).
 const STAGES = [
@@ -86,6 +87,7 @@ export default function ResultsTab({ challengeId }) {
         challengeId={challengeId}
       />
       {error && <p className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+      <div className="mt-4"><VotingClosePanel challengeId={challengeId} onChanged={load} /></div>
       {loading && !data && <p className="mt-6 text-sm text-muted-foreground">Loading results…</p>}
       {data && (
         <div className="mt-4 space-y-5">
@@ -102,7 +104,7 @@ export default function ResultsTab({ challengeId }) {
           <p className="text-sm text-muted-foreground">
             {data.challenge?.title} · result version {data.result_version} · rules version {data.rules_version || '—'}
             {data.calculated_at && <> · calculated {fmt(data.calculated_at)}</>}
-            {data.submitted_by && <> · submitted by {data.submitted_by}</>}
+            {data.submitted_by && <> · {data.submitted_by === 'system' ? 'sent for approval automatically — any admin can approve' : <>submitted by {data.submitted_by}</>}</>}
             {data.approved_by && <> · approved by {data.approved_by}</>}
             {data.published_at && <> · published {fmt(data.published_at)}</>}
           </p>

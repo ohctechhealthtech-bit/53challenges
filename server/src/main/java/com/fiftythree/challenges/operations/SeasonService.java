@@ -188,6 +188,8 @@ public class SeasonService {
     if (!allowed) throw new IllegalArgumentException("A challenge that is " + status + " cannot move to " + stage + ".");
     Map<String, Object> d = new HashMap<>();
     d.put("status", stage);
+    d.put("status_explicit", true);
+    d.put("status_reason", "Moved to " + stage + " from Season operations");
     if ("completed".equals(stage) && c.path("voting_end_date").isTextual()
         && Instant.parse(c.path("voting_end_date").asText()).isAfter(Instant.now())) {
       // Closing voting early: the dates follow, so the pages agree.
@@ -228,7 +230,8 @@ public class SeasonService {
     }
     setGate(challengeId, "final_round_opened", true, actor);
     if (!"voting".equals(c.path("status").asText())) {
-      catalog.update(challengeId, Map.of("status", "voting"), actor);
+      catalog.update(challengeId, Map.of("status", "voting", "status_explicit", true,
+          "status_reason", "Final round opened"), actor);
     }
   }
 
@@ -417,7 +420,7 @@ public class SeasonService {
     out.put("scrutineer_name", s.path("scrutineer_name").asText(""));
     out.put("signed_off", s.path("signed_off").asBoolean(false));
     out.put("signoff_at", s.path("signoff_at").asText(null));
-    out.put("voting_locked", "completed".equals(c.path("status").asText()));
+    out.put("voting_locked", Set.of("judging", "completed").contains(c.path("status").asText()));
     out.put("start_date", c.path("start_date").asText(null));
     out.put("end_date", c.path("end_date").asText(null));
     out.put("voting_end_date", c.path("voting_end_date").asText(null));

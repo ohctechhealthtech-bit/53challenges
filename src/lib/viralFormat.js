@@ -10,6 +10,8 @@ export function formatDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+  // The year too when it isn't this year, so "closes 4 Dec" can't be read as next week.
+  const otherYear = d.getFullYear() !== new Date().getFullYear();
+  return d.toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}), hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
     .replace(/\s?(am|pm)/, (m) => m.toLowerCase());
 }

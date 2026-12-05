@@ -37,12 +37,17 @@ public class MastersService {
       "masters.packages.seedDefaults", "masters.packages.create", "masters.packages.update",
       "masters.packages.delete", "masters.services.create", "masters.services.update",
       "masters.services.delete", "masters.templates.create", "masters.templates.update",
-      "masters.templates.delete");
+      "masters.templates.delete", "masters.channels.create", "masters.channels.update",
+      "masters.channels.delete", "masters.defaults.update");
 
   static final String PACKAGES = "host_package";
   static final String SERVICES = "host_service";
   static final String TEMPLATES = "idea_template";
+  /** Social media accounts challenges are promoted on (Marketing tab tick boxes). */
+  static final String CHANNELS = "social_channel";
   static final String CATEGORY_EXTRA = "category_extra";
+  /** Standard prize budget a new challenge starts with (one document, id "budget"). */
+  static final String DEFAULTS = "challenge_defaults";
   private static final String SEEDED = "masters_seeded";
 
   private final DocStore docs;
@@ -69,8 +74,11 @@ public class MastersService {
           out.put("packages", sorted(docs.list(PACKAGES)));
           out.put("services", sorted(docs.list(SERVICES)));
           out.put("templates", sorted(docs.list(TEMPLATES)));
+          out.put("channels", sorted(docs.list(CHANNELS)));
+          out.put("defaults", challengeDefaults());
           yield out;
         }
+        case "masters.defaults.update" -> Map.of("defaults", saveDefaults(map(p.get("defaults")), actor));
         case "masters.categories.create" -> saveCategory(null, map(p.get("category")), actor);
         case "masters.categories.update" -> saveCategory(id, map(p.get("category")), actor);
         case "masters.categories.delete" -> {
@@ -90,8 +98,15 @@ public class MastersService {
         case "masters.templates.create" -> save(TEMPLATES, null, withDefault(map(p.get("template")),
             "status", "draft"), actor);
         case "masters.templates.update" -> save(TEMPLATES, require(TEMPLATES, id), map(p.get("template")), actor);
-        case "masters.packages.delete", "masters.services.delete", "masters.templates.delete" -> {
-          String kind = action.contains("packages") ? PACKAGES : action.contains("services") ? SERVICES : TEMPLATES;
+        case "masters.channels.create" -> save(CHANNELS, null,
+            p.get("channel") instanceof Map<?, ?> m ? (Map<String, Object>) m
+                : Map.of("name", "New account", "platform", "instagram", "is_active", true,
+                    "sort_order", docs.list(CHANNELS).size() + 1), actor);
+        case "masters.channels.update" -> save(CHANNELS, require(CHANNELS, id), map(p.get("channel")), actor);
+        case "masters.packages.delete", "masters.services.delete", "masters.templates.delete",
+            "masters.channels.delete" -> {
+          String kind = action.contains("packages") ? PACKAGES : action.contains("services") ? SERVICES
+              : action.contains("channels") ? CHANNELS : TEMPLATES;
           require(kind, id);
           docs.delete(kind, id);
           yield Map.of("deleted", true);
@@ -197,6 +212,47 @@ public class MastersService {
       docs.save(CATEGORY_EXTRA, extra, actor);
     }
     return Map.of("category", categoryRow(c));
+  }
+
+  // ------------------------------------------------------------- defaults
+
+  /** The standard prize budget: $100 to 1st place unless an admin changed it. */
+  public Map<String, Object> challengeDefaults() {
+    ObjectNode d = docs.get(DEFAULTS, "budget").orElse(null);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("prize_budget_cents", d == null ? 10000L : d.path("prize_budget_cents").asLong(10000));
+    out.put("split_first", d == null ? 100 : d.path("split_first").asInt(100));
+    out.put("split_second", d == null ? 0 : d.path("split_second").asInt(0));
+    out.put("split_third", d == null ? 0 : d.path("split_third").asInt(0));
+    out.put("funded_by", d == null ? "53 Challenges" : d.path("funded_by").asText("53 Challenges"));
+    return out;
+  }
+
+  private Map<String, Object> saveDefaults(Map<String, Object> v, String actor) {
+    long budget = num(v.get("prize_budget_cents"));
+    if (budget < 0 || budget > 100_000_000L) throw new IllegalArgumentException("The prize budget must be between $0 and $1,000,000.");
+    int a = (int) num(v.get("split_first"));
+    int b = (int) num(v.get("split_second"));
+    int c = (int) num(v.get("split_third"));
+    if (a < 0 || b < 0 || c < 0 || a + b + c != 100) {
+      throw new IllegalArgumentException("The 1st, 2nd and 3rd place shares must add up to 100%.");
+    }
+    String by = str(v.get("funded_by")).trim();
+    ObjectNode d = docs.node();
+    d.put("id", "budget");
+    d.put("name", "Challenge budget");
+    d.put("prize_budget_cents", budget);
+    d.put("split_first", a);
+    d.put("split_second", b);
+    d.put("split_third", c);
+    d.put("funded_by", by.isEmpty() ? "53 Challenges" : by.substring(0, Math.min(80, by.length())));
+    docs.save(DEFAULTS, d, actor);
+    return challengeDefaults();
+  }
+
+  private static long num(Object o) {
+    if (o instanceof Number n) return Math.round(n.doubleValue());
+    try { return Math.round(Double.parseDouble(String.valueOf(o).trim())); } catch (Exception e) { return -1; }
   }
 
   // ------------------------------------------------------------- documents

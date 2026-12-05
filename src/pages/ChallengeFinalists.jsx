@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { weightPct } from '@/lib/weights';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, AlertTriangle, CalendarClock } from 'lucide-react';
+import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { challengeApi } from '@/lib/challengeApi';
 import { base44 } from '@/api/base44Client';
 import { useAuth } from '@/lib/AuthContext';
 import DiscoverToolbar from '@/components/challenges/discover/DiscoverToolbar';
 import ReelFeed from '@/components/challenges/reel/ReelFeed';
+import PreVotingCard from '@/components/challenges/lifecycle/PreVotingCard';
+import LifecycleBanner from '@/components/challenges/lifecycle/LifecycleBanner';
+import { fetchLifecycle } from '@/lib/lifecycle';
 import VoteCardSkeleton from '@/components/challenges/discover/VoteCardSkeleton';
 import EntryLightbox from '@/components/challenges/discover/EntryLightbox';
 import { challengePhase, isVotingOpen, votingStartsAt } from '@/lib/challenges-data';
@@ -16,28 +19,17 @@ import { getPathwayForChallenge, getSeriesStandings, getPromotionsTo, getPromote
 import PathwayStandings from '@/components/pathways/PathwayStandings';
 import ShareToEarn from '@/components/challenges/ShareToEarn';
 import TieBreakVoteBanner from '@/components/challenges/TieBreakVoteBanner';
+import JudgeConflictNote, { JUDGE_CONFLICT_TEXT } from '@/components/challenges/JudgeConflictNote';
+import PublishedWinners from '@/components/challenges/PublishedWinners';
 import { Trophy as TrophyIcon, BadgeCheck, Users as UsersIcon, ScrollText } from 'lucide-react';
 import { formatDateTime } from '@/lib/viralFormat';
-
-function formatDayMonthYear(value) {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
-}
-
-function formatTimeOfDay(value) {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-}
 
 export default function ChallengeFinalists() {
   const { id } = useParams();
   // "View entry" links open the feed at that entry (?entry=<id>).
   const [searchParams] = useSearchParams();
   const startEntryId = searchParams.get('entry') || '';
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, navigateToLogin } = useAuth();
   const [challenge, setChallenge] = useState(null);
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,10 +44,49 @@ export default function ChallengeFinalists() {
   const [panel, setPanel] = useState(null);
   const [combined, setCombined] = useState({ rows: [], map: {} });
   const [auditReview, setAuditReview] = useState(null);
+  const [published, setPublished] = useState(null);
+  // The signed-in person judges this challenge: no voting (the server refuses it too).
+  const [isJudge, setIsJudge] = useState(false);
   const [judges, setJudges] = useState([]);
   const [pathwayInfo, setPathwayInfo] = useState(null);
   const [seriesStandings, setSeriesStandings] = useState([]);
   const [commentCounts, setCommentCounts] = useState({});
+  // Where the challenge is in its life, fresh from the server (the same
+  // resolver the hero, cards and Explore use); refreshed when a countdown ends.
+  const [life, setLife] = useState(null);
+  const [subscribed, setSubscribed] = useState(false);
+  const retries = useRef(0);
+
+  useEffect(() => {
+    if (!id) return undefined;
+    let cancelled = false;
+    fetchLifecycle(id).then((d) => {
+      if (cancelled || !d) return;
+      setLife(d);
+      setSubscribed(!!d.notify?.subscribed);
+    }).catch(() => { /* the challenge's own lifecycle is the fallback */ });
+    return () => { cancelled = true; };
+  }, [id, isAuthenticated]);
+
+  // At zero: ask the server. If the stage has not moved yet (an approval or
+  // restriction outstanding, or clocks a moment apart) ask again shortly.
+  const refreshLifecycle = useCallback(async () => {
+    const before = life?.lifecycle?.stage;
+    try {
+      const d = await fetchLifecycle(id);
+      if (!d) return;
+      setLife(d);
+      setSubscribed(!!d.notify?.subscribed);
+      if (d.lifecycle?.stage === before && retries.current < 12) {
+        retries.current += 1;
+        setTimeout(() => { refreshLifecycle(); }, 15000);
+      } else {
+        retries.current = 0;
+      }
+    } catch {
+      if (retries.current < 12) { retries.current += 1; setTimeout(() => { refreshLifecycle(); }, 15000); }
+    }
+  }, [id, life?.lifecycle?.stage]);
 
   // Comment counts for every entry in this challenge, in one query.
   useEffect(() => {
@@ -113,12 +144,24 @@ export default function ChallengeFinalists() {
       try {
         const res = await challengeApi.getChallengeVotes(challenge.id, isAuthenticated ? user?.email : null);
         setVotedIds(new Set(res.votedEntryIds || []));
+        setIsJudge(!!res.isJudge);
         setVoteCounts(res.counts || {});
       } catch {
         // non-fatal — counts fall back to upstream entry data
       }
     })();
   }, [challenge?.id, isAuthenticated, user?.email]);
+
+  // Winners published from the admin Results tab: the source of truth for
+  // who won. The audited combined-results view below is only the fallback
+  // for challenges finished before the Results tab existed.
+  useEffect(() => {
+    if (!challenge?.id) return undefined;
+    let alive = true;
+    setPublished(null);
+    challengeApi.getPublishedResults(challenge.id).then((r) => alive && setPublished(r));
+    return () => { alive = false; };
+  }, [challenge?.id]);
 
   // Public weighting + locked combined results for this competition.
   useEffect(() => {
@@ -156,8 +199,11 @@ export default function ChallengeFinalists() {
 
   const presentStates = useMemo(() => [...new Set(entries.map((e) => e.state).filter(Boolean))], [entries]);
 
+  const lc = life?.lifecycle || challenge?.lifecycle || null;
+  const onlyFinalists = !!lc && (lc.gallery === 'finalists' || !!lc.voting?.finalists_only);
   const filtered = useMemo(() => {
     return entries.filter((e) => {
+      if (onlyFinalists && !e.is_finalist) return false;
       if (division && e.division !== division) return false;
       if (state && e.state !== state) return false;
       if (search) {
@@ -166,7 +212,7 @@ export default function ChallengeFinalists() {
       }
       return true;
     });
-  }, [entries, division, state, search]);
+  }, [entries, division, state, search, onlyFinalists]);
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
@@ -240,14 +286,22 @@ export default function ChallengeFinalists() {
   );
 
   const phase = challengePhase(challenge);
-  const finished = phase === 'closed';
   const complianceBlocked = !!challenge.compliance_blocked;
   // Voting has its own window, set in Admin > All challenges ("Voting opens"
   // defaults to the start). No vote buttons outside it.
-  const votingOpen = isVotingOpen(challenge);
+  const votingOpen = lc ? !!lc.voting?.open : isVotingOpen(challenge);
+  const finished = lc ? !votingOpen && !['upcoming', 'voting_soon', 'entries_open', 'postponed'].includes(lc.stage) : phase === 'closed';
   const votingOpensAt = votingStartsAt(challenge);
-  const votingLater = !votingOpen && !finished && votingOpensAt && Date.now() < new Date(votingOpensAt).getTime();
-  const votingNotice = finished || complianceBlocked || votingOpen ? ''
+  const PRE_VOTING = ['upcoming', 'voting_soon', 'entries_open', 'postponed'];
+  const votingLater = lc ? PRE_VOTING.includes(lc.stage)
+    : !votingOpen && !finished && votingOpensAt && Date.now() < new Date(votingOpensAt).getTime();
+  // hidden | full | read_only | finalists — what the lifecycle allows the public to see.
+  const gallery = lc?.gallery || (votingLater ? 'hidden' : 'full');
+  const serverTime = life?.lifecycle?.server_time;
+  const votingNotice = isJudge && votingOpen && !complianceBlocked ? JUDGE_CONFLICT_TEXT
+    : votingOpen ? ''
+    : lc ? lc.label
+    : finished || complianceBlocked ? ''
     : votingLater ? `Voting opens ${formatDateTime(votingOpensAt)}` : 'Voting closed';
   const byTitle = (a, b) => String(a.title || '').localeCompare(String(b.title || ''));
   const list = sort === 'alphabetical' ? [...filtered].sort(byTitle) : sorted;
@@ -264,7 +318,8 @@ export default function ChallengeFinalists() {
         <p className="mt-2 text-base text-stone-600 sm:text-lg">Browse creators and support your favorites</p>
         <h2 className="mt-5 font-heading text-xl font-bold text-stone-800 sm:text-2xl">{title}</h2>
         {/* The voting rules, before anyone votes (UX audit). */}
-        {!complianceBlocked && !votingLater && (
+        {isJudge && !finished && <JudgeConflictNote className="mt-5" />}
+        {!lc && !isJudge && !complianceBlocked && !votingLater && (
           <p className="mx-auto mt-3 max-w-xl rounded-xl bg-white px-4 py-2.5 text-sm text-stone-700 shadow-sm ring-1 ring-stone-200">
             {votingLater
               ? <>Voting opens <strong>{formatDateTime(votingOpensAt)}</strong>. You can browse the entries now and vote for your favourites once it opens.</>
@@ -302,7 +357,7 @@ export default function ChallengeFinalists() {
         </div>
       )}
 
-      {pathwayInfo?.pathway && (pathwayInfo.pathway.type === 'national_state_ranking' || pathwayInfo.pathway.type === 'series_championship') && (
+      {(!lc || votingOpen || lc.show_scores) && pathwayInfo?.pathway && (pathwayInfo.pathway.type === 'national_state_ranking' || pathwayInfo.pathway.type === 'series_championship') && (
         <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-8">
           <h2 className="mb-3 flex items-center gap-2 font-heading text-xl font-bold text-stone-900">
             {pathwayInfo.pathway.type === 'series_championship' ? <TrophyIcon className="h-5 w-5 text-amber-500" /> : <UsersIcon className="h-5 w-5 text-teal-600" />}
@@ -312,7 +367,9 @@ export default function ChallengeFinalists() {
         </div>
       )}
 
-      {panel?.results_locked && (
+      {published?.published && <PublishedWinners results={published} />}
+
+      {(!lc || lc.show_scores) && !published?.published && panel?.results_locked && (
         <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-8">
           {auditReview?.status !== 'signed_off' ? (
             <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-5">
@@ -382,26 +439,23 @@ export default function ChallengeFinalists() {
         </div>
       )}
 
-      {votingLater ? (
-        <div className="mx-auto w-full max-w-xl px-4 py-10 sm:px-8">
-          <div className="rounded-3xl border border-orange-200 bg-white p-8 text-center shadow-sm">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-orange-100 text-orange-600">
-              <CalendarClock className="h-8 w-8" aria-hidden="true" />
-            </div>
-            <p className="text-sm font-semibold uppercase tracking-wide text-orange-600">Voting hasn&apos;t started yet</p>
-            <p className="mt-2 font-heading text-3xl font-extrabold text-stone-900">
-              Voting starts on {formatDayMonthYear(votingOpensAt)}
-            </p>
-            <p className="mt-1 text-base text-stone-600">at {formatTimeOfDay(votingOpensAt)}</p>
-            <p className="mt-4 text-sm text-stone-600">
-              The entries will be here to watch and vote on from then. Come back on the day to support your favourites.
-            </p>
-            <Link to={`/challenges/${challenge.id}`} className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-stone-900 px-6 font-semibold text-white hover:bg-stone-800">
-              <ArrowLeft className="h-4 w-4" /> Back to the challenge
-            </Link>
-          </div>
-        </div>
+      {gallery === 'hidden' ? (
+        votingLater ? (
+          <PreVotingCard
+            challenge={challenge}
+            lifecycle={lc || { stage: 'voting_soon', voting: { opens_at: votingOpensAt }, countdown: votingOpensAt ? { label: 'Voting opens in', target: votingOpensAt } : null }}
+            serverTime={serverTime}
+            subscribed={subscribed}
+            onSubscribed={setSubscribed}
+            isAuthenticated={isAuthenticated}
+            onLogin={() => navigateToLogin?.()}
+            onZero={refreshLifecycle}
+          />
+        ) : (
+          <LifecycleBanner challenge={challenge} lifecycle={lc} serverTime={serverTime} onZero={refreshLifecycle} blocking />
+        )
       ) : (<>
+      {lc && <LifecycleBanner challenge={challenge} lifecycle={lc} serverTime={serverTime} onZero={refreshLifecycle} />}
       <DiscoverToolbar
         search={search} setSearch={setSearch}
         division={division} setDivision={setDivision}
@@ -418,6 +472,7 @@ export default function ChallengeFinalists() {
           <ReelFeed
             entries={list}
             startEntryId={startEntryId}
+            showRanks={!lc || !!lc.show_scores || votingOpen}
             votedIds={votedIds}
             voteCounts={voteCounts}
             commentCounts={commentCounts}
@@ -460,7 +515,7 @@ export default function ChallengeFinalists() {
           p={lightbox.p}
           c={Math.min(lightbox.c, (participants[lightbox.p].items.length - 1))}
           finished={finished}
-          votingOpen={votingOpen}
+          votingOpen={votingOpen && !isJudge}
           votedEntryIds={votedIds}
           voteCounts={voteCounts}
           onVoted={onVoted}

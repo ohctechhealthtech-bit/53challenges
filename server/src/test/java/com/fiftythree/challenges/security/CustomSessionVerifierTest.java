@@ -91,6 +91,10 @@ class CustomSessionVerifierTest {
             + "ImpzLXVpZC05IiwiZXhwIjoxNzkyOTEzMzgyfQ"
             + ".cIVcB1nSADGzm2YY61hfh3F7cYZRDG095zJUT9juTy0";
 
+    // The fixture expires on 26 Oct 2026 (exp 1792913382); check it as of a
+    // day before, so the test proves compatibility rather than the calendar.
+    verifier.setClock(java.time.Clock.fixed(
+        java.time.Instant.ofEpochSecond(1792913382L - 86_400), java.time.ZoneOffset.UTC));
     CustomSessionVerifier.Session session = verifier.verify(jsToken);
 
     assertNotNull(session, "a token minted by the JS implementation must verify");

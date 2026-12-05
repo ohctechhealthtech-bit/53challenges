@@ -4,6 +4,7 @@ import ChallengeFormDialog from '@/components/admin/ChallengeFormDialog';
 import ChallengeFilterBar from '@/components/admin/challenges/ChallengeFilterBar';
 import ChallengeTable from '@/components/admin/challenges/ChallengeTable';
 import AddJudgesDialog from '@/components/admin/challenges/AddJudgesDialog';
+import StatusMigrationPanel from '@/components/admin/challenges/StatusMigrationPanel';
 import { adminChallengeApi } from '@/lib/adminChallengeApi';
 
 const EMPTY = { status: '', stage: '', season: '', sort: '-created_date' };
@@ -71,6 +72,7 @@ export default function AllChallengesTab({ categories, reference, onReload, open
         title="All challenges"
         description="Every challenge on this site with its season, stage, status, entry counts and judging weights."
       />
+      <StatusMigrationPanel onDone={load} />
 
 
       <ChallengeFilterBar

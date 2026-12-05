@@ -33,7 +33,7 @@ export const challengeEngine = {
 };
 
 // Statuses used by the main app's Challenge API.
-export const STATUS_OPTIONS = ['draft', 'active', 'voting', 'completed', 'archived'];
+export const STATUS_OPTIONS = ['draft', 'active', 'voting', 'judging', 'completed', 'archived'];
 
 export const STATUS_LABELS = {
   draft: 'Draft',

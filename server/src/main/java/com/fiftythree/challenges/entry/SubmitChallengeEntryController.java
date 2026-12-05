@@ -165,7 +165,8 @@ public class SubmitChallengeEntryController {
     }
     // Always the signed-in account: the duplicate check cannot be probed
     // against somebody else's address.
-    return ResponseEntity.ok(Map.of("duplicate", hasAlreadyEntered(challengeId, email)));
+    return ResponseEntity.ok(Map.of("duplicate", hasAlreadyEntered(challengeId, email),
+        "judge_conflict", judgesChallenge(challengeId, email)));
   }
 
   private com.fiftythree.challenges.operations.ExclusionService exclusionService;
@@ -192,11 +193,30 @@ public class SubmitChallengeEntryController {
     }
   }
 
+  private com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLifecycle(com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle) {
+    this.lifecycle = lifecycle;
+  }
+
   private com.fiftythree.challenges.media.MediaStorage mediaStorage;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   public void setMediaStorage(com.fiftythree.challenges.media.MediaStorage s) {
     this.mediaStorage = s;
+  }
+
+  private com.fiftythree.challenges.judging.JudgeConflictService judgeConflict;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudgeConflict(com.fiftythree.challenges.judging.JudgeConflictService judgeConflict) {
+    this.judgeConflict = judgeConflict;
+  }
+
+  /** Whether the account judges this challenge, and so may not enter it. */
+  public boolean judgesChallenge(String challengeId, String email) {
+    return judgeConflict != null && judgeConflict.judges(challengeId, email);
   }
 
   public boolean hasAlreadyEntered(String challengeId, String email) {
@@ -276,14 +296,26 @@ public class SubmitChallengeEntryController {
     if (exclusionService != null && exclusionService.isExcluded(email)) {
       return ResponseEntity.status(403).body(Map.of("error", "This email cannot enter this season"));
     }
+    // Paused, cancelled, on hold or awaiting approval (the shared lifecycle).
+    String stopped = lifecycle == null ? null : lifecycle.entryRefusal(challengeId);
+    if (stopped != null) {
+      return ResponseEntity.status(403).body(Map.of("error", stopped));
+    }
+    if (judgesChallenge(challengeId, email)) {
+      audit.participationDenied(challengeId, "", email, "submitChallengeEntry rejected: entrant is a judge of this challenge.");
+      return ResponseEntity.status(403).body(Map.of("error",
+          com.fiftythree.challenges.judging.JudgeConflictService.MESSAGE, "judge_conflict", true));
+    }
 
-    // Lifecycle state, independent of the gate.
-    if (native0 != null && !"entry_open".equals(nz(native0.getLifecycleStatus()))) {
+    // The dates decide: between the start and the submission deadline, for a
+    // public challenge (also while voting runs alongside).
+    if (native0 != null && !com.fiftythree.challenges.lifecycle.ChallengeLifecycle.takesEntries(native0, Instant.now())) {
       audit.participationDenied(challengeId, "", email,
-          "submitChallengeEntry rejected: challenge lifecycle_status is '"
-              + nz(native0.getLifecycleStatus()) + "', not 'entry_open'.");
-      return ResponseEntity.status(403)
-          .body(Map.of("error", "This challenge is not open for entries."));
+          "submitChallengeEntry rejected: outside the entry dates (lifecycle_status '"
+              + nz(native0.getLifecycleStatus()) + "').");
+      boolean early = native0.getStartsAt() != null && Instant.now().isBefore(native0.getStartsAt());
+      return ResponseEntity.status(403).body(Map.of("error", early
+          ? "This challenge isn't open for entries yet." : "Entries for this challenge have closed."));
     }
 
     String division = firstNonBlank(str(entry.get("division_id")), str(entry.get("division")));
@@ -564,7 +596,7 @@ public class SubmitChallengeEntryController {
         && !challenge.getSubmissionEndsAt().isAfter(Instant.now());
     boolean closed = gates.isEntryBlocked(nz(entry.getChallengeId()))
         || deadlinePassed
-        || (challenge != null && !"entry_open".equals(nz(challenge.getLifecycleStatus())));
+        || (challenge != null && !com.fiftythree.challenges.lifecycle.ChallengeLifecycle.takesEntries(challenge, Instant.now()));
     if (closed) {
       audit.participationDenied(nz(entry.getChallengeId()), "", email,
           "submitChallengeEntry update rejected: this challenge is closed for entries.");

@@ -41,7 +41,9 @@ public final class BrandedEmail {
 
   public BrandedEmail(String siteUrl) {
     this.siteUrl = siteUrl == null || siteUrl.isBlank() ? "https://53challenges.com" : siteUrl.replaceAll("/+$", "");
-    this.logoUrl = this.siteUrl + "/brand/53-challenges-logo.png";
+    // The same emblem as the site header (Admin > Branding), kept on this
+    // site so emails don't depend on where the branding upload is stored.
+    this.logoUrl = this.siteUrl + "/brand/53-challenges-emblem.png";
   }
 
   /** The HTML version of a plain-text email. */
@@ -110,7 +112,7 @@ public final class BrandedEmail {
         + "<tr><td style=\"background:" + INDIGO + ";background-image:linear-gradient(135deg," + BLUE + " 0%,"
         + VIOLET + " 60%," + PINK + " 100%);border-radius:20px 20px 0 0;padding:26px 32px;\">"
         + "<a href=\"" + esc(siteUrl) + "\" style=\"text-decoration:none;\">"
-        + "<img src=\"" + esc(logoUrl) + "\" alt=\"53 Challenges\" height=\"52\" style=\"display:block;height:52px;"
+        + "<img src=\"" + esc(logoUrl) + "\" alt=\"53 Challenges\" width=\"81\" height=\"80\" style=\"display:block;width:81px;height:80px;"
         + "border:0;\"></a></td></tr>"
         // Card
         + "<tr><td style=\"background:#ffffff;border-radius:0 0 20px 20px;padding:34px 32px 30px;"

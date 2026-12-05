@@ -1,20 +1,20 @@
 import { GraduationCap, Image as ImageIcon, ExternalLink } from 'lucide-react';
 import { SITE_CONFIG } from '@/lib/siteConfig';
 
+// 53 Classes runs on its own site and database now, so the dashboard only
+// points to it: one slim banner each, no class data.
 const PORTALS = [
   {
-    name: '53 Classes',
-    tagline: 'Learn the craft',
-    body: 'Live and online classes across art, music, writing and more — taught by working creatives.',
-    cta: 'Explore classes',
+    name: 'Learn the craft at 53 Classes',
+    body: 'Live and online classes taught by working creatives.',
+    cta: 'Visit 53classes.com',
     href: SITE_CONFIG.classesDomain,
     icon: GraduationCap,
     color: '#0a8882',
   },
   {
-    name: '53 Gallery',
-    tagline: 'Show your work',
-    body: 'A curated home for finished work — browse the gallery and see what creators across Australia are making.',
+    name: 'Show your work in 53 Gallery',
+    body: 'See what creators across Australia are making.',
     cta: 'Visit the gallery',
     href: SITE_CONFIG.galleryDomain,
     icon: ImageIcon,
@@ -22,42 +22,33 @@ const PORTALS = [
   },
 ];
 
-/** Cross-promotion for the other 53 portals, shown on the dashboard Home tab. */
+/** Slim links to the other 53 sites, at the foot of the dashboard Home tab. */
 export default function PortalPromo() {
   return (
-    <section>
-      <h2 className="text-lg font-bold text-slate-900">More from the 53 network</h2>
-      <p className="mt-1 text-sm text-slate-500">Your 53 Challenges account works across all of it.</p>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        {PORTALS.map((p) => (
-          <a
-            key={p.name}
-            href={p.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+    <section aria-label="More from the 53 network" className="grid gap-3 lg:grid-cols-2">
+      {PORTALS.map((p) => (
+        <a
+          key={p.name}
+          href={p.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm transition hover:border-slate-300 hover:shadow-md"
+        >
+          <span
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg"
+            style={{ backgroundColor: `${p.color}1a`, color: p.color }}
           >
-            <span
-              className="grid h-10 w-10 place-items-center rounded-xl"
-              style={{ backgroundColor: `${p.color}1a`, color: p.color }}
-            >
-              <p.icon className="h-5 w-5" />
-            </span>
-            <p className="mt-3 text-xs font-bold uppercase tracking-wide" style={{ color: p.color }}>
-              {p.tagline}
-            </p>
-            <h3 className="mt-0.5 text-lg font-bold text-slate-900">{p.name}</h3>
-            <p className="mt-1 text-sm text-slate-500">{p.body}</p>
-            <span
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold text-white"
-              style={{ backgroundColor: p.color }}
-            >
-              {p.cta} <ExternalLink className="h-4 w-4" />
-            </span>
-          </a>
-        ))}
-      </div>
+            <p.icon className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-slate-900">{p.name}</span>
+            <span className="block truncate text-xs text-slate-500">{p.body}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold" style={{ color: p.color }}>
+            {p.cta} <ExternalLink className="h-3.5 w-3.5" />
+          </span>
+        </a>
+      ))}
     </section>
   );
 }

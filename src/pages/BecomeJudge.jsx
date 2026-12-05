@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Gavel, Loader2, CheckCircle2, ShieldCheck, Users, UploadCloud, X, FileText, Film, Image as ImageIcon } from 'lucide-react';
 import { challengeApi } from '@/lib/challengeApi';
 import {
@@ -15,10 +15,18 @@ import { FadeUp, Letters, Stagger, StaggerItem } from '@/components/animations/e
 import { uploadFile } from '@/lib/uploadFile';
 
 export default function BecomeJudge() {
+  // A host's nominated judge arrives from their email with these filled in.
+  const [params] = useSearchParams();
+  const nomination = params.get('nominated') ? {
+    requestId: params.get('for') || '',
+    challenge: params.get('challenge') || '',
+    host: params.get('host') || '',
+  } : null;
+  const [joined, setJoined] = useState(false);
   const [form, setForm] = useState({
-    name: '', email: '', phone: '', state: '', categories: [], experience: '', availability: [],
+    name: nomination ? params.get('name') || '' : '', email: nomination ? params.get('email') || '' : '', phone: '', state: '', categories: [], experience: '', availability: [],
     current_role: '', organisation: '', years_experience: '', previous_judging_experience: '',
-    portfolio_url: '', supporting_links: '', conflict_of_interest: '', consent_fair_judging: false, consent_contact: false,
+    portfolio_url: '', supporting_links: '', conflict_of_interest: '', consent_fair_judging: false, consent_policies: false, consent_contact: false,
   });
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -109,6 +117,7 @@ export default function BecomeJudge() {
     if (!form.experience.trim()) errs.experience = 'Please describe your relevant experience.';
     if (uploads.length === 0) errs.uploads = 'Please attach at least one piece of supporting material.';
     if (!form.consent_fair_judging) errs.consent_fair_judging = 'Please confirm the declaration.';
+    if (!form.consent_policies) errs.consent_policies = 'Please agree to the policies.';
     if (!form.consent_contact) errs.consent_contact = 'Please agree to be contacted.';
     if (!emailToken) errs.email_verification = 'Please verify your email address with the code we send you.';
     setErrors(errs);
@@ -146,6 +155,9 @@ export default function BecomeJudge() {
         previous_judging_experience: form.previous_judging_experience.trim(),
         portfolio_url: form.portfolio_url.trim(),
         conflict_of_interest: form.conflict_of_interest.trim(),
+        consent_fair_judging: !!form.consent_fair_judging,
+        consent_policies: !!form.consent_policies,
+        consent_contact: !!form.consent_contact,
         supporting_links: form.supporting_links.trim(),
         supporting_files: sentFiles.map((f) => ({ name: f.name, url: f.url })),
         // Attached supporting material is submitted as the applicant's works.
@@ -163,6 +175,7 @@ export default function BecomeJudge() {
         // The server refuses the application without this one-use token from
         // the emailed code ("Email verification required").
         verification_token: emailToken,
+        ...(nomination ? { nominated_for: nomination.requestId } : {}),
       });
       if (!result.success) {
         if (result.duplicate) {
@@ -173,6 +186,8 @@ export default function BecomeJudge() {
         return;
       }
       // The server records the application on the judges register itself.
+      // A host's nominated judge is a judge straight away.
+      setJoined(!!result.joined);
       setDone(true);
     } catch (err) {
       setError(err?.message || 'Something went wrong. Please try again.');
@@ -186,10 +201,17 @@ export default function BecomeJudge() {
       <div className="container-tight py-20">
         <div className="mx-auto max-w-lg rounded-3xl border border-border bg-card p-10 text-center">
           <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
-          <h1 className="mt-5 font-heading text-3xl font-extrabold">Application received</h1>
-          <p className="mt-3 text-muted-foreground">
-            Thanks {form.name.split(' ')[0]}! Our team reviews every judge application. We'll be in touch by email once your expertise and availability have been reviewed.
-          </p>
+          <h1 className="mt-5 font-heading text-3xl font-extrabold">{joined ? "You're a 53 Challenges judge" : 'Application received'}</h1>
+          {joined ? (
+            <p className="mt-3 text-muted-foreground">
+              Thanks {form.name.split(' ')[0]}! You've joined as a judge{nomination?.challenge ? <> for <strong>{nomination.challenge}</strong></> : ''}. We'll email
+              your judging invitation when the challenge is set up; you accept it in your <Link to="/judge" className="text-primary underline">Judging Control Room</Link>.
+            </p>
+          ) : (
+            <p className="mt-3 text-muted-foreground">
+              Thanks {form.name.split(' ')[0]}! Our team reviews every judge application. We'll be in touch by email once your expertise and availability have been reviewed.
+            </p>
+          )}
           <Button className="mt-6" onClick={() => {
             setDone(false);
             setErrors({});
@@ -198,7 +220,7 @@ export default function BecomeJudge() {
             setForm({
               name: '', email: '', phone: '', state: '', categories: [], experience: '', availability: [],
               current_role: '', organisation: '', years_experience: '', previous_judging_experience: '',
-              portfolio_url: '', supporting_links: '', conflict_of_interest: '', consent_fair_judging: false, consent_contact: false,
+              portfolio_url: '', supporting_links: '', conflict_of_interest: '', consent_fair_judging: false, consent_policies: false, consent_contact: false,
             });
           }}>
             Submit another application
@@ -227,6 +249,17 @@ export default function BecomeJudge() {
           </Stagger>
         </AnimatedSection>
 
+        {nomination && (
+          <div id="nomination-banner" className="mt-8 rounded-2xl border border-primary/40 bg-primary/10 p-5">
+            <p className="font-semibold">
+              {nomination.host || 'A host'} has asked you to judge{nomination.challenge ? <> <strong>{nomination.challenge}</strong></> : ' their challenge'}.
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Fill in your details below, confirm your email and agree to the policies. You'll be a 53 Challenges judge as soon as
+              you submit, and we'll send your judging invitation when the challenge is set up.
+            </p>
+          </div>
+        )}
         <form onSubmit={submit} className="mt-8 space-y-6 rounded-3xl border border-border bg-card p-8">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -388,6 +421,22 @@ export default function BecomeJudge() {
               <span>I confirm I will declare any conflicts of interest and judge fairly and independently. <span className="text-destructive">*</span></span>
             </label>
             {errors.consent_fair_judging && <p className="mt-1 text-xs text-destructive">{errors.consent_fair_judging}</p>}
+            <label className="mt-3 flex items-start gap-2.5 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.consent_policies}
+                onChange={(e) => setField('consent_policies', e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-border accent-primary"
+              />
+              <span>
+                I agree to the 53 Challenges child-safety, code of conduct and{' '}
+                <Link to="/privacy-policy" className="text-primary underline">privacy</Link> policies, and the judging
+                rules: I judge entries blind, never contact entrants (including children) directly, keep entries and
+                scores confidential, and report any safety concern to 53 Challenges straight away.{' '}
+                <span className="text-destructive">*</span>
+              </span>
+            </label>
+            {errors.consent_policies && <p className="mt-1 text-xs text-destructive">{errors.consent_policies}</p>}
           </div>
 
           {/* Consent */}
@@ -416,7 +465,7 @@ export default function BecomeJudge() {
           {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">{error}</p>}
 
           <Button type="submit" disabled={submitting || uploading} className="w-full grad-bg text-white">
-            {uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading files…</> : submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Submitting…</> : 'Submit application'}
+            {uploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading files…</> : submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Submitting…</> : nomination ? 'Join as a judge' : 'Submit application'}
           </Button>
         </form>
       </div>

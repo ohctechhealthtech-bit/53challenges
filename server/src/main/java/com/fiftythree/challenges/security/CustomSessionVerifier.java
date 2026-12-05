@@ -44,6 +44,13 @@ public class CustomSessionVerifier {
   private final ObjectMapper mapper = new ObjectMapper();
   private final byte[] key;
 
+  private java.time.Clock clock = java.time.Clock.systemUTC();
+
+  /** For tests: a fixed token minted in the past is checked as of its own time. */
+  void setClock(java.time.Clock clock) {
+    this.clock = clock;
+  }
+
   public CustomSessionVerifier(@Value("${app.session.legacy-key:}") String apiKey) {
     this(apiKey, "");
   }
@@ -147,7 +154,7 @@ public class CustomSessionVerifier {
       JsonNode json = mapper.readTree(payload);
       String email = json.path("email").asText("").toLowerCase().trim();
       long exp = json.path("exp").asLong(0);
-      if (email.isEmpty() || exp <= 0 || Instant.now().getEpochSecond() >= exp) {
+      if (email.isEmpty() || exp <= 0 || clock.instant().getEpochSecond() >= exp) {
         return null;
       }
       return new Session(email, json.path("name").asText(""), json.path("uid").asText(""),

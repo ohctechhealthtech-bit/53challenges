@@ -61,6 +61,13 @@ public class AdminProxyController {
     this.operationsActions = a;
   }
 
+  private com.fiftythree.challenges.automation.AutomationAdminActions automationActions;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setAutomationActions(com.fiftythree.challenges.automation.AutomationAdminActions a) {
+    this.automationActions = a;
+  }
+
   @org.springframework.beans.factory.annotation.Autowired
   public void setResultsActions(com.fiftythree.challenges.results.ResultsAdminActions a) {
     this.resultsActions = a;
@@ -133,6 +140,10 @@ public class AdminProxyController {
     // Judges, panels and scoring too (Phase 4).
     if (judgingActions != null && judgingActions.handles(action)) {
       return judgingActions.handle(action, params, actor);
+    }
+    // Voting close and finalist selection (competition automation, phase 1).
+    if (automationActions != null && automationActions.handles(action)) {
+      return automationActions.handle(action, params, actor);
     }
     // Results, ties and winners (Phase 4).
     if (resultsActions != null && resultsActions.handles(action)) {

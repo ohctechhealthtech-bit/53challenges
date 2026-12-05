@@ -100,9 +100,21 @@ export function buildScreens(answers = {}, ctx = {}) {
   });
 
   screens.push({
+    key: 'prizes', phase: 'format',
+    question: 'What will the winners get?',
+    hint: 'Use our standard prize, or tell us the prizes you will provide.',
+  });
+
+  screens.push({
     key: 'addons', phase: 'format',
     question: 'Would you like us to take care of anything else?',
     hint: 'Add any of these services now, or skip and decide later.',
+  });
+
+  screens.push({
+    key: 'consents', phase: 'format',
+    question: 'Before you send it',
+    hint: 'Please confirm each of these. They keep every challenge safe and fair.',
   });
 
   // Guests give us their contact details first, then verify, then pay.
@@ -141,6 +153,9 @@ function localToday() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+// Keep in step with src/components/host/apply/ConsentsStep.jsx.
+export const HOST_CONSENT_KEYS = ['consent_terms', 'consent_prizes', 'consent_content', 'consent_child_safety', 'consent_review'];
 
 /** Validates a single screen. Returns [] when the screen is complete. */
 export function validateQuestion(key, answers = {}, ctx = {}) {
@@ -237,7 +252,25 @@ export function validateQuestion(key, answers = {}, ctx = {}) {
         add('end_date', 'End date has to be after the start date.');
       }
       if (a.voting_end_date && a.end_date && a.voting_end_date <= a.end_date) {
-        add('voting_end_date', 'Voting has to close after the end date.');
+        add('voting_end_date', 'Voting has to close after entries close.');
+      }
+      if (a.voting_start_date && a.start_date && a.voting_start_date < a.start_date) {
+        add('voting_start_date', "Voting can't open before entries open.");
+      } else if (a.voting_start_date && a.voting_end_date && a.voting_start_date >= a.voting_end_date) {
+        add('voting_start_date', 'Voting has to open before it closes.');
+      }
+      break;
+
+    case 'prizes':
+      if ((a.prize_source || 'standard') === 'own') {
+        const ok = (a.prizes || []).some((p) => filled(p.label) && Number(p.amount) > 0);
+        if (!ok) add('prizes', 'Add at least one prize with a name and a value, or choose the standard prize.');
+      }
+      break;
+
+    case 'consents':
+      for (const c of HOST_CONSENT_KEYS) {
+        if (!a[c]) { add(c, 'Please tick every box to send your request.'); break; }
       }
       break;
 

@@ -10,6 +10,8 @@ import ApplicationFinalStep from '@/components/host/apply/ApplicationFinalStep';
 import GuestDetailsStep from '@/components/host/apply/GuestDetailsStep';
 import EmailVerifyStep from '@/components/host/apply/EmailVerifyStep';
 import PackageStep from '@/components/host/apply/PackageStep';
+import PrizesStep from '@/components/host/apply/PrizesStep';
+import ConsentsStep from '@/components/host/apply/ConsentsStep';
 import { PARTICIPANT_OPTIONS, SCOPE_OPTIONS, SERIES_COUNT_OPTIONS, SERIES_CADENCE_OPTIONS } from '@/components/host/applySteps';
 
 export default function ApplyScreenBody({
@@ -62,6 +64,12 @@ export default function ApplyScreenBody({
 
     case 'dates':
       return <DatesStep answers={answers} set={set} />;
+
+    case 'prizes':
+      return <PrizesStep answers={answers} set={set} />;
+
+    case 'consents':
+      return <ConsentsStep answers={answers} set={set} />;
 
     case 'addons':
       return <AddonPicker value={answers.addons || []} onChange={(v) => set('addons', v)} recommended={defaults.addons} />;

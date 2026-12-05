@@ -6,7 +6,7 @@ import { CONTENT_TYPE_OPTIONS, DEFAULT_CONTENT_TYPE } from '@/lib/contentType';
 
 const CATEGORIES = ['visual-arts', 'photography', 'writing', 'digital-creativity', 'performance-voice', 'open-experimental'];
 const STAGES = ['state', 'national', 'grand_final'];
-const STATUSES = ['draft', 'active', 'voting', 'completed', 'archived'];
+const STATUSES = ['draft', 'active', 'voting', 'judging', 'completed', 'archived'];
 
 const EMPTY = {
   title: '', category: 'visual-arts', brief: '', stage: 'state', state: '', season: '', divisions: [],

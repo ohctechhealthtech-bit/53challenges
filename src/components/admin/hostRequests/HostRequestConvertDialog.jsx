@@ -55,6 +55,8 @@ export default function HostRequestConvertDialog({ open, onOpenChange, requestId
       intro="Prefilled from this request. Adjust anything before creating the challenge."
       onSubmit={(payload) => adminChallengeApi.hostRequestConvert({ id: requestId, challenge: payload })}
       onSaved={onConverted}
+      // The host's own judges who haven't joined yet get their join link again.
+      onResendHostJudges={async () => (await adminChallengeApi.hostRequestInviteJudges({ id: requestId }))?.sent || 0}
     />
   );
 }

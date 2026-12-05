@@ -54,6 +54,13 @@ public class JudgeScoringController {
   private final JsonColumn json;
   private final ObjectMapper mapper;
 
+  private com.fiftythree.challenges.results.ResultsService results;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setResultsService(com.fiftythree.challenges.results.ResultsService results) {
+    this.results = results;
+  }
+
   public JudgeScoringController(
       JudgeRepo judges,
       JudgingPanelRepository panels,
@@ -219,6 +226,15 @@ public class JudgeScoringController {
     if (!"scoring".equals(nz(panel.getStatus()))) {
       return ResponseEntity.status(403).body(Map.of("error", "This panel is not open for scoring."));
     }
+    // Approved results only change through a correction (ResultsService).
+    String competitionId = nz(panel.getCompetitionId());
+    if (results != null && !competitionId.isEmpty()) {
+      try {
+        results.assertScoresMayChange(competitionId);
+      } catch (IllegalArgumentException e) {
+        return ResponseEntity.status(409).body(Map.of("error", e.getMessage()));
+      }
+    }
 
     // The allocation is the authority: no allocation, no score. Panel
     // membership alone is not enough, or a judge could score entries
@@ -266,6 +282,10 @@ public class JudgeScoringController {
       score.setComplianceStatus("open");
     }
     scores.save(score);
+    if (results != null && !competitionId.isEmpty()) {
+      // A submission awaiting approval was made on the old scores.
+      results.scoreChanged(competitionId, email);
+    }
 
     audit(panelId, email, prior == null ? "score_submitted" : "score_resubmitted",
         nz(allocation.getAnonymousId()));

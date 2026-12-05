@@ -23,6 +23,14 @@ public interface UserRepository extends JpaRepository<UserEntity, String> {
   @Query("select u.id from UserEntity u where u.email = :email")
   Optional<String> findIdByEmail(@Param("email") String email);
 
+  /**
+   * Id and role for every row with this address, oldest id first. A list on
+   * purpose: the table has no unique key on email. Runs once per signed-in
+   * request (see CallerResolver.identity).
+   */
+  @Query("select u.id, u.role from UserEntity u where u.email = :email order by u.id asc")
+  List<Object[]> findIdAndRoleByEmail(@Param("email") String email);
+
   /** Admin addresses, for the alerts that go to whoever is on duty. */
   @Query("select u.email from UserEntity u where u.role = 'admin' "
       + "order by u.email asc")

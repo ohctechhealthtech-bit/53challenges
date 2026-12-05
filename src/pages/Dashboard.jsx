@@ -27,6 +27,7 @@ import BrandingSettings from '@/components/dashboard/BrandingSettings';
 import AnimationSettings from '@/components/dashboard/AnimationSettings';
 import HomepageSettings from '@/components/dashboard/HomepageSettings';
 import ViralTab from '@/components/admin/viral/ViralTab';
+import ReadinessDashboardTab from '@/components/readiness/ReadinessDashboardTab';
 
 export default function Dashboard() {
   const { user, isAuthenticated, navigateToLogin } = useAuth();
@@ -151,6 +152,10 @@ export default function Dashboard() {
           openCreate={openCreate}
           onCreateHandled={() => setOpenCreate(false)}
         />
+      )}
+
+      {tab === 'readiness' && (
+        <ReadinessDashboardTab onOpenChallenge={(id) => { setSelected(id); setTab('challenges'); }} />
       )}
 
       {tab === 'requests' && <HostRequestsTab onCounts={setRequestCount} />}

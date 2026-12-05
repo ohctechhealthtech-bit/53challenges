@@ -104,6 +104,50 @@ class HostSideLocalTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void convertingCarriesTheApplicationIntoTheChallengeForm() {
+    Map<String, Object> a = new java.util.LinkedHashMap<>(answers());
+    a.put("challenge_description", "Show your best shot.");
+    a.put("category", "photography");
+    a.put("divisions", List.of("teens", "adults"));
+    a.put("accepted_entry_types", List.of("image"));
+    a.put("participant_range", "50_250");
+    a.put("voting_start_date", "2027-02-01");
+    a.put("host_judges", List.of(Map.of("name", "Jo", "email", "Jo@Judge.com")));
+    a.put("prizes", List.of(Map.of("label", "1st Place", "amount", 250, "type", "cash"),
+        Map.of("label", "Runner-up", "amount", 50, "type", "non_cash")));
+    for (String c : List.of("consent_terms", "consent_prizes", "consent_content", "consent_child_safety", "consent_review")) {
+      a.put(c, true);
+    }
+    var nominations = mock(HostJudgeNominations.class);
+    when(nominations.status(any())).thenReturn(List.of(Map.of("name", "Jo", "email", "jo@judge.com", "status", "joined")));
+    admin.setNominations(nominations);
+    var pushed = push.push(a, null, 0);
+    push.markSubmitted(pushed.requestId(), a);
+    var prefill = (Map<String, Object>) ((Map<String, Object>) admin.data("hostRequests.convertPrefill",
+        Map.of("id", pushed.requestId()), "admin")).get("prefill");
+    assertEquals("Big Photo", prefill.get("title"));
+    assertEquals("2027-02-01", prefill.get("voting_start_date"));
+    assertEquals("[\"teens\",\"adults\"]", prefill.get("age_divisions").toString());
+    // Jo has joined as a judge, so she starts chosen.
+    assertEquals(List.of("jo@judge.com"), prefill.get("judge_emails"));
+    assertEquals(1L, ((Number) prefill.get("judges_required")).longValue());
+    assertEquals("host_managed", prefill.get("content_type"));
+    var readiness = (com.fasterxml.jackson.databind.JsonNode) prefill.get("readiness");
+    assertEquals(150, readiness.path("structure").path("expected_entries").asInt());
+    assertEquals(25000, readiness.path("finance").path("prizes").get(0).path("amount_cents").asInt());
+    assertEquals("confirmed", readiness.path("finance").path("prizes").get(0).path("funding_status").asText());
+    assertEquals("non_cash", readiness.path("finance").path("prizes").get(1).path("type").asText());
+    assertEquals("host@org.com", readiness.path("host_emails").get(0).asText());
+    assertTrue(((List<String>) prefill.get("consent_ticks")).containsAll(
+        List.of("legal.terms", "legal.policies", "finance.prize_funding", "legal.copyright", "child.messaging", "child.pii")));
+    // Converting keeps the form's helpers out of the challenge itself.
+    admin.data("hostRequests.convert", Map.of("id", pushed.requestId()), "admin");
+    verify(catalog).create(org.mockito.ArgumentMatchers.argThat(m -> !m.containsKey("judge_emails")
+        && !m.containsKey("consent_ticks") && !m.containsKey("host_judges") && m.containsKey("readiness")), org.mockito.ArgumentMatchers.eq("admin"));
+  }
+
+  @Test
   void aMessageIsEmailedAndKeptOnTheRequest() {
     var r = requests.create("ideas", Map.of("working_title", "Poems", "contact_email", "p@q.com"), true, "p@q.com");
     String id = r.path("id").asText();

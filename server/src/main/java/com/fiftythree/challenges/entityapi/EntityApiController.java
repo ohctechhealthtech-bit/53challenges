@@ -110,6 +110,18 @@ public class EntityApiController {
     RowPolicy.Caller who = caller();
     RowPolicy policy = policies.forEntity(entity).read();
 
+    if (SHARED_READS.contains(resolved.name())) {
+      // Public reference data read on every page load (site theme, category
+      // menus): identical for every caller, so served from a 10-second cache.
+      String key = resolved.name() + "|" + q + "|" + sort + "|" + limit + "|" + skip;
+      try {
+        return ResponseEntity.ok(sharedReads.get(key,
+            () -> query(resolved, policy, who, q, sort, limit, skip).stream().map(this::toJson).toList()));
+      } catch (IllegalArgumentException e) {
+        return ResponseEntity.status(400).body(Map.of("error", e.getMessage()));
+      }
+    }
+
     List<?> rows;
     try {
       rows = query(resolved, policy, who, q, sort, limit, skip);
@@ -118,6 +130,26 @@ public class EntityApiController {
     }
     return ResponseEntity.ok(rows.stream().map(this::toJson).toList());
   }
+
+  /** A saved theme or category shows on the next read, not after the TTL. */
+  private void forgetSharedAfterCommit(String entityName) {
+    sharedReads.invalidate(entityName + "|");
+    if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+      org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+          new org.springframework.transaction.support.TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              sharedReads.invalidate(entityName + "|");
+            }
+          });
+    }
+  }
+
+  /** Public to everyone (EntityPolicies: publicRead), so one answer fits all callers. */
+  private static final Set<String> SHARED_READS =
+      Set.of("ChallengeCategory", "Jurisdiction", "SiteSetting", "Subcategory");
+  private final com.fiftythree.challenges.support.ShortCache<List<Object>> sharedReads =
+      new com.fiftythree.challenges.support.ShortCache<>(10_000, 300);
 
   /**
    * The cursor-paged form. Implemented over the same offset query the array
@@ -210,6 +242,9 @@ public class EntityApiController {
     if (resolved == null) {
       return notFound(entity);
     }
+    if (SHARED_READS.contains(resolved.name())) {
+      forgetSharedAfterCommit(resolved.name());
+    }
     RowPolicy.Caller who = caller();
     if (!who.signedIn()) {
       return ResponseEntity.status(401).body(Map.of("error", "Unauthorized"));
@@ -255,6 +290,9 @@ public class EntityApiController {
     if (resolved == null) {
       return notFound(entity);
     }
+    if (SHARED_READS.contains(resolved.name())) {
+      forgetSharedAfterCommit(resolved.name());
+    }
     RowPolicy.Caller who = caller();
     Object row = entityManager.find(resolved.type(), id);
     if (row == null) {
@@ -287,6 +325,9 @@ public class EntityApiController {
     Resolved resolved = resolve(entity);
     if (resolved == null) {
       return notFound(entity);
+    }
+    if (SHARED_READS.contains(resolved.name())) {
+      forgetSharedAfterCommit(resolved.name());
     }
     Object row = entityManager.find(resolved.type(), id);
     if (row == null) {
@@ -546,12 +587,14 @@ public class EntityApiController {
   private RowPolicy.Caller caller() {
     // The SDK sends its credential as a header, so there is no session_token
     // in the body to fall back on here.
+    // Resolved once per request by CallerInterceptor, before the
+    // @Transactional method opened its transaction — a lookup that failed in
+    // here used to poison the transaction and turn the read into a 500.
     String email = caller.email(null);
     if (email == null) {
       return new RowPolicy.Caller(null, null, false);
     }
-    return new RowPolicy.Caller(
-        users.findIdByEmail(email).orElse(null), email, caller.isAdmin(null));
+    return new RowPolicy.Caller(caller.userId(null), email, caller.isAdmin(null));
   }
 
   private Object toJson(Object row) {

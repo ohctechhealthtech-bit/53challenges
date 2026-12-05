@@ -2,6 +2,9 @@ import { UserPlus, Pencil, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fmtDate, fmtFee, statusLabel, titleCase } from './challengeMeta';
 
+// Pre-launch stages are public pages while the status is still Draft.
+const PRELAUNCH_LABELS = { coming_soon: 'Coming Soon', eoi: 'Expressions of Interest', registration_open: 'Registration Open' };
+
 // Rows that share a title and start date: almost always a double-submit, and
 // public pages and queues would show two copies.
 function duplicateKeys(challenges) {
@@ -19,8 +22,8 @@ function statusConflict(c) {
   const now = Date.now();
   const votingEnds = c.voting_end_date ? new Date(c.voting_end_date).getTime() : null;
   const entriesEnd = c.end_date ? new Date(c.end_date).getTime() : null;
-  if (c.status === 'completed' && votingEnds && votingEnds > now) {
-    return `Marked Finished, but voting is set to close ${fmtDate(c.voting_end_date)}`;
+  if (['judging', 'completed'].includes(c.status) && votingEnds && votingEnds > now) {
+    return `Marked ${c.status === 'judging' ? 'Judging' : 'Finished'}, but voting is set to close ${fmtDate(c.voting_end_date)}`;
   }
   if (['open', 'active'].includes(c.status) && entriesEnd && votingEnds && votingEnds < now) {
     return 'Marked open, but its voting already closed';
@@ -79,7 +82,9 @@ export default function ChallengeTable({ challenges, onEdit, onToggleFeatured, o
                 <div className="text-xs text-muted-foreground">{titleCase(c.stage)}</div>
               </td>
               <td className="px-4 py-3">
-                {statusLabel(c.status)}
+                {c.status === 'draft' && PRELAUNCH_LABELS[c.readiness_stage]
+                  ? <>{PRELAUNCH_LABELS[c.readiness_stage]}<div className="text-xs text-muted-foreground">public, before entries</div></>
+                  : statusLabel(c.status)}
                 {statusConflict(c) && (
                   <div className="mt-1 max-w-[180px] text-[11px] font-semibold text-amber-400">{statusConflict(c)}</div>
                 )}

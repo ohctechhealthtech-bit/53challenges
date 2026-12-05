@@ -1,6 +1,6 @@
 import { formatDateTime, prettyList, STATUS_TONE } from './panelMeta';
 
-export default function PanelMembersTable({ members, onOpen, onRemove }) {
+export default function PanelMembersTable({ members, onOpen, onRemove, onResend, resending }) {
   if (!members.length) {
     return <p className="mt-4 text-sm text-muted-foreground">No judges are on this panel yet — invite one below.</p>;
   }
@@ -43,6 +43,15 @@ export default function PanelMembersTable({ members, onOpen, onRemove }) {
                   <div className="text-xs text-muted-foreground">
                     {m.assigned_by_email ? `by ${m.assigned_by_email}` : 'invited by the system'}
                   </div>
+                  {m.status === 'pending' && (
+                    m.invite_emailed_at ? (
+                      <div className="mt-1 text-xs text-success">Email sent {formatDateTime(m.invite_emailed_at)}</div>
+                    ) : (
+                      <div className="mt-1 text-xs text-destructive" title={m.invite_email_error || ''}>
+                        {m.invite_email_error ? 'Invite email failed' : 'No invite email sent'}
+                      </div>
+                    )
+                  )}
                 </td>
                 <td className="px-4 py-3 text-xs text-muted-foreground">{prettyList(m.recused_categories)}</td>
                 <td className="px-4 py-3">
@@ -53,6 +62,15 @@ export default function PanelMembersTable({ members, onOpen, onRemove }) {
                     >
                       View judge
                     </button>
+                    {m.status === 'pending' && onResend && (
+                      <button
+                        onClick={() => onResend(m)}
+                        disabled={resending === m.id}
+                        className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-40"
+                      >
+                        {resending === m.id ? 'Sending…' : m.invite_emailed_at ? 'Resend email' : 'Send invite email'}
+                      </button>
+                    )}
                     <button
                       onClick={() => onRemove(m)}
                       disabled={cancelled}

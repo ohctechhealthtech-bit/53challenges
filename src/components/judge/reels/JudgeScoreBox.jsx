@@ -5,9 +5,10 @@ import { Lock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { judgeApi } from '@/lib/judgeApi';
 import {
-  CRITERIA, MAX_PER_CRITERION, MAX_TOTAL, SCORE_STEP,
-  validateScores, totalOf, loadDraft, saveDraft, clearDraft,
+  CRITERIA, MAX_PER_CRITERION, MAX_TOTAL,
+  validateScores, hasFieldErrors, totalOf, loadDraft, saveDraft, clearDraft,
 } from '@/lib/judgeRubric';
+import ScoreInput from '@/components/judge/ScoreInput';
 
 export default function JudgeScoreBox({ row, roundId, criteria, onScored, onSubmitted }) {
   const entry = row.entry;
@@ -63,17 +64,12 @@ export default function JudgeScoreBox({ row, roundId, criteria, onScored, onSubm
         {list.map((c) => (
           <label key={c.key} className="block">
             <span className="mb-1 block truncate text-[11px] font-semibold text-stone-600">{c.label}</span>
-            <input
-              type="number"
-              min="0"
-              max={MAX_PER_CRITERION}
-              step={SCORE_STEP}
-              inputMode="decimal"
+            <ScoreInput
+              id={`jsb-${entry.id}-${c.key}`}
+              label={c.label}
               disabled={scored}
-              value={values[c.key] ?? ''}
-              onChange={(e) => setVal(c.key, e.target.value)}
-              placeholder="0"
-              aria-label={`${c.label}, 0 to ${MAX_PER_CRITERION}`}
+              value={values[c.key]}
+              onChange={(v) => setVal(c.key, v)}
               className="h-10 w-full rounded-lg border border-stone-300 bg-white text-center text-base font-bold text-stone-900 disabled:bg-stone-100 disabled:text-stone-400"
             />
           </label>
@@ -104,7 +100,7 @@ export default function JudgeScoreBox({ row, roundId, criteria, onScored, onSubm
         {!scored && (
           <Button
             size="sm"
-            disabled={saving}
+            disabled={saving || hasFieldErrors(values)}
             onClick={submit}
             className="bg-orange-600 px-5 text-white hover:bg-orange-700"
           >

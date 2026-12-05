@@ -30,7 +30,7 @@ export default function HallOfFameHero({ count = 0 }) {
         </Reveal>
         <FadeUp as="p" delay={0.25} className="mx-auto mt-5 max-w-xl text-muted-foreground">
           A permanent record of every champion crowned on 53 Challenges. Earned through
-          blind judging, verified by independent audit.
+          blind judging and the public vote, with official results approved before they are announced.
         </FadeUp>
 
         <FadeUp delay={0.35} className="mt-8 flex flex-wrap items-center justify-center gap-3 text-xs font-semibold">
@@ -38,7 +38,7 @@ export default function HallOfFameHero({ count = 0 }) {
             <Sparkles className="h-3.5 w-3.5" /> <CountUp to={count} /> {count === 1 ? 'champion' : 'champions'} inducted
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-4 py-1.5 text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" /> Independently audited
+            <ShieldCheck className="h-3.5 w-3.5" /> Verification shown per result
           </span>
         </FadeUp>
       </div>

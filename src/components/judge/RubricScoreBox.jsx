@@ -7,9 +7,10 @@ import { Loader2, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { judgeApi } from '@/lib/judgeApi';
 import {
-  MAX_PER_CRITERION, SCORE_STEP, MAX_TOTAL, CRITERIA,
-  validateScores, totalOf, loadDraft, saveDraft, clearDraft,
+  MAX_TOTAL, CRITERIA,
+  validateScores, hasFieldErrors, totalOf, loadDraft, saveDraft, clearDraft,
 } from '@/lib/judgeRubric';
+import ScoreInput from '@/components/judge/ScoreInput';
 
 export default function RubricScoreBox({ entry, roundId, criteria, compact = false, onSubmitted }) {
   const list = criteria?.length ? criteria : CRITERIA;
@@ -67,18 +68,15 @@ export default function RubricScoreBox({ entry, roundId, criteria, compact = fal
             <label htmlFor={`score-${entry.id}-${c.key}`} className={`${compact ? 'text-xs' : 'text-sm'} font-medium`}>
               {c.label}
             </label>
-            <input
-              id={`score-${entry.id}-${c.key}`}
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={MAX_PER_CRITERION}
-              step={SCORE_STEP}
-              value={values[c.key] ?? ''}
-              onChange={(e) => setScore(c.key, e.target.value)}
-              className="c53-input w-20 text-right"
-              aria-label={`${c.label}, 0 to ${MAX_PER_CRITERION}`}
-            />
+            <div className="w-20 text-right">
+              <ScoreInput
+                id={`score-${entry.id}-${c.key}`}
+                label={c.label}
+                value={values[c.key]}
+                onChange={(v) => setScore(c.key, v)}
+                className="c53-input w-20 text-right"
+              />
+            </div>
           </div>
         ))}
       </div>
@@ -86,7 +84,7 @@ export default function RubricScoreBox({ entry, roundId, criteria, compact = fal
         <p className={`${compact ? 'text-xs' : 'text-sm'} text-muted-foreground`}>
           Total <span className="font-heading font-bold text-foreground">{totalOf(values)}</span> / {MAX_TOTAL}
         </p>
-        <Button size="sm" onClick={submit} disabled={saving}>
+        <Button size="sm" onClick={submit} disabled={saving || hasFieldErrors(values)}>
           {saving && <Loader2 className="h-4 w-4 animate-spin" />} Submit score
         </Button>
       </div>

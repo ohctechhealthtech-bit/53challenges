@@ -44,6 +44,13 @@ public class ChallengeVotesController {
     this.caller = caller;
   }
 
+  private com.fiftythree.challenges.judging.JudgeConflictService judgeConflict;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setJudgeConflict(com.fiftythree.challenges.judging.JudgeConflictService judgeConflict) {
+    this.judgeConflict = judgeConflict;
+  }
+
   @PostMapping("/api/apps/{appId}/functions/challengeVotes")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -122,10 +129,14 @@ public class ChallengeVotesController {
     List<String> votedEntryIds =
         email.isEmpty() ? new ArrayList<>() : votes.votedEntryIds(challengeId, email);
 
+    // Only ever about the caller: whether they judge this challenge, so the
+    // page can say so instead of offering Enter and Vote the server refuses.
+    boolean isJudge = !email.isEmpty() && judgeConflict != null && judgeConflict.judges(challengeId, email);
     return Map.of(
         "votedEntryIds", votedEntryIds,
         "counts", counts,
-        "excludedCount", votes.countExcluded(challengeId));
+        "excludedCount", votes.countExcluded(challengeId),
+        "isJudge", isJudge);
   }
 
   private static String str(Object v) {

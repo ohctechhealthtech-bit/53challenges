@@ -168,7 +168,7 @@ public class HostIdeaService {
       "company_name", "website", "industry", "contact_name", "contact_email",
       "phone", "working_title", "challenge_type", "main_goal", "description",
       "participants", "expected_participants", "geographic_scope",
-      "launch_timeframe", "start_date", "end_date", "voting_end_date",
+      "launch_timeframe", "start_date", "end_date", "voting_start_date", "voting_end_date",
       "cover_image", "category", "age_divisions", "accepted_entry_types",
       "budget_range", "prize_format", "additional_notes", "heard_about");
 

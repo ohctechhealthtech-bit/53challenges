@@ -53,7 +53,8 @@ export default function AcceptedAssignmentCard({ row, scopeKey, onRespond, onJud
         </Button>
       </div>
 
-      {!attested && !gateOpen && (
+      {/* Only asked when there is something to score (it is normally given on accepting). */}
+      {!attested && !gateOpen && remaining > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gold/40 bg-gold/10 p-4">
           <ShieldAlert className="h-5 w-5 shrink-0 text-gold" />
           <p className="flex-1 text-sm">
@@ -72,7 +73,9 @@ export default function AcceptedAssignmentCard({ row, scopeKey, onRespond, onJud
       )}
 
       {entries === 0 ? (
-        <p className="text-sm text-muted-foreground">No entries available to score yet.</p>
+        <p className="text-sm text-muted-foreground">No entries to score yet. We'll show them here once voting opens for judging.</p>
+      ) : remaining === 0 ? (
+        <p className="text-sm text-muted-foreground">All {entries} entr{entries === 1 ? 'y' : 'ies'} scored. Nothing waiting for you.</p>
       ) : (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-secondary p-4">
           <p className="flex-1 text-sm">

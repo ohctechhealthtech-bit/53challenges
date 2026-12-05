@@ -45,8 +45,11 @@ public class AuditCompetitionController {
 
   private static final Logger log = LoggerFactory.getLogger(AuditCompetitionController.class);
 
-  /** Every one must be ticked before a competition can be signed off. */
-  private static final List<String> REQUIRED_CHECKS = List.of(
+  /**
+   * Every one must be ticked before a competition can be signed off. Public so
+   * the results badge ({@code ResultVerification}) checks the same list.
+   */
+  public static final List<String> REQUIRED_CHECKS = List.of(
       "scores_recomputed",
       "blind_judging_confirmed",
       "conflict_exclusions_confirmed",

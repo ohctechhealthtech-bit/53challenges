@@ -32,6 +32,31 @@ export function validateScores(values) {
   return null;
 }
 
+// ── As-you-type checks for one score field ─────────────────────────
+// A score is at most two digits with an optional ".5" (0–25), so anything
+// longer, a second decimal point, a minus sign or an "e" is refused at the
+// keystroke instead of being found only on save.
+const SCORE_SHAPE = /^\d{0,2}(\.\d?)?$/;
+
+/** The text to keep for a typed score, or null to refuse the keystroke. */
+export function acceptScoreInput(raw) {
+  const s = String(raw ?? '').replace(',', '.').trim();
+  return SCORE_SHAPE.test(s) ? s : null;
+}
+
+/** What is wrong with one field's current text, or '' when it is fine or empty. */
+export function scoreFieldError(raw) {
+  const s = String(raw ?? '').trim();
+  if (s === '' || s === '.') return '';
+  const v = Number(s);
+  if (!Number.isFinite(v)) return 'Numbers only';
+  if (v > MAX_PER_CRITERION) return `Max ${MAX_PER_CRITERION}`;
+  if (Math.round(v * 2) !== v * 2) return 'Use whole or .5';
+  return '';
+}
+
+export const hasFieldErrors = (values) => CRITERIA.some((c) => scoreFieldError(values[c.key]));
+
 export const totalOf = (values) =>
   CRITERIA.reduce((sum, c) => sum + (Number(values[c.key]) || 0), 0);
 

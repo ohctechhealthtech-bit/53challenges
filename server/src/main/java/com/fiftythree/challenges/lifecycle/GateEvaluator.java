@@ -58,6 +58,18 @@ import org.springframework.stereotype.Service;
 @Service
 public class GateEvaluator {
 
+  private org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> readinessGuard;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setReadinessGuard(
+      org.springframework.beans.factory.ObjectProvider<com.fiftythree.challenges.readiness.StageGateGuard> g) {
+    this.readinessGuard = g;
+  }
+
+  private com.fiftythree.challenges.readiness.StageGateGuard readinessGuard() {
+    return readinessGuard == null ? null : readinessGuard.getIfAvailable();
+  }
+
   private static final Logger log = LoggerFactory.getLogger(GateEvaluator.class);
 
   /** The stage gates, earliest to latest. Order is the sequential dependency. */
@@ -427,6 +439,15 @@ public class GateEvaluator {
     int currentIdx = LIFECYCLE_ORDER.indexOf(current);
     int targetIdx = LIFECYCLE_ORDER.indexOf(target);
     if (targetIdx <= currentIdx) {
+      return;
+    }
+    // Readiness: a passed legal gate does not by itself open a challenge to
+    // the public; its readiness stage gate must pass too. When it does not,
+    // the challenge stays where it is (audit-logged) and opens through the
+    // readiness panel once its blockers are resolved.
+    var guard = readinessGuard();
+    if (guard != null && targetIdx >= LIFECYCLE_ORDER.indexOf("published")
+        && !guard.allows(cid, "voting_open".equals(target) ? "voting" : "active", "lifecycle", "lifecycle." + gateCode)) {
       return;
     }
     challenge.setLifecycleStatus(target);

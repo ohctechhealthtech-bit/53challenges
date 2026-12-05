@@ -73,7 +73,32 @@ const keyOf = (label) => String(label || '').toLowerCase().replace(/[^a-z0-9]+/g
  * joint winners and how a remaining tie is settled. Read-only once the
  * challenge is published (the rules are then locked and versioned).
  */
-export default function CompetitionRulesFields({ value, onChange, locked = false, version = 0, compact = false }) {
+/**
+ * The platform's fixed tie rule: equal final scores go to the entry with more
+ * counted public votes, and if those are equal too, to the entry submitted
+ * first. That always settles it, with nobody choosing.
+ */
+export const STANDARD_TIES = {
+  tie_break_primary: 'public_votes',
+  tie_break_secondary: 'earliest_submission',
+  joint_winners_allowed: false,
+  unresolved_tie_method: 'manual_review',
+};
+export const STANDARD_TIE_TEXT = 'If two entries tie, the one with more public votes wins. If their votes are equal too, the entry submitted first wins.';
+const isStandardTies = (r) => Object.entries(STANDARD_TIES).every(([k, v]) => r[k] === v);
+
+/** One award decided by judges + public over all entries, with the fixed tie rule: the usual set-up. */
+export const SINGLE_AWARD_RULES = {
+  ...DEFAULT_RULES,
+  ...STANDARD_TIES,
+  awards: [{ key: 'official', label: 'Winner', basis: 'combined', places: 1, division: '' }],
+};
+
+// section: 'awards' shows only the award categories (and every rule problem,
+// so none hides in a folded part); 'ties' only the tie-break settings.
+export default function CompetitionRulesFields({ value, onChange, locked = false, version = 0, compact = false, section, fixedTies = false }) {
+  const showAwards = section !== 'ties';
+  const showTies = section !== 'awards';
   const r = normaliseRules(value);
   const set = (k, v) => onChange({ ...r, [k]: v });
   const setAward = (i, k, v) => {
@@ -86,12 +111,28 @@ export default function CompetitionRulesFields({ value, onChange, locked = false
   };
   const removeAward = (i) => onChange({ ...r, awards: r.awards.filter((_, j) => j !== i) });
   const problems = rulesProblems(r);
+  if (section === 'ties' && fixedTies) {
+    const standard = isStandardTies(r);
+    return (
+      <div className="rounded-xl border border-border p-3">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Ties</p>
+        <p className="mt-1 text-sm">{STANDARD_TIE_TEXT}</p>
+        {!standard && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800">
+            <span>This challenge was saved with a different tie rule.</span>
+            {!locked && <button type="button" onClick={() => onChange({ ...r, ...STANDARD_TIES })} className="font-semibold text-primary hover:underline">Use the standard rule</button>}
+            {locked && <span>It is locked because entrants were told it.</span>}
+          </div>
+        )}
+      </div>
+    );
+  }
   const input = 'c53-input';
 
   return (
     <fieldset disabled={locked} className="space-y-3 rounded-xl border border-border p-3">
       <legend className="px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-        How winners are decided
+        {section === 'ties' ? 'Ties' : section === 'awards' ? 'Award categories' : 'How winners are decided'}
       </legend>
       {locked && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -99,7 +140,7 @@ export default function CompetitionRulesFields({ value, onChange, locked = false
         </p>
       )}
 
-      <div className="space-y-2">
+      {showAwards && <div className="space-y-2">
         {r.awards.map((a, i) => (
           <div key={i} className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[1.4fr_1fr_0.6fr_0.9fr_auto] sm:items-end">
             <label className="text-xs font-semibold text-muted-foreground">Award
@@ -139,9 +180,9 @@ export default function CompetitionRulesFields({ value, onChange, locked = false
             <Plus className="h-4 w-4" /> Add an award category
           </button>
         )}
-      </div>
+      </div>}
 
-      <div className="grid gap-2 sm:grid-cols-2">
+      {showTies && <div className="grid gap-2 sm:grid-cols-2">
         <label className="text-xs font-semibold text-muted-foreground">Tie-break, first
           <select className={input} value={r.tie_break_primary} onChange={(e) => set('tie_break_primary', e.target.value)}>
             {TIE_BREAKS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -166,14 +207,14 @@ export default function CompetitionRulesFields({ value, onChange, locked = false
               .map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
           </select>
         </label>
-      </div>
-      {problems.length > 0 && !locked && (
+      </div>}
+      {showAwards && problems.length > 0 && !locked && (
         <ul className="list-disc pl-5 text-xs text-destructive">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
       )}
-      <p className="text-xs text-muted-foreground">
+      {showTies && <p className="text-xs text-muted-foreground">
         Equal scores share a place (1, 1, 3). The tie-breaks apply in order; anything still tied is settled only as chosen above.
         These rules are shown to participants and lock when the challenge is published.
-      </p>
+      </p>}
     </fieldset>
   );
 }

@@ -153,6 +153,46 @@ export const challengeApi = {
     } catch { /* unknown or not public */ }
     return null;
   },
+  // Winners recorded and published from the admin Results tab. Until the
+  // results are published the server answers { published: false, winners: [] }.
+  async getPublishedResults(challenge_id) {
+    if (!challenge_id) return { published: false, winners: [] };
+    return cachedCall(`results:published:${challenge_id}`, READ_TTL_MS, async () => {
+      try {
+        const res = await base44.functions.invoke('challengeEngine', { action: 'results', challenge_id });
+        const d = res.data || res || {};
+        return { ...d, winners: d.winners || [] };
+      } catch {
+        return { published: false, winners: [] };
+      }
+    });
+  },
+  // First places of every published result, newest first (Hall of Fame).
+  async listPublishedChampions() {
+    return cachedCall('results:champions', READ_TTL_MS, async () => {
+      try {
+        const res = await base44.functions.invoke('challengeEngine', { action: 'champions' });
+        return (res.data || res || {}).champions || [];
+      } catch {
+        return [];
+      }
+    });
+  },
+  // Result badges for up to 100 challenges, decided on the server from
+  // approval and audit records: { [id]: { level, since } }. Level "none" (or a
+  // missing id) means no badge.
+  async getVerification(challenge_ids = []) {
+    const ids = [...new Set(challenge_ids.filter(Boolean))].slice(0, 100);
+    if (!ids.length) return {};
+    return cachedCall(`results:verification:${ids.join(',')}`, READ_TTL_MS, async () => {
+      try {
+        const res = await base44.functions.invoke('challengeEngine', { action: 'verification', challenge_ids: ids });
+        return (res.data || res || {}).verification || {};
+      } catch {
+        return {};
+      }
+    });
+  },
   // Live vote totals from this app's Vote entity (same source as the challenge
   // page), cached 60s. Returns { [challenge_id]: number }.
   async liveVoteTotals(ids) {

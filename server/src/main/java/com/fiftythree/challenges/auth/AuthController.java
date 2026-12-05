@@ -144,7 +144,14 @@ public class AuthController {
           "error", "Too many sign-in attempts. Please wait a few minutes and try again."));
     }
 
-    var user = accounts.login(email, request.password()).orElse(null);
+    com.fiftythree.challenges.auth.AuthenticatedUser user;
+    try {
+      user = accounts.login(email, request.password()).orElse(null);
+    } catch (LocalAccountService.LoginBusyException busy) {
+      // A burst of sign-ins: say so, rather than "wrong password".
+      return ResponseEntity.status(503).header("Retry-After", "5").body(Map.of(
+          "error", "Sign-in is busy right now. Please try again in a few seconds."));
+    }
     if (user == null) {
       // One message for both "no such account" and "wrong password", so the
       // endpoint cannot be used to enumerate registered addresses.

@@ -19,4 +19,10 @@ public interface CompetitionAssignmentQueryRepository
       + "and a.judgeEmail = :email and a.status = 'active'")
   List<CompetitionAssignmentEntity> findActiveFor(
       @Param("competitionId") String competitionId, @Param("email") String email);
+
+  /** Every assignment on a competition for an address, whatever its role or status. */
+  @Query("select a from CompetitionAssignmentEntity a where a.competitionId = :competitionId "
+      + "and lower(a.judgeEmail) = :email")
+  List<CompetitionAssignmentEntity> findAllFor(
+      @Param("competitionId") String competitionId, @Param("email") String email);
 }

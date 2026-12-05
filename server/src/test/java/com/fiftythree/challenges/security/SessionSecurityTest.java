@@ -54,6 +54,8 @@ class SessionSecurityTest {
   void setUp() {
     when(users.findRoleByEmail("admin@x.com")).thenReturn(Optional.of("admin"));
     when(users.findRoleByEmail("user@x.com")).thenReturn(Optional.of("user"));
+    when(users.findIdAndRoleByEmail("admin@x.com")).thenReturn(java.util.List.<Object[]>of(new Object[] {"a1", "admin"}));
+    when(users.findIdAndRoleByEmail("user@x.com")).thenReturn(java.util.List.<Object[]>of(new Object[] {"u1", "user"}));
     when(denyRepo.existsById(anyString())).thenAnswer(i -> denied.contains(i.<String>getArgument(0)));
     when(denyRepo.save(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> {
       denied.add(((SessionDenylistEntity) i.getArgument(0)).getJti());

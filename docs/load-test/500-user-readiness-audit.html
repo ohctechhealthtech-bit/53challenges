@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>53 Challenges - 500-User Readiness Audit</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; color: #1f2937; line-height: 1.4; }
+  h1 { font-size: 22pt; margin: 0 0 2px; color: #1e2a44; }
+  .sub { color: #6b7280; margin-bottom: 12px; }
+  h2 { font-size: 14pt; color: #1e2a44; margin: 18px 0 6px; }
+  h3 { font-size: 11pt; color: #1e3a8a; margin: 12px 0 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 9.5pt; }
+  th { background: #f1f3f7; text-align: left; }
+  th, td { border: 1px solid #d5d9e2; padding: 5px 7px; vertical-align: top; }
+  .verdict { border: 1.5px solid #b45309; background: #fffbeb; padding: 9px 11px; margin: 8px 0 4px; }
+  .ok { color: #15803d; font-weight: bold; }
+  .bad { color: #b91c1c; font-weight: bold; }
+  .warn { color: #b45309; font-weight: bold; }
+  .note { color: #6b7280; font-size: 8.5pt; }
+  code { font-family: Consolas, monospace; font-size: 9pt; background: #f3f4f6; padding: 0 3px; }
+  pre { font-family: Consolas, monospace; font-size: 8.5pt; background: #f3f4f6; padding: 6px 8px; white-space: pre-wrap; }
+  ul { margin: 4px 0 4px 18px; padding: 0; }
+  li { margin: 2px 0; }
+  .blank td { color: #9ca3af; }
+</style></head><body>
+
+<h1>53 Challenges - 500-User Readiness Audit</h1>
+<div class="sub">Follow-up to the 100-user soak test of 2 December 2026 | Prepared 3 December 2026 | Target: 500 concurrent users on 53challenges.com</div>
+
+<div class="verdict">
+<b>Verdict: everything needed for 500 users is built and ready to deploy in one go. The 500-user test has not run yet.</b><br>
+The bug that stopped the 100-user soak (HTTP 500s for logged-in members on the entity data API) has a code fix,
+the server is sized for 500 users instead of running on default settings, the database load per visitor is
+much lower, and a burst of sign-ins can no longer slow the whole site. All 625 automated tests pass. Everything is in
+upload bundle 59 (jar plus <code>scale-500.sh</code>), ready to install in one go, and is <b>not on the live site yet</b>. The 500-user numbers in section 6 must come from a real run
+after deployment. Until then, treat 500 users as <b>expected, not proven</b>.
+</div>
+
+<h2>1. Status at a glance</h2>
+<table>
+<tr><th style="width:32%">Item from the 100-user report</th><th>What changed</th><th style="width:16%">Status</th></tr>
+<tr><td>Finding 1 - intermittent 500s for members on <code>GET /entities/...</code></td><td>Root cause found in the code and fixed (section 2).</td><td class="ok">Fixed in code</td></tr>
+<tr><td>Finding 2 - 3 dropped connections (EOF) on guest POSTs</td><td>Server now keeps idle connections longer than nginx, and restarts finish requests in flight.</td><td class="ok">Mitigated</td></tr>
+<tr><td>Database pool size and MariaDB <code>wait_timeout</code></td><td>Pool raised from 10 to 40 connections, idle connections pinged every 2 min, retired after 25 min.</td><td class="ok">Fixed in config</td></tr>
+<tr><td>Stamina (60-minute soak)</td><td>New script holds 500 users for 20 min (50 for a full soak).</td><td class="warn">Not yet tested</td></tr>
+<tr><td>Members logging in again every 30 min</td><td>Built into the new script.</td><td class="warn">Not yet tested</td></tr>
+<tr><td>Server health (CPU, memory, DB connections)</td><td>Pool now named <code>challenges-db</code> and logs any connection held over 30 s.</td><td class="warn">Watch during run</td></tr>
+<tr><td>Database load per visitor (not in the 100-user report, needed for 500)</td><td>Signed-in requests read the user table once instead of 3-4 times. Public reads that are the same for everyone are cached for 10 s.</td><td class="ok">Done</td></tr>
+<tr><td>Sign-in burst (lesson from the 53classes 500-user report)</td><td>Password checks capped at CPU cores - 1 at a time. Overflow waits, and after 15 s gets a clear 503 "busy, try again".</td><td class="ok">Mitigated</td></tr>
+<tr><td>Server limits (heap, open files, MariaDB)</td><td><code>scale-500.sh</code> sets heap and open files, and checks MariaDB <code>max_connections</code>, <code>wait_timeout</code> and the session tables.</td><td class="ok">Scripted</td></tr>
+<tr><td>Admin-only data requested by every visitor</td><td>Reviewed. Signed-out visitors get an empty answer without a database query, so the load cost is small. Making standings public is a product decision.</td><td>Open decision</td></tr>
+</table>
+
+<h2>2. Finding 1 - the cause of the members' 500 errors</h2>
+<p>The 100-user report suspected the unprotected <code>users.findIdByEmail</code> call. That was one of two causes; the bigger one was
+in the lookups that <i>were</i> protected.</p>
+<ul>
+<li><b>Caught errors still failed the request.</b> The entity API runs each request inside a database transaction. Before
+answering, it checks who the caller is: session revoked? account suspended? user id? admin? Each check catches its own
+errors, but in Spring a failed query inside a transaction marks the whole transaction "rollback only". The check
+carries on, and then the transaction fails when it finishes, and the user gets a 500 anyway.</li>
+<li><b>That explains the "one per minute per member" pattern.</b> The revocation and suspension checks are cached for
+30 seconds per member. Each time a member's cache runs out, the next entity request does the lookup inside a
+transaction, so if that lookup fails the request fails. That gives a steady rate per member that does not change with
+the total number of users, which is what the report measured. Guests never run these lookups, so they never failed.</li>
+<li><b>Duplicate email rows.</b> The user table has no unique key on email. <code>findIdByEmail</code> expects at most one row,
+so an address with two rows errored on every entity request. Now the first row is used and a warning is logged.</li>
+</ul>
+<h3>The fix</h3>
+<ul>
+<li>The caller is now resolved <b>once per request, before the transaction opens</b> (new <code>CallerInterceptor</code>), and the
+result is reused for the rest of the request. A failed lookup is logged and treated as "not admin". It cannot spoil the
+request any more.</li>
+<li>User id and role come from <b>one query</b> instead of two, and a database fault no longer turns into a 500 there.
+Per signed-in entity request, user-table queries drop from 2-3 to 1. At 500 users that is a real saving.</li>
+<li>The JWT filter's user lookup is reused, so a signed-in request reads the user table once in total.</li>
+<li>New tests cover memoisation, duplicate rows, a database fault and a suspended account.</li>
+</ul>
+<p class="note">One thing the server log should still confirm: why the lookups were failing at all. Likely candidates are a missing
+<code>session_revocation</code> table (<code>migration/ddl/011-session-revocation.sql</code> is a separate script) or stale pool connections.
+The fix removes the 500 either way, but a missing table would still log a warning once.</p>
+
+<h2>3. Capacity settings for 500 users</h2>
+<table>
+<tr><th style="width:30%">Setting</th><th style="width:18%">Before (default)</th><th style="width:18%">Now</th><th>Why</th></tr>
+<tr><td>DB connection pool</td><td>10</td><td>40 (<code>DB_POOL_SIZE</code>)</td><td>About 250 requests/s expected at 500 users (5 times the 50/s at 100). Stays well under MariaDB's 151 max connections.</td></tr>
+<tr><td>Idle-connection keepalive</td><td>off</td><td>every 2 min</td><td>A connection MariaDB closed quietly would otherwise fail the next query.</td></tr>
+<tr><td>Connection max lifetime</td><td>30 min</td><td>25 min</td><td>Retired before typical idle timeouts.</td></tr>
+<tr><td>Wait for a free connection</td><td>30 s</td><td>10 s</td><td>Fail clearly instead of hanging past nginx and k6 timeouts.</td></tr>
+<tr><td>Leak detection</td><td>off</td><td>30 s</td><td>Logs any query or leak that holds a connection under load.</td></tr>
+<tr><td>Web threads / queue</td><td>200 / 100</td><td>200 / 200</td><td>Absorbs bursts instead of refusing connections.</td></tr>
+<tr><td>Keep-alive timeout</td><td>20 s</td><td>65 s</td><td>Longer than nginx's 60 s, so the server never drops a connection nginx is about to reuse (finding 2).</td></tr>
+<tr><td>Shutdown</td><td>immediate</td><td>graceful, 20 s</td><td>A deploy restart no longer cuts off requests in flight.</td></tr>
+<tr><td>Public read cache</td><td>none</td><td>10 s</td><td>Challenge list, categories, entry totals, viral list, site theme and category menus. Hundreds of identical queries a second become one. Admin edits through those screens clear it at once.</td></tr>
+<tr><td>Concurrent password checks</td><td>unlimited</td><td>cores - 1</td><td>A login rush queues instead of taking every CPU core.</td></tr>
+<tr><td>JVM heap / open files</td><td>25% RAM / system default</td><td>40% RAM / 65,536</td><td>Set by <code>scale-500.sh</code>. Restarts cleanly on out-of-memory.</td></tr>
+</table>
+
+<h2>4. Known risk: everyone logging in at the same moment</h2>
+<p>Passwords are hashed with BCrypt cost 12, which takes about 0.25 s of CPU per login by design. The 53classes report
+shows what happens when 500 logins arrive in the same second: they queue and time out. On 53challenges the realistic peak is
+far lower, because only about 20% of visitors sign in and sessions last 30 days. The new test ramps members up over
+minutes. <b>Do not run a "500 logins at once" test against the live site</b>. If that scenario has to be supported, the options
+are more CPU cores or a lower BCrypt cost (10 is still within OWASP guidance). Both are a decision for the owner.
+What is in place now: password checks are capped so a rush queues instead of taking every core. A user who has
+waited 15 s is told "busy, try again in a few seconds" (HTTP 503), never "wrong password", and the rest of the site stays fast.</p>
+
+<h2>5. How to run the 500-user test</h2>
+<p>Script: <code>loadtest/load-500-53challenges.js</code>. It mixes 80% guests and 20% members, steps up 100 &rarr; 200 &rarr; 300 &rarr; 400 &rarr; 500 users
+(4 min per step), holds 500 for 20 min, and aborts at 200 server errors. Members sign in again every 30 min.
+Each failure is logged with its status, k6 error code and endpoint, so a status 0 shows whether it was a timeout, a reset
+or a refusal.</p>
+<ol>
+<li>Install bundle 59: <code>bash scale-500.sh</code> (fix any WARN line), then <code>deploy.sh</code>, then <code>migration/smoke-test.sh</code>.</li>
+<li>Smoke test: 5 users, must show zero 5xx.
+<pre>k6 run -e ALLOW_PRODUCTION=1 -e USERS=5 -e STEP_MIN=1 -e HOLD_MIN=3 -e MEMBER_EMAIL=loadtest{n}@... -e MEMBER_PASSWORD=... loadtest/load-500-53challenges.js</pre></li>
+<li>Full staged run, off-peak, with someone watching server CPU, memory and <code>journalctl -fu challenges-api</code>:
+<pre>k6 run -e ALLOW_PRODUCTION=1 -e MEMBER_EMAIL=loadtest{n}@... -e MEMBER_PASSWORD=... loadtest/load-500-53challenges.js</pre></li>
+<li>Soak: add <code>-e HOLD_MIN=50</code>. That needs 100 member test accounts (<code>loadtest1</code> to <code>loadtest100</code>). With fewer, use <code>-e MEMBERS=0.04</code> for 20 members.</li>
+</ol>
+<h3>Pass criteria</h3>
+<table>
+<tr><th>Measure</th><th>Limit</th></tr>
+<tr><td>Server errors (5xx)</td><td>fewer than 200 (aborts); target 0</td></tr>
+<tr><td>Failed requests</td><td>under 1%</td></tr>
+<tr><td>Checks passed</td><td>over 99%</td></tr>
+<tr><td>Response time p95: all, pages, entity API, functions, login</td><td>under 3 s each</td></tr>
+<tr><td>Login failures</td><td>fewer than 5</td></tr>
+</table>
+
+<h2>6. Results (fill in after the run)</h2>
+<table>
+<tr><th>Step</th><th>Users</th><th>5xx</th><th>Network errors</th><th>429</th><th>p95 all</th><th>p95 entity</th><th>p95 login</th><th>Server CPU / DB pool peak</th></tr>
+<tr class="blank"><td>1</td><td>100</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>
+<tr class="blank"><td>2</td><td>200</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>
+<tr class="blank"><td>3</td><td>300</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>
+<tr class="blank"><td>4</td><td>400</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>
+<tr class="blank"><td>5 (hold)</td><td>500</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>
+</table>
+<p class="note">For comparison, the 100-user run gave: p95 all 794 ms, login p95 510 ms, page p95 429 ms, 0 rate-limited, 200 5xx (all members, entity API).</p>
+
+<h2>7. What this audit does not cover</h2>
+<ul>
+<li><b>No live measurement.</b> The fixes were built and unit-tested on a development machine. No load was sent to the live site, and no server logs or metrics were read.</li>
+<li><b>Server hardware.</b> CPU cores, RAM and the MariaDB limits on the Plesk server are unknown until <code>scale-500.sh</code> prints them.</li>
+<li><b>nginx.</b> Its error log for the three EOFs (3:27 and 9:01 into the 100-user run) has not been checked.</li>
+<li><b>Upstream calls.</b> Mail (SES), Stripe and LLM calls were not exercised.</li>
+</ul>
+
+<p class="note">Code changes: <code>security/CallerResolver.java</code>, <code>security/JwtAuthFilter.java</code>, new <code>security/CallerInterceptor.java</code>, <code>config/WebConfig.java</code> and <code>support/ShortCache.java</code>,
+<code>user/UserRepository.java</code>, <code>entityapi/EntityApiController.java</code>, <code>upstream/ChallengeApiController.java</code>, <code>viral/ViralChallengeController.java</code>,
+<code>auth/LocalAccountService.java</code>, <code>auth/AuthController.java</code>, <code>resources/application.yml</code>, and <code>migration/scale-500.sh</code>. Tests: <code>CallerIdentityTest</code>, <code>ShortCacheTest</code>, plus a fixed clock for the expired <code>CustomSessionVerifierTest</code> fixture.</p>
+</body></html>

@@ -32,8 +32,10 @@ export default function AssignmentsTab({ refreshKey, onJudge }) {
         assignment_id: rowId(row), response, round_id: row.round_id || '',
       });
       setRows((list) => list.map((r) => (rowId(r) === rowId(row) ? { ...r, status: response } : r)));
+      return true;
     } catch (e) {
       setActionError(e.message);
+      return false;
     }
   };
 
@@ -59,7 +61,7 @@ export default function AssignmentsTab({ refreshKey, onJudge }) {
         {pending.length ? (
           <div className="space-y-4">
             {pending.map((r) => (
-              <PendingAssignmentCard key={rowId(r)} row={r} onRespond={respond} />
+              <PendingAssignmentCard key={rowId(r)} row={r} scopeKey={scopeKey(r)} onRespond={respond} />
             ))}
           </div>
         ) : (

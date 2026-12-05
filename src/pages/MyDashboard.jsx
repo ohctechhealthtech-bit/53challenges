@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Trophy, BookOpen, LayoutDashboard, MessageSquare } from 'lucide-react';
+import { Trophy, LayoutDashboard, MessageSquare } from 'lucide-react';
 import { useAuth } from '@/lib/AuthContext';
 import { base44 } from '@/api/base44Client';
-import { challengeApi } from '@/lib/challengeApi';
-import ClassesTab from '@/components/dashboard/ClassesTab';
 import ChallengesTab from '@/components/dashboard/ChallengesTab';
 import MessagesTab from '@/components/dashboard/MessagesTab';
 import PortalPromo from '@/components/dashboard/PortalPromo';
 import DashboardHome from '@/components/dashboard/DashboardHome';
 import { teamMessages } from '@/lib/teamMessages';
+import useIsJudge from '@/hooks/useIsJudge';
+import useIsSponsor from '@/hooks/useIsSponsor';
+import useIsHost from '@/hooks/useIsHost';
 
-// One role-aware dashboard. Home = combined overview of challenges + classes;
-// Classes = enrolment surface that deep-links to the 53 Classes site.
+// One role-aware dashboard. Roles come from the same checks as the header's
+// role switcher, so Home never invites someone to be what they already are.
+// 53 Classes is a separate site with its own data: linked, not shown here.
 export default function MyDashboard() {
   const { user, isAuthenticated, navigateToLogin } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -20,8 +22,6 @@ export default function MyDashboard() {
   const [judge, setJudge] = useState(null);
   const [sponsor, setSponsor] = useState(null);
   const [hostInquiries, setHostInquiries] = useState([]);
-  const [enrolled, setEnrolled] = useState([]);
-  const [running, setRunning] = useState([]);
   const [tab, setTab] = useState('home');
   const [unread, setUnread] = useState(0);
 
@@ -31,6 +31,9 @@ export default function MyDashboard() {
   useEffect(() => { if (isAuthenticated) refreshUnread(); }, [isAuthenticated, user?.email]);
 
   const isAdmin = user?.role === 'admin' || user?.role === 'creator' || user?.is_admin === true;
+  const isJudge = useIsJudge();
+  const isSponsor = useIsSponsor();
+  const isHost = useIsHost();
   const firstName = user?.full_name ? user.full_name.split(' ')[0] : (user?.email ? user.email.split('@')[0] : '');
 
   useEffect(() => {
@@ -38,22 +41,18 @@ export default function MyDashboard() {
     (async () => {
       setLoading(true);
       try {
-        const [entRes, voteRes, judges, sponsors, inquiries, cls, myCls] = await Promise.all([
+        const [entRes, voteRes, judges, sponsors, inquiries] = await Promise.all([
           base44.functions.invoke('myEntries', { user_email: user?.email }).catch(() => ({ data: { entries: [] } })),
           base44.functions.invoke('myVotes', { user_email: user?.email }).catch(() => ({ data: { count: 0 } })),
           base44.entities.JudgeProfile.filter({ user_id: user?.id }, '-created_date', 5).catch(() => []),
           base44.entities.SponsorProfile.filter({ user_id: user?.id }, '-created_date', 5).catch(() => []),
           base44.entities.PartnerInquiry.filter({ contact_email: user?.email }, '-created_date', 10).catch(() => []),
-          challengeApi.listClasses(100).catch(() => []),
-          user?.email ? challengeApi.myClasses(user.email).catch(() => []) : Promise.resolve([]),
         ]);
         setEntries(entRes?.data?.entries || []);
         setVotes(voteRes?.data?.count ?? 0);
         setJudge((judges || [])[0] || null);
         setSponsor((sponsors || [])[0] || null);
         setHostInquiries(inquiries || []);
-        setRunning(cls || []);
-        setEnrolled(myCls || []);
       } finally {
         setLoading(false);
       }
@@ -87,9 +86,6 @@ export default function MyDashboard() {
           <TabBtn active={tab === 'challenges'} onClick={() => setTab('challenges')} icon={Trophy} color="#f15249">
             Challenges
           </TabBtn>
-          <TabBtn active={tab === 'classes'} onClick={() => setTab('classes')} icon={BookOpen} color="#0a8882">
-            Classes
-          </TabBtn>
           <TabBtn active={tab === 'messages'} onClick={() => setTab('messages')} icon={MessageSquare} color="#2e5bff">
             Messages
             {unread > 0 && (
@@ -106,24 +102,18 @@ export default function MyDashboard() {
         {/* ── Home tab ─────────────────────────────────────────────── */}
         {tab === 'home' && (
           <div className="mt-8 space-y-8">
-            <PortalPromo />
             <DashboardHome
               entries={entries}
               votes={votes}
-              judge={judge}
-              sponsor={sponsor}
               hostInquiries={hostInquiries}
-              enrolled={enrolled}
               isAdmin={isAdmin}
-              onGoToClasses={() => setTab('classes')}
+              isJudge={isJudge}
+              isSponsor={isSponsor}
+              isHost={isHost}
+              judgeApplied={!!judge}
+              sponsorApplied={!!sponsor}
             />
-          </div>
-        )}
-
-        {/* ── Classes tab ───────────────────────────────────────────── */}
-        {tab === 'classes' && (
-          <div className="mt-8">
-            <ClassesTab enrolled={enrolled} running={running} entries={entries} />
+            <PortalPromo />
           </div>
         )}
 

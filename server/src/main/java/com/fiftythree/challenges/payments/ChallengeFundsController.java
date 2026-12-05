@@ -137,6 +137,13 @@ public class ChallengeFundsController {
     String challengeId = orEmpty(str(request.get("challenge_id")));
     String divisionId = orEmpty(str(request.get("division_id")));
 
+    // Refused before any charge: a judge of this challenge could pay and then
+    // have the entry itself refused.
+    if (entrySubmitter != null && entrySubmitter.judgesChallenge(challengeId, email)) {
+      return ResponseEntity.status(403).body(Map.of("error",
+          com.fiftythree.challenges.judging.JudgeConflictService.MESSAGE, "judge_conflict", true));
+    }
+
     long amount;
     try {
       // Derived from the challenge record. Whatever the browser sent as

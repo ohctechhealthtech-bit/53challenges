@@ -1,13 +1,14 @@
 import { safeExternalUrl } from '@/lib/safeUrl';
 // Renders an entry's submitted work: image, video, audio, written text or a link.
-import { ExternalLink, FileText } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import PausedPlayVideo from '@/components/media/PausedPlayVideo';
+import WrittenEntryCard from '@/components/challenges/discover/WrittenEntryCard';
 
 const IMG = /\.(png|jpe?g|gif|webp|avif)(\?|$)/i;
 const VID = /\.(mp4|webm|mov|m4v)(\?|$)/i;
 const AUD = /\.(mp3|wav|ogg|m4a)(\?|$)/i;
 
-export default function ReelMedia({ entry }) {
+export default function ReelMedia({ entry, framed = false }) {
   const url = entry.work_url || entry.work_link || entry.media_url || entry.external_link || '';
   const mediaType = (entry.media_type || entry.work_type || '').toLowerCase();
   const type = mediaType === 'text' ? 'text'
@@ -30,12 +31,18 @@ export default function ReelMedia({ entry }) {
     );
   }
   if (type === 'text') {
+    // The same paper card the public voting reel shows, so a judge reads a
+    // written entry exactly as voters see it. framed: the full-screen reel,
+    // where the scoring sheet covers the lower part of the screen.
     return (
-      <div className="h-full w-full overflow-y-auto p-8">
-        <FileText className="mb-3 h-6 w-6 text-white/50" />
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-white/90">
-          {entry.work_text || entry.description || 'No written content provided.'}
-        </p>
+      <div className={framed
+        ? 'flex h-full w-full items-start justify-center px-3 pb-4 pt-16 sm:px-6'
+        : 'flex h-full w-full items-center justify-center p-3'}
+      >
+        {/* The wrapper scrolls a long piece; the card itself keeps its clipped glows. */}
+        <div className={framed ? 'max-h-[55vh] w-full max-w-2xl overflow-y-auto rounded-xl' : 'max-h-full w-full overflow-y-auto rounded-xl'}>
+          <WrittenEntryCard entry={entry} className="w-full" />
+        </div>
       </div>
     );
   }

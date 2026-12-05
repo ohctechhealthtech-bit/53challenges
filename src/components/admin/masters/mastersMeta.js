@@ -77,3 +77,13 @@ export function toPayload(values, fields) {
   }
   return out;
 }
+export const CHANNEL_PLATFORMS = ['instagram', 'facebook', 'tiktok', 'youtube', 'x', 'linkedin', 'threads', 'pinterest', 'email', 'website', 'other'];
+
+export const CHANNEL_FIELDS = [
+  { name: 'name', label: 'Name (shown in the Marketing tab)', type: 'text', required: true },
+  { name: 'platform', label: 'Platform', type: 'select', options: CHANNEL_PLATFORMS },
+  { name: 'handle', label: 'Handle or account name', type: 'text' },
+  { name: 'url', label: 'Link', type: 'text' },
+  { name: 'is_active', label: 'Active', type: 'checkbox' },
+  { name: 'sort_order', label: 'Sort order', type: 'number' },
+];

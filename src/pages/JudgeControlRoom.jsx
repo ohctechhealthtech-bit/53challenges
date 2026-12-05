@@ -65,7 +65,15 @@ export default function JudgeControlRoom() {
   }, [roundId]);
 
   const refresh = () => setRefreshKey((k) => k + 1);
+  const [nothingToScore, setNothingToScore] = useState(false);
   const openReel = (category = '') => {
+    // Nothing waiting: say so rather than opening an empty scoring panel.
+    const waiting = pickNum(overview, ['entries_remaining', 'remaining'], null);
+    if (waiting === 0) {
+      setNothingToScore(true);
+      return;
+    }
+    setNothingToScore(false);
     setReelCategory(category);
     setReelOpen(true);
   };
@@ -105,6 +113,12 @@ export default function JudgeControlRoom() {
             onOpenReel={() => openReel()}
           />
           <JudgeKpiCards overview={overview} />
+          {nothingToScore && (
+            <p id="nothing-to-score" role="status" className="rounded-xl border border-border bg-secondary p-3 text-sm">
+              Nothing to score right now: no entries are waiting for you. We'll list them in My assignments once they are.
+              <button type="button" className="ml-2 font-semibold text-primary hover:underline" onClick={() => setNothingToScore(false)}>OK</button>
+            </p>
+          )}
 
           {tab === 'assignments' && (
             <AssignmentsTab

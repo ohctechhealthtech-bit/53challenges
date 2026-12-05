@@ -258,13 +258,13 @@ class EntityApiSecurityTest {
   private void signedInAs(String email, String userId, boolean admin) {
     when(caller.email(any())).thenReturn(email);
     when(caller.isAdmin(any())).thenReturn(admin);
-    when(users.findIdByEmail(email)).thenReturn(Optional.of(userId));
+    when(caller.userId(any())).thenReturn(userId);
   }
 
   private void anonymous() {
     when(caller.email(any())).thenReturn(null);
     when(caller.isAdmin(any())).thenReturn(false);
-    when(users.findIdByEmail(any())).thenReturn(Optional.empty());
+    when(caller.userId(any())).thenReturn(null);
   }
 
   @SuppressWarnings("unchecked")

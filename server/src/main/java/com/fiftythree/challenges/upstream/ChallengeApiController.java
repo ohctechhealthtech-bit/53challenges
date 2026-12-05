@@ -182,6 +182,29 @@ public class ChallengeApiController {
     return hidden != null && hidden.isHidden(challengeId);
   }
 
+  private static final java.util.Set<String> CACHED_ACTIONS =
+      java.util.Set.of("categories", "challenges", "entry_totals");
+  private final com.fiftythree.challenges.support.ShortCache<ResponseEntity<?>> publicReads =
+      new com.fiftythree.challenges.support.ShortCache<>(10_000, 500);
+
+  private static String cacheKey(String action, Map<String, Object> request) {
+    StringBuilder key = new StringBuilder(action);
+    new java.util.TreeMap<>(request).forEach((k, v) -> {
+      if (!"session_token".equals(k) && !"action".equals(k)) {
+        key.append('|').append(k).append('=').append(v);
+      }
+    });
+    return key.toString();
+  }
+
+  private ResponseEntity<?> publicRead(String action, Map<String, Object> request) {
+    return switch (action) {
+      case "categories" -> categories(request);
+      case "entry_totals" -> entryTotals();
+      default -> read(action, request);
+    };
+  }
+
   @PostMapping("/api/apps/{appId}/functions/challengeApi")
   public ResponseEntity<?> handle(@RequestBody(required = false) Map<String, Object> body) {
     Map<String, Object> request = body == null ? Map.of() : body;
@@ -191,11 +214,14 @@ public class ChallengeApiController {
     }
 
     try {
-      if ("categories".equals(action)) {
-        return categories(request);
-      }
-      if ("entry_totals".equals(action)) {
-        return entryTotals();
+      if (CACHED_ACTIONS.contains(action)) {
+        // The same for every visitor, and most of the traffic at 500 users:
+        // served from a 10-second cache (see ShortCache).
+        ResponseEntity<?> cached = publicReads.get(cacheKey(action, request), () -> {
+          ResponseEntity<?> fresh = publicRead(action, request);
+          return fresh.getStatusCode().is2xxSuccessful() ? fresh : null;
+        });
+        return cached != null ? cached : publicRead(action, request);
       }
       if ("exchange_token".equals(action)) {
         return exchangeToken(request);
@@ -215,7 +241,11 @@ public class ChallengeApiController {
       if (GET_ACTIONS.contains(action)) {
         return read(action, request);
       }
+      publicReads.clear();
       return write(action, request);
+    } catch (com.fiftythree.challenges.auth.LocalAccountService.LoginBusyException busy) {
+      return ResponseEntity.status(503).header("Retry-After", "5").body(Map.of("success", false,
+          "error", "Sign-in is busy right now. Please try again in a few seconds."));
     } catch (Exception e) {
       log.error("challengeApi action '{}' failed", action, e);
       return ApiErrors.internal(e);
@@ -259,7 +289,14 @@ public class ChallengeApiController {
       // This site's own catalogue (migration/REMOVE-BASE44.md, Phase 1).
       ObjectNode body = mapper.createObjectNode();
       var list = mapper.createArrayNode();
-      upstream.challenges(params).forEach(list::add);
+      upstream.challenges(params).forEach(c -> {
+        // Where the challenge is in its life, from the one resolver every
+        // page uses (hero, cards, Explore, Vote).
+        if (lifecycle != null && c instanceof ObjectNode o) {
+          o.set("lifecycle", mapper.valueToTree(lifecycle.resolve(o)));
+        }
+        list.add(c);
+      });
       body.set("challenges", list);
       body.put("count", list.size());
       return ResponseEntity.ok(filterChallenges(body));
@@ -537,6 +574,13 @@ public class ChallengeApiController {
   private com.fiftythree.challenges.auth.GoogleIdTokenVerifier googleVerifier;
 
   /** Records and checks the date of birth for new Google accounts (optional, so tests can build without it). */
+  private com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle;
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  public void setLifecycle(com.fiftythree.challenges.lifecycle.ChallengeLifecycle lifecycle) {
+    this.lifecycle = lifecycle;
+  }
+
   private com.fiftythree.challenges.engine.EntryQueryRepository myEntries;
 
   @org.springframework.beans.factory.annotation.Autowired(required = false)

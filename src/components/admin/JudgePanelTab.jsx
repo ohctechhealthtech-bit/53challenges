@@ -19,6 +19,23 @@ export default function JudgePanelTab({ challengeId, actingEmail }) {
   const [viewMember, setViewMember] = useState(null);
   const [removeMember, setRemoveMember] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [resending, setResending] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const resend = async (m) => {
+    setResending(m.id);
+    setNotice('');
+    setError('');
+    try {
+      const r = await adminChallengeApi.judgePanelResendInvite({ challengeId, assignmentId: m.id, actingEmail });
+      setNotice(r?.sent ? `Invitation emailed to ${m.judge_email}.` : `The email to ${m.judge_email} could not be sent — see the note under Invited.`);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setResending('');
+    }
+  };
 
   const load = useCallback(async () => {
     if (!challengeId) { setData(null); setLoading(false); return; }
@@ -82,7 +99,8 @@ export default function JudgePanelTab({ challengeId, actingEmail }) {
               Panel members
               <span className="ml-2 text-sm font-normal text-muted-foreground">{data.count ?? members.length}</span>
             </h3>
-            <PanelMembersTable members={members} onOpen={setViewMember} onRemove={setRemoveMember} />
+            {notice && <p className="mt-3 text-sm font-semibold text-success" role="status">{notice}</p>}
+            <PanelMembersTable members={members} onOpen={setViewMember} onRemove={setRemoveMember} onResend={resend} resending={resending} />
           </section>
 
           <PanelRecusalsPanel recusals={data.recusals} challengeRecusals={data.challenge_recusals} />

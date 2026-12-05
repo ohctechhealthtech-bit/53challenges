@@ -3,7 +3,7 @@ import { base44 } from '@/api/base44Client';
 
 // Default logo — used when no custom logo has been set by an admin. Served
 // from this site (public/brand), a 640px copy of the original 9000px file.
-export const DEFAULT_LOGO_URL = '/brand/53-challenges-logo.png';
+export const DEFAULT_LOGO_URL = '/brand/53-challenges-emblem.png';
 
 // The last settings seen, kept in localStorage so every tab and every visit
 // knows the admin-set logo at first paint. It used to be sessionStorage, which
